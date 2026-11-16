@@ -1704,7 +1704,17 @@ Siigo/Provet reales.
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
 - **T1 ✅** (2026-11-12): red de seguridad del payload de contado, byte a byte (`provetToSiigo.contado.golden.test.ts`). Siguiente: T2 (Opus, `/code-review high`; SQL a mano de Jean antes del merge).
 - **T2 ✅ código** (2026-11-12): `SQL_P4_modo_pago.sql` + `invoicePaymentMode`/`creditPaymentTypeId` en `catalog_mapping` (GET los lee; PUT con `credito` ⇒ 409 `payment_mode_not_available`). SQL ya corrido en Supabase (2026-11-12). Siguiente: T3 (Opus, `/code-review high`). ⚠️ Tras desplegar T3: segundo relleno (runbook §2.2.1 del plan), requisito del merge de T4.
-- **T3 ✅ código** (2026-11-12): `invoices.payment_mode` de punta a punta. Toda factura nueva escribe `'contado'`; NC ⇒ `NULL`; la reparación/reconciliador derivan el modo de Siigo o dejan `NULL`. Siguiente: T4 (Opus, `/code-review high`). ⚠️ **Antes del merge de T4:** desplegar T3 y correr el segundo relleno (runbook §2.2.1); `count(*)` de `payment_mode IS NULL AND document_kind = 'invoice'` = 0. ⚠️ **T5 no se despliega sin T6** (§12 del plan).
+- **T3 ✅ código** (2026-11-12): `invoices.payment_mode` de punta a punta. Toda factura nueva escribe `'contado'`; NC ⇒ `NULL`; la reparación/reconciliador derivan el modo de Siigo o dejan `NULL`. Desplegado (`ce0b6ed`) y segundo relleno corrido: facturas sin modo = 0. Siguiente: T4 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6** (§12 del plan).
+- **T4 ✅ código** (2026-11-12): bloqueo de NC en crédito. Anulación total y NC parcial ⇒ 409 `credit_mode_invoice` / `credit_mode_unknown` (fila `credito`, `NULL` o ausente; o forma de pago de Siigo con vencimiento), sin POST, claim en `emitted`. Requisito de merge (0 facturas sin modo) ya cumplido en T3. Siguiente: T5 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6**.
+- **T5 ✅ código** (2026-11-16): rama de crédito en el mapper (`resolveInvoicePayment` en `paymentMode.ts`; `due_date = date` en Bogotá) y `due_date` en el esquema (máximo uno). Contado byte a byte (T1 verde sin editar); `provetToSiigo.ts` 487 → 466. Siguiente: T6 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6**.
+- **T6 ✅ código** (2026-11-16): el servidor decide el modo. `POST /api/invoices` lee `invoice_payment_mode`/`credit_payment_type_id` en la misma consulta de `catalog_mapping` y, antes del claim, rechaza el payload que no coincide (409 `payment_mode_changed`), el crédito sin forma configurada (409 `missing_emission_setting`) y las columnas ilegibles (503 `payment_mode_unavailable`). La fila guarda el modo verificado. Cuerpo enviado a Siigo en contado byte a byte. T5+T6 ya se pueden desplegar juntos. Siguiente: T7 (Opus, `/code-review high`).
+- **T7 ✅ código** (2026-11-16): `PUT /api/catalog-mapping` ya guarda `credito`, solo con una forma de pago del catálogo de Siigo sincronizado, activa y con `due_date: true` (400 `credit_payment_type_required` / `credit_payment_type_invalid`; catálogo ilegible ⇒ 503 `payment_catalog_unavailable`). Volver a contado siempre guarda; un mapeo sin los campos conserva el modo guardado. Auditoría con modo e ID anterior y nuevo. ⚠️ Desde el despliegue de T7 ya **no** vale el relleno `'contado'` del runbook §2.2.1. Siguiente: T8 (Sonnet).
+- **T8 ✅ código** (2026-11-16): `PaymentModeSetting` en Ajustes → Mapeo (radios contado/crédito, select de formas con vencimiento, confirmación en línea, errores en español; crédito sin forma válida deshabilita «Guardar»). `reconcileMapping` conserva los dos campos. Siguiente: T9 (Sonnet; mockup de Jean antes de tocar `QuickEditDrawer`).
+- **T9 ✅ código** (2026-11-16): cajón con forma de pago de solo lectura en crédito, aviso persistente de abono, «Anular» y «Emitir nota crédito» apagados con su motivo (crédito o modo desconocido). Contado sin cambios. Siguiente: T10 (Opus, `/code-review high`; sonda S2 solo con el «sí» de Jean) y T11. ⚠️ No activar `credito` en producción antes de la lista de §12.
+- **T10 ✅ código** (2026-11-16): sonda S2 `scripts/probar-p4-credito-sandbox.ts` (FV a crédito + 1 recibo por el total; guardas de sandbox, cupo y `stamp`/`mail` en false, probadas). **Sin correr:** sandbox 401 (credenciales inválidas, 2026-11-16).
+- **Decisión de Jean (2026-11-16): opción B.** No se piden credenciales de sandbox; S2 deja de bloquear la activación y la reemplaza la **primera factura real a crédito supervisada por la contadora** (plan §12, paso 5, desglosado). Revisión del camino a crédito (mapper, verificación del servidor, esquema) contra `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: un pago, forma configurada, `value` = total, `due_date` = fecha en Bogotá; sin hallazgos de código. Riesgo no cubierto por código: **qué forma con vencimiento se elige** (`2927`/`9434`/`9435`; no `40987`) ⇒ con la contadora (paso 3). Siguiente: T11 (Haiku).
+- **Guía por persona (2026-11-16, parte de T11):** `docs/ayuda/GUIA_CREDITO.md` (recepción, dueña, contadora; borrador). Forma recomendada: Clientes Nacionales (`9434`; 13050501, medio DIAN «Otro»), vista en Siigo Nube por Jean. ⚠️ **Hallazgo:** el aviso «Haga el recibo de abono…» (`InvoiceHistory.tsx:435`) no se apaga nunca (la app no sabe si se hizo el recibo); decisión A/B/C pendiente de Jean en la guía. La ayuda de la app (`src/content/ayuda.ts`, pantalla `pagos`) sigue en «Ayuda pendiente» hasta que Jean apruebe el texto.
+- **«Recibo hecho» ✅ código (2026-11-16, decisión B de Jean) + ayuda aprobada.** ⚠️ **Correr `docs/sql/SQL_P4_recibo_abono.sql` en Supabase ANTES del merge**: el listado del Historial lee la columna y sin ella responde 503 (la emisión y las anulaciones no la leen). Detalle en `### Resolved — P4/A2 · Recibo hecho`.
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3000,7 +3010,166 @@ already over. Both are queued for a splitting session.
 - **`/code-review high`:** 7 hallazgos. Corregidos: dependencia dura de `siigo_catalog` en la consulta de la reparación (si la tabla faltara, toda reparación fallaba) ⇒ lectura separada con fallo a `NULL`; `rowToEntry` sin validar el modo; espía de `console.error` sin restaurar; lista `invalid` simplificada; runbook §2.2.1 paso 3 (la reparación escribe `NULL` legítimo después de T3). Sin cambio en código: el `'contado'` fijo de la ruta es correcto hasta T6, pero **T5 no se despliega sin T6** (anotado en §12 del plan); el alcance extra está declarado arriba.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 203 archivos ✔ (8 saltados), 5.281 tests ✔ (141 `.pg` saltados sin `TEST_PG_URL`) · `next build` ✔.
 - **`wc -l` (§1.3):** `invoiceHistory.ts` 470 → 476 (+6), `invoiceHistoryStore.ts` 390 → 394 (+4), `invoiceHistoryRead.ts` 239 → 244 (+5), `invoiceHistoryRepair.ts` 427 → 437 (+10; la lógica nueva va en `paymentMode.ts`). Sin cambios: `provetToSiigo.ts` 487, `catalogMapping.ts` 572, `invoiceClaims.ts` 696, `creditNoteClaims.ts` 544, `QuickEditDrawer.tsx` 588.
-- **Pendiente 👤 (antes del merge de T4):** desplegar T3 (merge con «mergea») y correr el segundo relleno, runbook §2.2.1. Facturas reparadas con catálogo sin sincronizar quedan en `NULL` (su NC se bloqueará como desconocida) salvo que se rellenen por el paso 3.
+- **Desplegado** (2026-11-12, autorizado por Jean): PR #98 mergeado a `main` (`ce0b6ed`, CI verde: gates + suites `.pg`); deployment de producción `READY` a las 16:32:24Z (11:32:24 Bogotá).
+- **Segundo relleno — hecho** (runbook §2.2.1, Supabase `fact-elect-vet`, 2026-11-12, por el agente): instante `<T3>` = `2026-11-12 11:33:00-05`. Paso 1: modo `contado`. Paso 3: 0 filas sin modo, `posteriores_sin_modo` = 0. Paso 4: **0 filas actualizadas** (`invoices` vacía). Paso 5: `count(*)` de facturas sin modo = **0**; filas con `document_kind` NULL = 0. **Requisito del merge de T4 cumplido.**
+- Facturas reparadas después con catálogo sin sincronizar quedan en `NULL` (su NC se bloqueará como desconocida) salvo que se rellenen por el paso 3 del runbook.
+
+### Resolved — P4/A2 · T4: bloqueo de NC en crédito (2026-11-12)
+- **Qué:** `src/services/creditModeBlock.ts` (nuevo, 87 líneas): `CreditModeInvoiceError(reason: "credit" | "unknown")` con `code` `credit_mode_invoice`/`credit_mode_unknown` y los textos de §5; `assertCreditNoteAllowedByPaymentMode(client, invoiceId)` (señal 2: solo `'contado'` sigue; `'credito'` ⇒ `credit`; `NULL`, fuera del enum o sin fila ⇒ `unknown`; error de base se propaga); `parseSiigoSignalContext` y `assertSiigoSignalAllowsCreditNote` (señal 1: solo un veredicto `credito` de `paymentModeFromSiigoPayments` bloquea). Señal 2 dentro de `acquireAnnulmentClaim` (tras el `FOR UPDATE` y las comprobaciones previas, solo si el claim está `emitted`) y de `acquireCreditNoteClaim` (tras las 3 precondiciones). Señal 1 en `POST /api/credit-notes`, sobre la lectura de Siigo que ya existía, antes del claim: `credit_payment_type_id` sale de la misma consulta de ajustes (inválido ⇒ 503 `credit_note_settings_unavailable`); `siigo_catalog` se lee aparte y su fallo solo deja la señal en la forma configurada (logueado), como la reparación de T3. Ambas rutas responden 409 tipado; `auditEvent.ts` los clasifica `blocked` en `ANNULMENT_EMIT_RULES` y `PARTIAL_CREDIT_NOTE_EMIT_RULES`.
+- **Desviación del plan (declarada):** la lectura de `invoices.payment_mode` es un `SELECT` sin `FOR UPDATE` (§4 lo menciona con lock): la columna se escribe una vez (`INSERT … ON CONFLICT DO NOTHING`) y nunca se actualiza; el lock no añade garantía y haría esperar al claim por escrituras ajenas (estado DIAN). `auditEvent.ts` (fuera de la fila, 804 → 809): sin las entradas el 409 se audita `uncertain`.
+- **Evidence gate (§3.4):** 1. No documentado por Siigo (NC de factura abonada; S5 sin correr) — es el default de K-P4. 2. Sin campo nativo; se usa la forma de pago (`/v1/payment-types` `due_date`) y la columna propia de T3. 3. Posible desde la activación (T7); hoy toda factura es `contado` (relleno de T3: 0 sin modo). 4. Si dispara mal: una factura de contado no se anula desde la app y se anula en Siigo Nube (camino existente); no quema `Idempotency-Key`. Caso conocido: una factura de contado antigua (anterior a H-6) emitida con una forma con vencimiento se bloquea como crédito por la señal 1 — fail-closed aceptado. Facturas reparadas con catálogo sin sincronizar (`NULL`) quedan bloqueadas como «desconocido».
+- **Tests (RED confirmado: 5 fallos + 2 archivos sin módulo):** `creditModeBlock.test.ts` (nuevo, 18: las 5 filas de §5 + fuera de enum, error de base, textos, señal 1, parseo del contexto); `creditModeBlock.pg.test.ts` (nuevo, 9, SQL real de P4 vía arnés: `credito`/`NULL`/sin fila ⇒ error tipado y claim en `emitted`, sin `credit_note_claims`; contado intacto; `annulled` conserva su respuesta); `invoiceClaims.test.ts` (+5) y `creditNoteClaims.test.ts` (+5): orden lock → modo → UPDATE/INSERT, ROLLBACK; `credit-notes/route.test.ts` (+9: fila `credito`/`NULL`/ausente ⇒ 409 y cero POST, señal de Siigo con fila `contado` ⇒ 409, contado ⇒ NC idéntica a `validCreditNote`, `siigo_catalog` caído ⇒ 200, forma inválida ⇒ 503); `partial-credit-notes/route.test.ts` (+4). Ajustados (datos, no aserciones de negocio): fixtures de fila con `payment_mode: 'contado'`, seeds de `claimsConcurrency.pg`, `route.concurrency.pg`, `queueStateStore.pg`; el test 4.4 de «original sin fila» ahora borra la fila tras el chequeo de modo (la huérfana previa al claim se bloquea, por diseño V-5).
+- **`.pg` contra Postgres 16 local:** 9 archivos, 150 tests ✔.
+- **`/code-review high`:** 5 hallazgos. Corregidos: comentario desactualizado de `readCreditNoteSettings`; doble parseo de `creditPaymentTypeId`. Sin cambio: señal 1 sobre formas con vencimiento previas a H-6 (fail-closed, anotado arriba); lectura secuencial de `siigo_catalog` (una consulta). Preexistente, fuera de alcance: `scripts/verificar-lock-nc.ts` falla igual en la base (esquema viejo sin `attempt_by` ni `invoices`); queda para otra tarea.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 204 archivos ✔ (9 saltados), 5.328 tests ✔ (150 `.pg` saltados sin `TEST_PG_URL`) · `next build` ✔.
+- **`wc -l` (§1.3):** `invoiceClaims.ts` 696 → 699 (+3, lo permitido), `creditNoteClaims.ts` 544 → 546 (+2). Sin cambios: `provetToSiigo.ts` 487, `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `QuickEditDrawer.tsx` 588.
+- **Requisito de merge:** segundo relleno y `count(*)` de facturas sin modo = 0 — ya registrados en T3 (2026-11-12, 0 filas).
+
+### Resolved — P4/A2 · T5: rama de crédito en el mapper + `due_date` (2026-11-16)
+- **Qué:** `src/schemas/siigo.ts`: `siigoPaymentSchema.due_date` opcional `YYYY-MM-DD` ([DOC] `API_SIIGO_REFERENCIA_COMPLETA.md:406`; antes la clave se descartaba en silencio, V-3) y, en el `superRefine` del payload, como máximo **un** pago con `due_date` (:404, :408). `src/mappers/paymentMode.ts`: `PaymentTypeRequiresDueDateError` (H-6) se muda aquí y `provetToSiigo.ts` la re-exporta; `resolveInvoicePayment(método, mapeo, catálogo, date)`: `contado`/ausente ⇒ `resolvePaymentTypeId` + H-6, igual que antes; `credito` ⇒ `creditPaymentTypeId` con `dueDate = date`, sin consultar el método de Provet; `{ ok: false, reason: "missing" | "stale" }` si falta el ID o el catálogo cargado no lo trae, lo trae inactivo o sin `due_date: true`. Catálogo vacío (no cargado) ⇒ pasa con el ID configurado (lo validan T6 y T7). `provetToSiigo.ts`: `todayInColombia()` se calcula una vez antes de resolver el pago; `MissingEmissionSettingError("creditPaymentTypeId", stale)` con etiqueta «la forma de pago de crédito» (y texto propio cuando está configurada pero vieja); el pago de contado sigue siendo `{ id, value }` sin la clave `due_date`.
+- **Desviaciones (declaradas):** forma ausente de un catálogo cargado ⇒ `stale` (el plan §3.1 solo nombra `due_date: false` e inactiva; una forma borrada en Siigo es la misma configuración vieja y Siigo la rechazaría). Bandera `due_date` ausente ⇒ `stale` (no se confirma el vencimiento; T7 exige `due_date: true` al guardar). Texto de H-6: «que esta integración no soporta todavía» ⇒ «que el modo contado no admite».
+- **Evidence gate (§3.4, ajuste de H-6):** 1. Documentado: `payments[].due_date` obligatorio si la forma maneja vencimiento; un solo medio con vencimiento. 2. Campo nativo: `due_date` de `/v1/payment-types`. 3. Posible: producción tiene `2927` Crédito con vencimiento [OBS §1.18 Q1]. 4. Radio de daño: ninguno nuevo en `contado` (H-6 intacto); en `credito` (no se puede guardar antes de T7) una configuración vieja bloquea la emisión en el navegador con mensaje en español, sin claim ni `Idempotency-Key`.
+- **Tests (RED confirmado: 18 fallos):** `provetToSiigo.credito.test.ts` (nuevo, 19, base `c78c9d4`: forma configurada, valor igual a contado, `due_date === date` con reloj `2026-11-12T02:30:00Z` ⇒ `2026-11-11`, resto del payload idéntico a contado, pasa el esquema, método sin mapear no bloquea, sin ID ⇒ `MissingEmissionSettingError`, forma con `due_date: false`/inactiva/sin bandera/ausente ⇒ error; H-6 y método sin mapear siguen lanzando en contado); `paymentMode.test.ts` (+5, `resolveInvoicePayment`); `siigo.test.ts` (+6: `due_date` válido/inválido, conservado en el payload, dos pagos con `due_date` ⇒ falla). **`provetToSiigo.contado.golden.test.ts` (T1) verde sin tocarlo.**
+- **`/code-review high`:** 6 hallazgos. Corregidos: mensaje «Falta configurar» con configuración vieja (⇒ `reason`); forma ausente del catálogo cargado; texto de H-6. Sin cambio: ⚠️ **T5 no se despliega sin T6** (con `due_date` aceptado por el esquema, la ruta aún escribe `'contado'` fijo; §12 del plan); regex de `due_date` sin validar el calendario (mismo criterio que `date`; T6 compara con `payload.date`); ternario de `payments` (deja explícita la forma de contado).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 205 archivos ✔ (9 saltados), 5.358 tests ✔ (150 `.pg` saltados sin `TEST_PG_URL`; T5 no tiene `.pg`) · `next build` ✔.
+- **`wc -l` (§1.3):** `provetToSiigo.ts` 487 → 466 (−21, delta ≤ 0 cumplido). Nuevo de la fila: `paymentMode.ts` 104 → 147 (< 150; T6 tendrá que llevar `checkPayloadPaymentMode` a otro sitio o recortar). Sin cambios: `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588.
+
+### Resolved — P4/A2 · T6: verificación del modo en el servidor (2026-11-16)
+- **Qué:** `src/mappers/paymentModeCheck.ts` (nuevo, 74 líneas, puro):
+  - `parsePaymentModeSetting(fila)`: sin fila ⇒ `contado` (§2.1). Modo NULL, ausente o fuera del enum ⇒ no ok. En `credito`, y solo ahí, un `credit_payment_type_id` que no sea NULL ni entero positivo ⇒ no ok.
+  - `checkPayloadPaymentMode(payload, ajuste)`, las filas de §3.3:
+    - `contado`: ningún pago con `due_date`. El `id` no se compara con `mapping.payments`.
+    - `credito`: exactamente un pago, `id === creditPaymentTypeId`, `due_date === payload.date`.
+    - `credito` sin ID ⇒ `missing_emission_setting`, con el texto de `MissingEmissionSettingError`, reutilizado.
+  - `PAYMENT_MODE_CHANGED_MESSAGE`, con el texto del plan.
+- **Cambios en `src/app/api/invoices/route.ts`:**
+  - `readCatalogMapping` añade las dos columnas a la **misma** consulta.
+  - Justo después de esa lectura, antes del chequeo de ítems, del claim, de la auth de Siigo y del POST: 503 `payment_mode_unavailable` (logueado) o 409 con el código del chequeo.
+  - `paymentMode` del historial = el modo verificado.
+  - En crédito, `payment_method` = `CREDIT_PAYMENT_LABEL`, sin consultar `historyPaymentMethod` (§4).
+- **Fuera de la fila (declarado):**
+  - `src/mappers/auditEvent.ts` (809 → 813): los 3 códigos como `blocked` en `INVOICE_EMIT_CODE_OUTCOMES`. Sin ellos se auditarían `uncertain`, mismo criterio que T4.
+  - `checkPayloadPaymentMode` va en un archivo propio y no en `paymentMode.ts` (147 líneas): allí pasaría de 150.
+- **Evidence gate (§3.4, `checkPayloadPaymentMode`):**
+  1. No es comportamiento del proveedor. Es coherencia navegador/servidor (V-1): el payload se arma en el navegador con un mapeo cacheado hasta 60 s.
+  2. Sin campo nativo. Usa las columnas propias de T2 y el `due_date` de `payments[]` ([DOC] `API_SIIGO_REFERENCIA_COMPLETA.md:406`).
+  3. Posible desde T7 (cambio de modo con PCs abiertos). Hoy el modo guardado es `contado` y solo un payload armado a mano con `due_date` lo dispara.
+  4. Si dispara mal: una emisión rechazada antes del claim, que se resuelve recargando. No quema `Idempotency-Key` ni deja claim. En `contado` el camino actual no cambia (cuerpo byte a byte).
+- **Tests (RED confirmado: 13 fallos en la ruta, 3 en `.pg` y el módulo inexistente):**
+  - `paymentModeCheck.test.ts` (nuevo, 23).
+  - `invoices/route.test.ts` (+14), cada uno con cero claim, cero filas y cero POST:
+    - contado con `due_date` ⇒ 409;
+    - crédito con payload de contado, otra forma, `due_date` ≠ `date` o sin `due_date` ⇒ 409;
+    - crédito sin ID ⇒ 409 `missing_emission_setting`;
+    - modo fuera del enum, NULL, ausente, o ID 0 en crédito ⇒ 503;
+    - contado: cuerpo recibido por el Siigo falso igual a un literal **capturado antes del cambio** y fila `'contado'`;
+    - crédito: fila `'credito'` + «Crédito», y cuerpo igual al de contado salvo `payments`;
+    - una sola consulta a `catalog_mapping`;
+    - auditoría `blocked` de los 3 códigos.
+  - `route.concurrency.pg.test.ts` (+3, Postgres real):
+    - 2 PCs, una con el mapeo viejo, en ambos sentidos (crédito guardado / contado guardado) y en ambos órdenes de envío ⇒ 1 FV en el modo guardado, la otra 409, la fila con ese modo, auditoría `ok` + `blocked`;
+    - crédito sin ID ⇒ 0 claims, 0 POST.
+  - Arreglo de arnés: el bloque nuevo resetea `siigoGet` (la suite F.8 anterior dejaba una FV externa en la búsqueda viva).
+- **`.pg` contra Postgres 16 local:** 9 archivos, 153 tests ✔.
+- **`/code-review high`, 5 hallazgos:**
+  - Corregido: comentario de la lectura de `catalog_mapping` (ahora decide el modo; nunca fail-open).
+  - Sin cambio: el modo se lee una vez antes del claim. La fila guarda el que se envió (consistente); misma ventana que la caché de 60 s.
+  - Pendiente para T7/T9: ⚠️ `errorTranslator.ts` no lista `payment_mode_changed`, `missing_emission_setting` ni `payment_mode_unavailable`. El cajón muestra el texto genérico «Verifique los datos» y deja «Recargue la página» como detalle. No se produce hasta T7, que es cuando se puede guardar `credito`.
+  - Pendiente para T7: el GET de `catalog-mapping` castea `invoice_payment_mode` con `as`; reutilizar `parsePaymentModeSetting` (es de T2).
+  - Declarado: `auditEvent.ts` +4.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 206 archivos ✔ (9 saltados), 5.398 tests ✔ (153 `.pg` saltados sin `TEST_PG_URL`) · `next build` ✔.
+- **`wc -l` (§1.3):** sin cambios. `provetToSiigo.ts` 466, `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588. Otros: `paymentMode.ts` 147 (sin cambios), `paymentModeCheck.ts` 74 (nuevo), `invoices/route.ts` 1066 → 1104 (`src/app`, fuera del límite).
+
+
+### Resolved — P4/A2 · T7: permitir guardar `credito` (2026-11-16)
+- **Qué (`src/app/api/catalog-mapping/route.ts`):**
+  - Sale el 409 fijo `payment_mode_not_available` de T2.
+  - `credito` sin `creditPaymentTypeId` ⇒ 400 `credit_payment_type_required`, antes de cualquier consulta.
+  - ID ausente de `siigo_catalog.payment_types`, inactivo, sin `due_date: true` o catálogo nunca sincronizado (vacío) ⇒ 400 `credit_payment_type_invalid`. [DOC] `API_SIIGO_REFERENCIA_COMPLETA.md:1003`.
+  - Catálogo ilegible (fila ausente, corrupta o error de base, vía `readCatalog`) ⇒ 503 `payment_catalog_unavailable`, logueado, sin UPDATE.
+  - El UPDATE escribe `invoice_payment_mode = COALESCE($9, actual)`: un mapeo sin el campo (anterior a A2, o reconstruido por `reconcileMapping`, que hoy lo descarta) **conserva** el modo guardado, nunca lo reinicia a contado en silencio.
+  - `credit_payment_type_id` se escribe solo con `credito` (validado). En contado se conserva: volver a contado siempre guarda (paso 6 de la lista de activación) y la señal 1 de T4 sigue reconociendo las facturas a crédito ya emitidas. Un ID enviado con contado se ignora.
+  - Pre-imagen para la auditoría con autojoin (`UPDATE … FROM catalog_mapping AS old`): el 200 añade `previousInvoicePaymentMode`/`previousCreditPaymentTypeId`. `catalogMappingSchema` los descarta al parsear o guardar en el navegador.
+  - El control de versión no cambia: `c.version = $6`, 409 con `current`.
+- **Fuera de la fila (declarado):** `src/mappers/auditEvent.ts` (813 → 826): los 3 códigos nuevos en `CATALOG_MAPPING_REFUSALS` como `blocked` (sale `payment_mode_not_available`). `detail` del evento `config.catalog_mapping` con `paymentModeFrom/To` y `creditPaymentTypeIdFrom/To` solo cuando cambian (el actor ya lo pone `withAudit`).
+- **Tests (RED confirmado: 22 fallos):**
+  - `catalog-mapping/route.test.ts`: los 2 tests del 409 de T2 se sustituyen por 18 de T7. Cubren crédito válido (SQL, parámetros, evento), ID nulo o ausente, 5 formas inválidas, 3 catálogos ilegibles, contado sin leer el catálogo ni escribir el ID, mapeo sin campos que conserva el modo, guardado sin cambio con detalle igual a antes, y empleado ⇒ 403.
+  - Un test previo fijaba el texto `WHERE id = 1 AND version = $6`; pasa a la forma calificada, con el mismo invariante.
+  - `auditEvent.test.ts`: +6.
+  - `catalog-mapping/route.pg.test.ts` (nuevo, 5): el SQL real del autojoin contra Postgres, con columnas y CHECK del SQL real de P4 y `siigo_catalog` de C12.
+- **`.pg` contra Postgres 16 local:** 10 archivos, 158 tests ✔.
+- **Evidence gate:**
+  1. Documentado: `due_date: true` hace obligatorio `payments[].due_date`.
+  2. Campo nativo: `due_date`/`active` de `/v1/payment-types`, ya sincronizados en `siigo_catalog`.
+  3. Posible: producción tiene `2927` Crédito con vencimiento [OBS §1.18 Q1].
+  4. Radio de daño: solo afecta al guardar en Ajustes (admin). Un rechazo indebido impide activar o editar en crédito con un mensaje en español; volver a contado no se valida nunca y siempre guarda.
+- **`/code-review high`:** 6 hallazgos, ninguno corregido. Quedan anotados:
+  - Validación y UPDATE no atómicos: una sincronización del catálogo entre ambos podría guardar una forma recién inactivada. Raro (las dos son acciones de admin); la emisión lo rechaza en el navegador (T5 `stale`).
+  - En crédito, cada guardado revalida la forma: con un catálogo que la inactivó, editar ítems exige elegir otra forma o volver a contado. Es fail-closed, con mensaje.
+  - El ID enviado con contado se ignora, por diseño.
+  - `readCatalog` lee el catálogo entero.
+  - Claves `previous*` en el estado de la página.
+  - Helper `refusal` usado solo por T7.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 206 archivos ✔ (10 saltados), 5.415 tests ✔ (158 `.pg` saltados sin `TEST_PG_URL`) · `next build` ✔.
+- **`wc -l` (§1.3):** sin cambios. `provetToSiigo.ts` 466, `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588. `src/app` (fuera del límite): `catalog-mapping/route.ts` 189 → 239.
+- **Para T8:** `reconcileMapping` sigue sin conservar `invoicePaymentMode`/`creditPaymentTypeId`. Es inocuo para el modo, que el servidor conserva, pero el selector tiene que enviarlos.
+- ⚠️ **Desde que T7 esté desplegado**, el relleno `'contado'` del runbook §2.2.1 deja de ser cierto por construcción.
+
+### Resolved — P4/A2 · T8: selector de forma de pago en Ajustes → Mapeo (2026-11-16)
+- **Qué:**
+  - `src/components/PaymentModeSetting.tsx` (nuevo, 125 líneas): título «Forma de pago de la factura», dos radios (contado / crédito con abono posterior), y con crédito el `<select>` «Forma de pago de crédito en Siigo» con **solo** formas activas y `due_date: true` (`creditFormOptions`). Catálogo sin esas formas ⇒ «Sincronice el catálogo de Siigo», sin select.
+  - Texto fijo del plan bajo «Crédito». Cambiar de modo pide confirmación **en línea** (Alert con «Confirmar cambio» / «Cancelar», sin modal). El error del servidor sale junto al campo con `role="alert"` (`paymentModeErrorMessage`: solo `credit_payment_type_required`, `credit_payment_type_invalid` y `payment_catalog_unavailable`; el resto sigue en el toast).
+  - `paymentModeBlocksSave`: crédito sin una forma válida del catálogo deshabilita el «Guardar» de la cabecera.
+  - `src/app/settings/mapping/page.tsx`: monta el bloque junto a `EmissionSettings`, estado `paymentModeError`, `handlePaymentModeChange` (marca la página como modificada) y `saveBlocked`. El PUT ya enviaba los dos campos (`snapshotMapping` hace spread).
+  - **Solo admin:** la página entera lo es (`src/proxy.ts`: `/settings/mapping`, todos los métodos), así que no hay segunda comprobación de rol; el PUT sigue siendo `requireAdmin`.
+- **Fuera de la fila (declarado):** `src/mappers/catalogMapping.ts` (572 → 575, +3): `reconcileMapping` conserva `invoicePaymentMode` y `creditPaymentTypeId` (solo si existen; un mapeo previo a A2 sigue sin las claves). Sin esto, el selector mostraba «Contado» tras recargar un mapeo guardado en crédito (hallazgo de T2/T7).
+- **Desviaciones (declaradas):** el test es `.test.ts`, no `.test.tsx` (el `include` de Vitest es `src/**/*.test.ts` y los demás tests de componentes usan `renderToStaticMarkup`). Eso no cubre clics: la confirmación se prueba con la semilla `initialPending`.
+- **Tests (RED confirmado: archivo sin módulo + 1 fallo en `catalogMapping.test.ts`):** `PaymentModeSetting.test.ts` (nuevo, 8: solo formas con vencimiento, radios y textos, catálogo vacío, bloqueo de guardar, confirmación en línea, error con `role="alert"`, códigos de error del campo); `catalogMapping.test.ts` (+1).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 207 archivos ✔ (10 saltados), 5.424 tests ✔ (158 `.pg` saltados sin `TEST_PG_URL`; T8 no tiene `.pg`) · `next build` ✔.
+- **`wc -l` (§1.3):** `catalogMapping.ts` 572 → 575. Sin cambios: `provetToSiigo.ts` 466, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588. `page.tsx` 567 → 589 (`src/app`, fuera del límite).
+- **Pendiente para T9:** `errorTranslator.ts` aún no lista `payment_mode_changed`, `missing_emission_setting` ni `payment_mode_unavailable` (anotado en T6). Ya se puede guardar `credito`; no activar en producción antes de T9 y de la lista de §12.
+
+### Resolved — P4/A2 · T9: cajón en crédito, aviso de abono y anular apagado (2026-11-16)
+- **Qué** (mockup `docs/ui/mockups/15-credito-a2.html`, aprobado por Jean A2-01…A2-04 el 2026-11-16):
+  - `src/mappers/creditModeView.ts` (nuevo, 45 líneas): textos y `creditModeBlockView(mode)`: `contado` ⇒ `null`; `credito` y modo ausente ⇒ bloqueo (fail-closed, como el servidor T4). Textos de anular = los 409 de plan §5 sin «No se envió nada».
+  - `src/components/CreditModeParts.tsx` (nuevo, 36): `CreditPaymentField` (solo lectura, «Crédito — abono en Siigo Nube») y `CreditReceiptAlert` (aviso amarillo, `role="status"`, sin cerrar).
+  - `QuickEditDrawer`: prop `paymentMode`; en `credito` el campo es de solo lectura y la forma de pago vale «Crédito» (`CREDIT_PAYMENT_LABEL`), así que una forma de Provet vacía no apaga el botón ni rompe el `formSnapshot`. Contado/ausente: sin cambios. `page.tsx` pasa `options.mapping.invoicePaymentMode`.
+  - `InvoiceHistory`: «Anular» (botón y menú) apagado con el motivo escrito si `creditModeBlockView` ≠ null; fila de aviso «Haga el recibo de abono a la FE-n en Siigo Nube» para facturas a crédito `Accepted`/`Draft` (no anuladas ni rechazadas). `InvoiceHistoryRow.paymentMode` (+3 líneas en `invoiceHistory.ts`).
+  - `CreditNoteQueuePanel`: `context.creditBlock`; «Emitir nota crédito» apagado con estado «Factura a crédito»/«Forma de pago sin confirmar» y motivo. **Solo** si la factura está en el historial cargado; fuera de la página no hay información y decide el servidor.
+- **Decisiones de Jean (2026-11-16):** A2-04 apaga también «Emitir nota crédito» (T4 bloquea ambas); «Valor pagado» sigue editable.
+- **Desviación del mockup:** el motivo usa el texto de plan §5 (el 409 del servidor), más largo que el del mockup («No se puede anular desde la app: es a crédito…»).
+- **Tests (RED confirmado: 4 archivos fallaban):** `creditModeView.test.ts` (5), `QuickEditDrawer.credito.test.ts` (3), `InvoiceHistory.credito.test.ts` (4), `CreditNoteQueuePanel.credito.test.ts` (3).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 211 archivos ✔ (10 saltados), 5.440 tests ✔ (158 `.pg` saltados) · `next build` ✔.
+- **`wc -l` (§1.3):** `QuickEditDrawer.tsx` 588 → 594 · `invoiceHistory.ts` 476 → 479. Sin cambios: el resto de la tabla. Fuera de la tabla: `InvoiceHistory.tsx` 522 → 535, `CreditNoteQueuePanel.tsx` 198 → 207 (ya sobre 150; no tocarlos era imposible).
+- **Fuera de alcance (no hecho):** `errorTranslator.ts` (657 líneas, fuera de la fila) sigue sin traducir `payment_mode_changed`, `missing_emission_setting`, `payment_mode_unavailable`: salen con el mensaje en español del servidor como detalle bajo el texto genérico. Tampoco hay aviso de abono en las tarjetas del celular (el historial móvil es de solo consulta).
+- **Siguiente:** T10 (sonda S2, Opus, `/code-review high`; cada corrida contra Siigo requiere el «sí» de Jean) y T11.
+
+### Resolved — P4/A2 · T10: sonda S2 escrita (2026-11-16)
+- **Qué:** `scripts/probar-p4-credito-sandbox.ts` (nuevo). FV a crédito (`due_date` = fecha en Bogotá) + 1 recibo `DebtPayment` por el total + `GET` de `balance`. Modos completa (6 peticiones), `--sin-recibo` (3), `--verificar=<id>` (2), `--catalogos` (4, solo lectura). Registro: `docs/apis/EVIDENCIA_APIS.md` §1.20.
+- **Guardas** (todas antes de la 1.ª petición): `SIIGO_SANDBOX_MODE=true` + usuario `@siigoapi.com` + base exacta `https://api.siigo.com`; `stamp.send`/`mail.send` false; cupo por modo; sin reintentos (5xx o timeout en POST ⇒ «puede existir»); `Idempotency-Key` nueva por POST de documento (no en `/auth`, como `siigoAuth.ts`); cuota del RC desde `name` y en acuerdo con `prefix`/`number`, si no, no se envía.
+- **Tests (RED confirmado: script inexistente):** `src/test/probarP4CreditoSandbox.test.ts` (25). Desvío del plan: el plan lo ubicaba en `scripts/`, pero Vitest solo incluye `src/**/*.test.ts` (precedente `src/test/medirT9.test.ts`). Mutaciones (host, modo sandbox, cupo, `stamp.send`, `Idempotency-Key`) rompen los tests.
+- **`/code-review high`:** 7 hallazgos; 6 corregidos (prefijo de la cuota, aviso en timeout, veredicto en `--verificar`, clave en `/auth`, cast de `Args`, título de test); 1 omitido (helpers duplicados de `probar-t10-redondeo.ts`: los scripts son autónomos). Al corregir apareció otro bug: el registro de informe solo guardaba la 1.ª línea de cada bloque; corregido.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 212 archivos ✔ (10 saltados), 5.465 tests ✔ (158 `.pg` saltados) · `next build` ✔.
+- **`wc -l` (§1.3):** sin cambios (`provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistory.ts` 479, `invoiceHistoryStore.ts` 394).
+- **No hecho:** ninguna corrida contra Siigo (sin credenciales en la sesión y sin «sí» de Jean). El criterio «FV 201, `balance` 0 tras 1 recibo» queda abierto y **bloquea la activación** (plan §12, paso 2), no el código.
+- **Siguiente:** 👤 Jean: `--catalogos` y luego la corrida completa (cada una con su «sí»); registrar el resultado en §1.20. T11 (Haiku).
+- **Actualización 2026-11-16:** sandbox 401; decisión B de Jean (primera factura real supervisada). Ver `## Last Update`.
+
+### Resolved — P4/A2 · «Recibo hecho» y ayuda de crédito (2026-11-16)
+- **Por qué:** el aviso «Haga el recibo de abono…» no se apagaba nunca (la app no sabe si el recibo existe); con ~33 FV/día el Historial quedaba lleno de avisos. Jean eligió la opción B.
+- **Qué:**
+  - `docs/sql/SQL_P4_recibo_abono.sql` (nuevo, a mano en Supabase): `invoices.receipt_confirmed_at`, `receipt_confirmed_by` → `staff_users`. Registrado en `pgRouteHarness.ts` y `scripts/medir-memoria/schema.ts`.
+  - `src/services/creditReceiptStore.ts` (37): una sentencia con `FOR UPDATE`; marca solo `payment_mode = 'credito'` sin marca previa; la primera marca no se pisa.
+  - `src/mappers/creditReceipt.ts` (50): 200/404/409 y la auditoría `invoice.receipt_confirmed` (etiqueta «Recibo de abono marcado como hecho»).
+  - `POST /api/invoice-history/[invoiceId]/receipt`: cualquier sesión; 503 en español si la base falla.
+  - Lectura: la columna va **solo** en el listado (`buildHistoryListSql`), no en `INVOICE_COLUMNS` (emisión/anulación no dependen del SQL nuevo). `applyDianCheckToHistory` conserva la marca.
+  - UI: `CreditReceiptAlert` con **Recibo hecho** → «Sí, ya lo hice» / «Cancelar»; marcado, queda «Recibo de abono hecho · fecha». Sin botón en solo lectura (celular).
+  - Ayuda aprobada por Jean: pantalla `pagos` escrita, nota del Historial, glosario «Factura a crédito», «Recibo hecho», «Forma de pago sin confirmar». `docs/ayuda/GUIA_CREDITO.md` y `TEXTOS.md` al día.
+- **Tests (RED confirmado: 4 archivos + `dianCheck`):** `creditReceipt.test.ts` (8), ruta (5), `creditReceiptSchema.test.ts` (2), `invoiceHistoryRead.test.ts` (+2), `InvoiceHistory.credito.test.ts` (+2), `dianCheck.test.ts` (+1), `creditReceiptStore.pg.test.ts` (4, Postgres 16 local), ayuda (actualizados).
+- **`/code-review high`:** 5 hallazgos; 1 corregido (región `status` sin los botones), 1 sin cambio (SQL antes del merge: requisito documentado), 3 omitidos (crecimiento declarado abajo; dos duplicados menores).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ · `.pg` en Postgres 16 local: 11 archivos, 162 tests ✔ · `next build` ✔.
+- **`wc -l`:** `invoiceHistory.ts` 479 → 485 · `InvoiceHistory.tsx` 535 → 538 · `auditAdmin.ts` 196 → 197 · `dianCheck.ts` 47 → 48 · `creditModeView.ts` 45 → 54 · `CreditModeParts.tsx` 36 → 63. Sin cambios: `provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistoryStore.ts` 394.
+- **SQL corrido en Supabase (2026-11-16, por Claude a pedido de Jean):** verificación = 2 filas (`receipt_confirmed_at` timestamptz, `receipt_confirmed_by` uuid). Previo: facturas sin modo = 0, modo de la clínica = `contado`.
 
 ### Open items
 

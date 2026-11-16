@@ -1,5 +1,6 @@
 import { getPool, type Queryable } from "@/services/db";
 import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, creditNoteVoidsInvoice, dianStatusLabel } from "@/services/invoiceClaims";
+import { assertCreditNoteAllowedByPaymentMode } from "@/services/creditModeBlock";
 
 /**
  * C-19 — claims for PARTIAL credit notes mirrored from Provet.
@@ -230,6 +231,7 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
     if (!ic) throw new CreditNotePreconditionError("no_invoice", input.consultationId);
     if (ic.status !== "emitted") throw new CreditNotePreconditionError("invoice_not_emitted", input.consultationId, ic.status);
     if (ic.invoice_id !== input.siigoInvoiceId) throw new CreditNotePreconditionError("invoice_mismatch", input.consultationId, ic.status);
+    await assertCreditNoteAllowedByPaymentMode(client, input.siigoInvoiceId); // P4/A2 T4 — credit/unknown mode ⇒ refused.
 
     const existing = await client.query<CreditNoteClaimRow>(
       `SELECT ${COLUMNS} FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE`,

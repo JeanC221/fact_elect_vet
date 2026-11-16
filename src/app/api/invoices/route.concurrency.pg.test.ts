@@ -565,4 +565,65 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       expect(audits.filter((a) => a.outcome === "ok").map((a) => a.origin)).toEqual(["drawer"]);
     });
   });
+
+  /**
+   * P4/A2 T6 (plan §3.3, §7) — two PCs, one with the mapping cached before the
+   * mode changed in Ajustes (V-1: up to 60 s): the server reads the saved mode,
+   * so exactly one FV goes out, in that mode, and the stale PC gets 409
+   * `payment_mode_changed` before the claim. Real `catalog_mapping` columns
+   * (`SQL_P4_modo_pago.sql`, via the harness).
+   */
+  describe("P4/A2 T6 — two PCs, one with the old mapping", () => {
+    const CREDIT_ID = 7001;
+    const creditPayload = { ...payload, payments: [{ id: CREDIT_ID, value: 80000, due_date: payload.date }] };
+    const emitPayload = (consultationId: string, key: string, body: typeof payload, admin: boolean) =>
+      sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
+        method: "POST",
+        body: { consultationId, expectedTotal: 80000, payload: body },
+      }).then((req) => {
+        req.headers.set("X-Idempotency-Key", key);
+        return POST(req).then(bodyOf);
+      });
+    const savedMode = (mode: "contado" | "credito", creditId: number | null) =>
+      pool!.query("UPDATE catalog_mapping SET invoice_payment_mode = $1, credit_payment_type_id = $2 WHERE id = 1", [mode, creditId]);
+    const historyMode = async (consultationId: string) =>
+      (await pool!.query<{ payment_mode: string | null; payment_method: string }>(
+        "SELECT payment_mode, payment_method FROM invoices WHERE consultation_id = $1",
+        [consultationId],
+      )).rows;
+    afterEach(() => savedMode("contado", null));
+
+    it.each([
+      ["credito saved: the credit PC emits, the contado PC (old mapping) → 409", "credito", CREDIT_ID, creditPayload, payload, "Crédito"],
+      ["contado saved: the contado PC emits, the credit PC (old mapping) → 409", "contado", null, payload, creditPayload, "Efectivo"],
+    ] as const)("%s — 1 FV, in the saved mode (both send orders)", async (_l, mode, creditId, fresh, stale, label) => {
+      await savedMode(mode, creditId);
+      siigo.latencyMs = () => 300;
+      for (const order of [0, 1]) {
+        const cid = nextConsultation();
+        const postsBefore = siigo.posts.length;
+        const runs = [() => emitPayload(cid, keyFor(cid, 0), fresh, false), () => emitPayload(cid, keyFor(cid, 1), stale, true)];
+        const [ok, refused] = order === 0
+          ? await Promise.all([runs[0](), runs[1]()])
+          : await Promise.all([runs[1](), runs[0]()]).then(([r, o]) => [o, r]);
+        expect(ok.status).toBe(200);
+        expect(refused).toEqual({ status: 409, json: { error: { code: "payment_mode_changed", message: expect.stringContaining("Recargue la página") } } });
+        expect(siigo.posts.slice(postsBefore)).toEqual([keyFor(cid, 0)]);
+        expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, 0), invoice_id: ok.json.id });
+        expect(await historyMode(cid)).toEqual([{ payment_mode: mode, payment_method: label }]);
+        const audits = await emitAudits(cid, 2);
+        expect(audits.map((a) => a.outcome).sort()).toEqual(["blocked", "ok"]);
+        expect(audits.find((a) => a.outcome === "blocked")?.code).toBe("payment_mode_changed");
+      }
+    });
+
+    it("credito saved without credit_payment_type_id: both PCs → 409 missing_emission_setting, 0 claims, 0 POSTs", async () => {
+      await savedMode("credito", null);
+      const cid = nextConsultation();
+      const results = await Promise.all([emitPayload(cid, keyFor(cid, 0), creditPayload, false), emitPayload(cid, keyFor(cid, 1), payload, true)]);
+      for (const r of results) expect(r.json.error?.code).toBe("missing_emission_setting");
+      expect(siigo.posts).toHaveLength(0);
+      expect(await claimCount(cid)).toBe(0);
+    });
+  });
 });

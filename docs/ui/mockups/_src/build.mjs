@@ -27,9 +27,10 @@ export const PAGES = [
   ["12-corte-y-siigo", "F · Corte y Siigo"],
   ["13-ayuda", "Ayuda"],
   ["14-emision-directa", "E · Emisión directa"],
+  ["15-credito-a2", "A2 · Factura a crédito"],
 ];
 // Páginas publicadas como Artifact principal (sin esqueleto ni menú de páginas).
-const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda", "14-emision-directa"]);
+const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda", "14-emision-directa", "15-credito-a2"]);
 // Páginas cuyos estados eligen su ancho (data-sizes): sin botones globales 1366/1920.
 const OWN_SIZES = new Set(["09-t16"]);
 
@@ -43,7 +44,7 @@ function nav(current) {
 }
 
 function page(id, title, body, beforeBase, fragment = false) {
-  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : id === "14-emision-directa" ? "Emisión directa fase E" : `T14 ${title}`;
+  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : id === "14-emision-directa" ? "Emisión directa fase E" : id === "15-credito-a2" ? "Factura a crédito A2" : `T14 ${title}`;
   const content = `${icons}
 <div class="pg" data-before-base="${beforeBase}">
 <div class="pg-top">${fragment && id !== "index" ? "<span></span>" : nav(id)}
@@ -168,7 +169,7 @@ function dform(v = "") {
 </div>
 <div class="x-sec"><div class="x-sec-t">Pago</div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-    <div class="x-field"><label class="x-label">Forma de pago</label><div class="x-input${err("pay") ? " err" : ""}" style="justify-content:space-between">${err("pay") ? '<span class="mut">Elija la forma de pago…</span>' : "Efectivo"} ${I("chev-r")}</div>${fe("pay", "Elija la forma de pago")}</div>
+    <div class="x-field"><label class="x-label">Forma de pago</label>${err("payro") ? `<div class="x-input ro" style="justify-content:space-between">Crédito — abono en Siigo Nube ${I("lock")}</div><span class="x-help">La factura sale con vencimiento el mismo día. El abono se registra en Siigo Nube.</span>` : `<div class="x-input${err("pay") ? " err" : ""}" style="justify-content:space-between">${err("pay") ? '<span class="mut">Elija la forma de pago…</span>' : "Efectivo"} ${I("chev-r")}</div>${fe("pay", "Elija la forma de pago")}`}</div>
     <div class="x-field"><label class="x-label">Valor pagado</label><div class="x-input${err("amt") ? " err" : ""}" style="justify-content:space-between"><b>${err("amt") ? "$ 80.000" : "$ 85.000"}</b><span class="mut row gap4" style="font-size:12px">${I("pencil")}Cambiar</span></div></div>
   </div>
 </div>

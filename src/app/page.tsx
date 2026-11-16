@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
+import { creditModeBlockView } from "@/mappers/creditModeView";
 import { InvoiceHistory, isCreditNoteKind } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
@@ -191,7 +192,7 @@ export default function HomePage() {
   const cnRowContext = useCallback((item: CreditNoteQueueItem): CreditNoteRowContext => {
     const inv = item.siigoInvoiceId ? cnHistoryRows.find((r) => r.invoiceId === item.siigoInvoiceId) : undefined;
     const row = rows.find((r) => r.id === item.consultationId);
-    return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber };
+    return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber, creditBlock: inv ? creditModeBlockView(inv.paymentMode) : undefined };
   }, [cnHistoryRows, rows]);
   const handleCnGoToInvoice = useCallback((item: CreditNoteQueueItem) => {
     historyPage.setStatus("All");
@@ -327,6 +328,20 @@ export default function HomePage() {
       setBusyDianCheck((current) => (current === invoiceId ? null : current));
     }
   }, [history, showToast, historyPage.patchEntries]);
+
+  // P4/A2 «Recibo hecho»: only a note in `invoices` (never Siigo). `true` = saved; the row keeps the server's date.
+  const handleConfirmReceipt = useCallback(async (invoiceId: string): Promise<boolean> => {
+    try {
+      const { ok, data } = await apiRequest<{ receiptConfirmedAt?: string; error?: { message?: string } }>(`/api/invoice-history/${encodeURIComponent(invoiceId)}/receipt`, { method: "POST" });
+      const at = ok && typeof data?.receiptConfirmedAt === "string" ? new Date(data.receiptConfirmedAt) : null;
+      if (!at || Number.isNaN(at.getTime())) { showToast(data?.error?.message ?? "No se pudo guardar la marca del recibo. Reintente.", "err"); return false; }
+      historyPage.patchEntries((prev) => prev.map((e) => (e.invoiceId === invoiceId ? { ...e, receiptConfirmedAt: at } : e)));
+      return true;
+    } catch {
+      showToast("Error de red al guardar la marca del recibo. Reintente.", "err");
+      return false;
+    }
+  }, [showToast, historyPage.patchEntries]);
 
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
@@ -595,9 +610,9 @@ export default function HomePage() {
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
         )}
         {tab === "history" && (
-          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={readOnly ? undefined : handleCheckDian} busyDianCheck={busyDianCheck} />
+          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={readOnly ? undefined : handleCheckDian} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} busyDianCheck={busyDianCheck} />
         )}
-        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />}
+        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />}
         <ExternalInvoiceMatchDialog
           matches={externalMatch?.matches ?? null}
           busy={isSubmitting}

@@ -26,6 +26,7 @@ import { requireSession } from "@/services/routeGuard";
 import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
+import { CreditModeInvoiceError } from "@/services/creditModeBlock";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
 import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
@@ -282,6 +283,8 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     if (err instanceof CreditNotePreconditionError) return fail(409, "credit_note_precondition", err.message);
     if (err instanceof CreditNoteClaimConflictError) return fail(409, "credit_note_already_claimed", err.message);
     if (err instanceof CreditNoteExceedsInvoiceError) return fail(409, "credit_note_exceeds_invoice", err.message);
+    // P4/A2 T4 — refused inside the claim transaction (`invoices.payment_mode`): nothing sent, nothing claimed.
+    if (err instanceof CreditModeInvoiceError) return fail(409, err.code, err.message);
     if (err instanceof SiigoAuthError) {
       // Task 2.5 — only the pre-claim auth receives the deadline.
       if (!attempt && ranOutOfBudget(err.code, deadline)) return notStartedTimeBudget();

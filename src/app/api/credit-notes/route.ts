@@ -33,6 +33,7 @@ import {
   type AnnulmentAttempt,
 } from "@/services/invoiceClaims";
 import { recordAnnulment } from "@/services/invoiceHistoryStore";
+import { assertSiigoSignalAllowsCreditNote, CreditModeInvoiceError, parseSiigoSignalContext, type SiigoSignalContext } from "@/services/creditModeBlock";
 import { toStampRead } from "@/services/siigoDianStatus";
 import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
@@ -54,13 +55,32 @@ const creditNoteDocumentTypeIdSchema = z.number().int().positive().nullable();
  * Server-side NC document type (Ajustes → Mapeo). Not configured → undefined
  * → MissingCreditNoteSettingError. A stored value that is not a valid id
  * throws (→ 503 settings), so it is never blamed on the Siigo invoice.
+ * P4/A2 T4 — same read: the configured credit form, for the Siigo signal of
+ * the credit-mode block (`creditModeBlock.ts`); invalid → throws (→ 503).
  */
-async function readCreditNoteDocumentTypeId(): Promise<number | undefined> {
-  const result = await getPool().query<{ credit_note_document_type_id: unknown }>(
-    "SELECT credit_note_document_type_id FROM catalog_mapping WHERE id = 1",
+async function readCreditNoteSettings(): Promise<{ documentTypeId: number | undefined; creditPaymentTypeId: number | null }> {
+  const result = await getPool().query<{ credit_note_document_type_id: unknown; credit_payment_type_id: unknown }>(
+    "SELECT credit_note_document_type_id, credit_payment_type_id FROM catalog_mapping WHERE id = 1",
   );
-  if (result.rowCount === 0) return undefined;
-  return creditNoteDocumentTypeIdSchema.parse(result.rows[0].credit_note_document_type_id) ?? undefined;
+  if (result.rowCount === 0) return { documentTypeId: undefined, creditPaymentTypeId: null };
+  const row = result.rows[0];
+  return {
+    documentTypeId: creditNoteDocumentTypeIdSchema.parse(row.credit_note_document_type_id) ?? undefined,
+    creditPaymentTypeId: parseSiigoSignalContext({ credit_payment_type_id: row.credit_payment_type_id }).creditPaymentTypeId,
+  };
+}
+
+/**
+ * P4/A2 T4 — the context of the Siigo signal. `siigo_catalog` is read apart
+ * and its failure only leaves `paymentTypes` null (logged), as the history
+ * repair does (T3): signal 2 still decides, and an unreadable catalog must not
+ * stop every annulment.
+ */
+async function readCreditSignal(creditPaymentTypeId: number | null): Promise<SiigoSignalContext> {
+  const catalog = await getPool()
+    .query<{ payment_types: unknown }>("SELECT payment_types FROM siigo_catalog WHERE id = 1")
+    .catch((err: unknown) => (console.error("[credit-notes] no se pudo leer siigo_catalog; la señal de Siigo solo compara la forma de crédito configurada.", err), null));
+  return parseSiigoSignalContext({ credit_payment_type_id: creditPaymentTypeId, payment_types: catalog?.rows[0]?.payment_types });
 }
 
 const sourceUnavailable = (status: 502 | 503, detail: string, advice = "puede reintentar") =>
@@ -239,8 +259,9 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
 
     let documentTypeId: number | undefined;
+    let creditPaymentTypeId: number | null;
     try {
-      documentTypeId = await readCreditNoteDocumentTypeId();
+      ({ documentTypeId, creditPaymentTypeId } = await readCreditNoteSettings());
     } catch (dbErr) {
       console.error("[credit-notes] no se pudo leer el tipo de comprobante de NC:", dbErr);
       return NextResponse.json(
@@ -289,6 +310,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       console.warn("[credit-notes] anulación rechazada: la factura no está aceptada por la DIAN:", invoiceId, notAccepted);
       return sourceNotAccepted(notAccepted);
     }
+    // P4/A2 T4 — signal 1: the payment form Siigo stored. A credit invoice is refused here, before the claim.
+    assertSiigoSignalAllowsCreditNote(source, await readCreditSignal(creditPaymentTypeId));
     const payload = creditNoteFromSiigoInvoice(source, { invoiceId, reason, documentTypeId });
 
     /**
@@ -403,6 +426,10 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
         { error: { code: "credit_note_source_mismatch", message: err.message } },
         { status: 409 },
       );
+    }
+    // P4/A2 T4 — either signal (Siigo before the claim, `invoices.payment_mode` inside it): nothing sent, claim `emitted`.
+    if (err instanceof CreditModeInvoiceError) {
+      return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: 409 });
     }
     // C-19 — checked before its parent class: a partial credit note already
     // credits part of this invoice, so a full mirror would over-credit.

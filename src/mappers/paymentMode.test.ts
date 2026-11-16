@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { catalogMappingSchema } from "@/mappers/catalogMapping";
+import { catalogMappingSchema, UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 import {
   CREDIT_PAYMENT_LABEL,
   INVOICE_PAYMENT_MODES,
+  PaymentTypeRequiresDueDateError,
   parseRepairPaymentContext,
   paymentModeFromSiigoPayments,
   repairedPaymentFields,
+  resolveInvoicePayment,
 } from "./paymentMode";
 
 /** Invented ids (plan §2.1): never a real Siigo id in tests. */
@@ -108,5 +110,45 @@ describe("repairedPaymentFields", () => {
   it("unknown mode keeps the label lookup; unreadable payments → null and ''", () => {
     expect(repairedPaymentFields([{ id: CASH.id }], { ...context, paymentTypes: null })).toEqual({ paymentMode: null, paymentMethod: "Efectivo" });
     expect(repairedPaymentFields(null, context)).toEqual({ paymentMode: null, paymentMethod: "" });
+  });
+});
+
+describe("resolveInvoicePayment — plan §3.1 (P4/A2 T5)", () => {
+  const form = (id: number, due_date: boolean | undefined, active = true) => ({ id, name: `F${id}`, type: "Cartera", active, due_date });
+  const types = [form(CASH.id, false), form(CREDIT.id, true)];
+  const payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: CASH.id }];
+  const DATE = "2026-11-11";
+
+  it("contado (o ausente): la forma del método de Provet, sin vencimiento", () => {
+    for (const invoicePaymentMode of [undefined, "contado" as const]) {
+      expect(resolveInvoicePayment("Efectivo", { payments, invoicePaymentMode, creditPaymentTypeId: CREDIT.id }, types, DATE))
+        .toEqual({ ok: true, id: CASH.id });
+    }
+  });
+
+  it("contado: H-6 lanza si la forma mapeada maneja vencimiento", () => {
+    const h6 = [{ provetMethod: "Efectivo", siigoPaymentTypeId: CREDIT.id }];
+    expect(() => resolveInvoicePayment("Efectivo", { payments: h6 }, types, DATE)).toThrow(PaymentTypeRequiresDueDateError);
+  });
+
+  it("contado: método sin mapear lanza UnmappedPaymentMethodError", () => {
+    expect(() => resolveInvoicePayment("Bitcoin", { payments }, types, DATE)).toThrow(UnmappedPaymentMethodError);
+  });
+
+  it("crédito: la forma configurada con dueDate = date; el método de Provet no se consulta", () => {
+    const mapping = { payments: [], invoicePaymentMode: "credito" as const, creditPaymentTypeId: CREDIT.id };
+    expect(resolveInvoicePayment("Bitcoin", mapping, types, DATE)).toEqual({ ok: true, id: CREDIT.id, dueDate: DATE });
+    expect(resolveInvoicePayment("Bitcoin", mapping, [], DATE)).toEqual({ ok: true, id: CREDIT.id, dueDate: DATE });
+  });
+
+  it("crédito: sin ID, o con la forma del catálogo vieja (sin vencimiento, sin bandera o inactiva) ⇒ ok: false", () => {
+    const credit = (creditPaymentTypeId: number | null | undefined) => ({ payments, invoicePaymentMode: "credito" as const, creditPaymentTypeId });
+    expect(resolveInvoicePayment("Efectivo", credit(null), types, DATE)).toEqual({ ok: false, reason: "missing" });
+    expect(resolveInvoicePayment("Efectivo", credit(undefined), types, DATE)).toEqual({ ok: false, reason: "missing" });
+    for (const stale of [form(CREDIT.id, false), form(CREDIT.id, undefined), form(CREDIT.id, true, false)]) {
+      expect(resolveInvoicePayment("Efectivo", credit(CREDIT.id), [stale], DATE)).toEqual({ ok: false, reason: "stale" });
+    }
+    // Loaded catalog without the configured form (deleted in Siigo) ⇒ stale, not a blind send.
+    expect(resolveInvoicePayment("Efectivo", credit(CREDIT.id), [form(CASH.id, false)], DATE)).toEqual({ ok: false, reason: "stale" });
   });
 });

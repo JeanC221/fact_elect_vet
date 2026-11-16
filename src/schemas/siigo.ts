@@ -287,6 +287,8 @@ export const siigoInvoiceItemSchema = z
 export const siigoPaymentSchema = z.object({
   id: z.number().int().positive(),
   value: z.number().positive().max(1e12).refine((n) => hasMaxDecimals(n, 2), "Value max 2 decimals"),
+  /** P4/A2 T5 — mandatory when the form manages a due date (credit). [DOC] API_SIIGO_REFERENCIA_COMPLETA.md:406. */
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "due_date must be YYYY-MM-DD").optional(),
 });
 
 /**
@@ -338,6 +340,10 @@ export const siigoInvoicePayloadSchema = z.object({
   stamp: z.object({ send: z.boolean().default(false) }),
   mail: z.object({ send: z.boolean().default(false) }),
 }).superRefine((p, ctx) => {
+  // P4/A2 T5 — «Solo se permite UN medio con vencimiento» ([DOC] API_SIIGO_REFERENCIA_COMPLETA.md:404, :408).
+  if (p.payments.filter((pay) => pay.due_date !== undefined).length > 1) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["payments"], message: "only one payment may carry due_date" });
+  }
   // 10.13 — the server's own check (the payload is built in the browser):
   // `mailSendFor` is the most `mail.send` may be. Part of `invoiceRequestSchema`,
   // so a violation is a 400 before the claim.

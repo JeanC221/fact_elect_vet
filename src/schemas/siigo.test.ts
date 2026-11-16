@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   siigoInvoiceResponseSchema,
   siigoInvoiceItemSchema,
+  siigoPaymentSchema,
   siigoInvoicePayloadSchema,
   siigoProductSchema,
   siigoSellerSchema,
@@ -466,5 +467,44 @@ describe("10.13 — mail.send tied to stamp.send and to a customer contact", () 
   it("accepts mail.send false in every case (never emailing is always allowed)", () => {
     expect(siigoInvoicePayloadSchema.safeParse({ ...basePayload, stamp: { send: false }, mail: { send: false } }).success).toBe(true);
     expect(siigoInvoicePayloadSchema.safeParse({ ...withContact, mail: { send: false } }).success).toBe(true);
+  });
+});
+
+/** P4/A2 T5 — `payments[].due_date` ([DOC] API_SIIGO_REFERENCIA_COMPLETA.md:406, :408). Invented ids. */
+describe("siigoPaymentSchema — due_date (modo crédito, P4/A2 T5)", () => {
+  it("acepta una forma de pago con due_date yyyy-MM-dd y lo conserva", () => {
+    expect(siigoPaymentSchema.parse({ id: 7001, value: 100, due_date: "2026-11-12" })).toEqual({ id: 7001, value: 100, due_date: "2026-11-12" });
+  });
+
+  it("sigue aceptando una forma de pago sin due_date, sin añadir la clave", () => {
+    expect(siigoPaymentSchema.parse({ id: 5636, value: 100 })).not.toHaveProperty("due_date");
+  });
+
+  it("rechaza un due_date que no es yyyy-MM-dd", () => {
+    for (const due_date of ["12/11/2026", "2026-11-12T00:00:00Z", "", "2026-1-12"]) {
+      expect(siigoPaymentSchema.safeParse({ id: 7001, value: 100, due_date }).success).toBe(false);
+    }
+  });
+
+  it("el payload conserva due_date (antes se descartaba en silencio, V-3)", () => {
+    const parsed = siigoInvoicePayloadSchema.parse({ ...basePayload, payments: [{ id: 7001, value: 119000, due_date: "2026-01-15" }] });
+    expect(parsed.payments[0]).toEqual({ id: 7001, value: 119000, due_date: "2026-01-15" });
+  });
+
+  it("REJECTS dos pagos con due_date: Siigo solo permite un medio con vencimiento", () => {
+    const r = siigoInvoicePayloadSchema.safeParse({
+      ...basePayload,
+      payments: [{ id: 7001, value: 100000, due_date: "2026-01-15" }, { id: 7002, value: 19000, due_date: "2026-01-15" }],
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(["payments"]);
+  });
+
+  it("acepta un pago con due_date junto a otro sin él", () => {
+    const r = siigoInvoicePayloadSchema.safeParse({
+      ...basePayload,
+      payments: [{ id: 7001, value: 100000, due_date: "2026-01-15" }, { id: 5, value: 19000 }],
+    });
+    expect(r.success).toBe(true);
   });
 });

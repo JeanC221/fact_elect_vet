@@ -132,6 +132,16 @@ describe("reconcileMapping", () => {
     expect(r.updatedAt).not.toBe("2026-01-01T00:00:00.000Z");
   });
 
+  it("P4/A2 T8: carries invoicePaymentMode and creditPaymentTypeId (a reload must not show «contado»)", () => {
+    const base = { items: [], payments: [], version: 1, updatedAt: "2026-01-01T00:00:00.000Z",
+      documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null };
+    const credit = reconcileMapping({ ...base, invoicePaymentMode: "credito", creditPaymentTypeId: 7001 }, [], mockSiigoProducts, [], mockSiigoPaymentTypes);
+    expect(credit.invoicePaymentMode).toBe("credito");
+    expect(credit.creditPaymentTypeId).toBe(7001);
+    // A mapping from before A2 stays without the keys: it serializes as today.
+    expect("invoicePaymentMode" in reconcileMapping(base, [], mockSiigoProducts, [], mockSiigoPaymentTypes)).toBe(false);
+  });
+
   it("keeps documentTypeId/creditNoteDocumentTypeId/sellerId when still present in the fresh catalog, nulls them when gone", () => {
     const items = extractProvetItems(mockConsultations);
     const methods = extractProvetPaymentMethods(mockConsultations);

@@ -30,6 +30,7 @@ import { loadCatalog, writeLocalCatalog } from "@/hooks/emissionOptionsStorage";
 import { FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { CATALOG_WARNING_MESSAGES, type CatalogLoad, type CatalogWarning, type ServerCatalog } from "@/mappers/siigoCatalogSnapshot";
 import { EmissionSettings } from "@/components/EmissionSettings";
+import { PaymentModeSetting, paymentModeBlocksSave, paymentModeErrorMessage, type PaymentModePatch } from "@/components/PaymentModeSetting";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
@@ -80,6 +81,8 @@ export default function MappingPage() {
   const dismissToast = useCallback(() => setToast(null), []);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // P4/A2 T8: refusal of the last save that belongs to the payment-mode field (§2.3), in Spanish.
+  const [paymentModeError, setPaymentModeError] = useState<string | null>(null);
   // A-09: lo que la persona tocó desde el último guardado (fila o campo), solo para el contador de la cabecera.
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const touch = useCallback((key: string) => setTouched((t) => new Set(t).add(key)), []);
@@ -308,6 +311,7 @@ export default function MappingPage() {
   const handleSave = useCallback(async () => {
     if (isSaving) return;
     setIsSaving(true);
+    setPaymentModeError(null);
     // 10.11: every mapped item is saved with its product's code and taxes —
     // the server checks the invoice payload against this snapshot (10.12).
     const next = snapshotMapping({ ...mapping, updatedAt: new Date().toISOString() }, siigoProducts, fallbackItemCode);
@@ -332,6 +336,7 @@ export default function MappingPage() {
           if (current !== undefined) setFallbackItemCode(current ?? "");
         }
         if (status === 409 && data?.current) return;
+        setPaymentModeError(paymentModeErrorMessage(data?.error?.code, data?.error?.message));
         setToast({
           tone: "err",
           title: "No se guardó el catálogo.",
@@ -429,6 +434,15 @@ export default function MappingPage() {
     touch(`fiscal:${Object.keys(patch)[0]}`);
   }, [touch]);
 
+  // P4/A2 T8: closed choice; `contado` keeps the saved credit form (the server keeps it too).
+  const handlePaymentModeChange = useCallback((patch: PaymentModePatch) => {
+    setMapping((p) => ({ ...p, ...patch }));
+    setPaymentModeError(null);
+    setDirty(true);
+    touch("paymentMode");
+  }, [touch]);
+  const saveBlocked = paymentModeBlocksSave(mapping.invoicePaymentMode, mapping.creditPaymentTypeId, siigoPaymentTypes);
+
   const status = savedStatus({ loaded, isSaving, dirty, changes: touched.size });
   const statusStyle = { loading: "text-muted", saving: "text-muted", dirty: "text-status-draft-text", saved: "text-status-accepted-text" }[status.kind];
   const StatusIcon = { loading: Loader2, saving: Loader2, dirty: Pencil, saved: CheckCircle2 }[status.kind];
@@ -456,7 +470,7 @@ export default function MappingPage() {
           {status.label}
         </span>
         <EmissionModeBadge tag={modeTag} />
-        <Button variant="primary" size="sm" onClick={handleSave} disabled={!dirty || isSaving}>
+        <Button variant="primary" size="sm" onClick={handleSave} disabled={!dirty || isSaving || saveBlocked}>
           {isSaving ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
           {isSaving ? "Guardando…" : "Guardar"}
         </Button>
@@ -514,6 +528,14 @@ export default function MappingPage() {
           onDocumentTypeChange={handleDocumentTypeChange}
           onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
           onSellerChange={handleSellerChange}
+        />
+        {/* The whole page is admin-only (`src/proxy.ts`: "/settings/mapping" on every method), so no extra role check. */}
+        <PaymentModeSetting
+          mode={mapping.invoicePaymentMode}
+          creditPaymentTypeId={mapping.creditPaymentTypeId}
+          paymentTypes={siigoPaymentTypes}
+          onChange={handlePaymentModeChange}
+          error={paymentModeError}
         />
         <section className="rounded-md border border-grid-line bg-pure-white p-4">
           <h2 className="text-base font-semibold text-slate-text">Cliente nuevo en Siigo: valores por defecto</h2>

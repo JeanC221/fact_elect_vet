@@ -1,5 +1,6 @@
 import { getPool, type Queryable } from "@/services/db";
 import { ABSENT_PROVEN, AMBIGUOUS_LAST_ERROR } from "@/services/claimPredicates";
+import { assertCreditNoteAllowedByPaymentMode } from "@/services/creditModeBlock";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -325,6 +326,8 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
         );
       }
     }
+    // P4/A2 T4 — an `emitted` claim of a credit/unknown-mode invoice is refused, still `emitted`.
+    if (locked.rows[0]?.status === "emitted") await assertCreditNoteAllowedByPaymentMode(client, siigoInvoiceId);
     // Task 6.5 — the annulment is a new attempt: its start is `now()`, not
     // `claimed_at` (the emission, maybe months ago), and no evidence carries over.
     // M.2b — `RETURNING` the attempt's µs: every write after Siigo answers is fenced on it.

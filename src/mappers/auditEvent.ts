@@ -234,6 +234,10 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   credit_note_confirmation_required: { status: 409, outcome: "blocked" },
   emission_not_started_time_budget: { status: 503, outcome: "blocked" },
   database_unavailable: { status: 503, outcome: "blocked" },
+  // P4/A2 T6 — the payload's payment mode against the saved one; the saved one unreadable.
+  payment_mode_changed: { status: 409, outcome: "blocked" },
+  missing_emission_setting: { status: 409, outcome: "blocked" },
+  payment_mode_unavailable: { status: 503, outcome: "blocked" },
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
   // Siigo POST answers them with 502 too, after the claim. (A failed
@@ -400,6 +404,9 @@ export const ANNULMENT_EMIT_RULES: CreditNoteEmitRules = {
     annulment_blocked_by_credit_note: [409],
     annulment_invoice_mismatch: [409],
     annulment_not_allowed: [409],
+    // P4/A2 T4 — the credit-mode block, before any POST (claim left `emitted`).
+    credit_mode_invoice: [409],
+    credit_mode_unknown: [409],
     // Siigo auth runs only before the claim; a SiigoAuthError has no status → 502.
     missing_credentials: [502],
     auth_failed: [502],
@@ -437,6 +444,8 @@ export const PARTIAL_CREDIT_NOTE_EMIT_RULES: CreditNoteEmitRules = {
     credit_note_precondition: [409],
     credit_note_already_claimed: [409],
     credit_note_exceeds_invoice: [409],
+    credit_mode_invoice: [409], // P4/A2 T4 — refused inside the claim transaction; nothing claimed.
+    credit_mode_unknown: [409],
     credit_note_not_started_time_budget: [503],
   },
   uncertain: ["credit_note_unknown", "credit_note_time_budget_exhausted", "duplicated_document", "already_exists"],
@@ -627,7 +636,11 @@ export const describeCreditNoteClaimRelease: AuditDescriber = ({ query, status, 
 export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   invalid_payload: 400,
   version_conflict: 409,
-  payment_mode_not_available: 409, // P4/A2 T2: `credito` refused before the UPDATE; nothing was written.
+  // P4/A2 T7: `credito` refused before the UPDATE (no id, an id the synced catalog lacks as an
+  // active form with `due_date: true`, or that catalog unreadable); nothing was written.
+  credit_payment_type_required: 400,
+  credit_payment_type_invalid: 400,
+  payment_catalog_unavailable: 503,
   // Only after the guarded `UPDATE` matched no row (or the follow-up read failed): nothing was written.
   storage_unavailable: 503,
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
@@ -661,10 +674,19 @@ export const describeCatalogMappingChange: AuditDescriber = ({ request, status, 
   const body = asRecord(response);
   const versionFrom = asRecord(request).version;
   if (status === 200) {
-    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version } };
+    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version, ...paymentModeChange(body) } };
   }
   return describeConfigRefusal(CATALOG_MAPPING_REFUSALS, { ...base, detail: { versionFrom } }, status, body);
 };
+
+/** P4/A2 T7 (plan §2.3): previous and new payment mode / credit id, only when the 200 shows a change. */
+function paymentModeChange(body: Record<string, unknown>): Record<string, unknown> {
+  if (!("previousInvoicePaymentMode" in body)) return {};
+  const from = { mode: body.previousInvoicePaymentMode, id: body.previousCreditPaymentTypeId ?? null };
+  const to = { mode: body.invoicePaymentMode, id: body.creditPaymentTypeId ?? null };
+  if (from.mode === to.mode && from.id === to.id) return {};
+  return { paymentModeFrom: from.mode, paymentModeTo: to.mode, creditPaymentTypeIdFrom: from.id, creditPaymentTypeIdTo: to.id };
+}
 
 /** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
 export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {

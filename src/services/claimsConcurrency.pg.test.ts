@@ -61,6 +61,7 @@ async function seedEmitted(consultationId: string, invoiceId: string): Promise<v
      VALUES ($1, 'emitted', 'k-seed', $2, now())`,
     [consultationId, invoiceId],
   );
+  await pool!.query("INSERT INTO invoices (invoice_id, payment_mode) VALUES ($1, 'contado') ON CONFLICT DO NOTHING", [invoiceId]);
 }
 
 const partial = (consultationId: string, provetId: string, amountCents: number, invoiceTotalCents = 10_000) => ({
@@ -98,6 +99,8 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
         claimed_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, last_error text,
         attempt_by uuid REFERENCES ${SCHEMA}.staff_users (id));
       CREATE INDEX ON ${SCHEMA}.credit_note_claims (siigo_invoice_id);
+      -- P4/A2 T4 — the credit-mode block reads \`invoices.payment_mode\` inside both claim transactions.
+      CREATE TABLE ${SCHEMA}.invoices (invoice_id text PRIMARY KEY, payment_mode text CHECK (payment_mode IS NULL OR payment_mode IN ('contado', 'credito')));
       -- M.3 — the admin unblock reads the reconciler's verdict (\`ABSENT_PROVEN\`) from here.
       CREATE TABLE ${SCHEMA}.audit_events (
         id bigserial PRIMARY KEY, occurred_at timestamptz NOT NULL DEFAULT now(), event text NOT NULL,

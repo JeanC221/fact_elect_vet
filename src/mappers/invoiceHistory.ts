@@ -83,6 +83,8 @@ export interface InvoiceHistoryEntry {
   /** T8 (8.14): `display_name` of who emitted / annulled it; read-only join of `GET /api/invoice-history`, never written. */
   emittedByName?: string;
   annulledByName?: string;
+  /** P4/A2 «Recibo hecho»: when someone marked the credit invoice's receipt as made in Siigo Nube. Read-only listing field. */
+  receiptConfirmedAt?: Date;
 }
 
 /** Zod schema for persisted history entries (runtime validation on load). */
@@ -108,6 +110,7 @@ export const invoiceHistoryEntrySchema = z.object({
   /** T8 (8.14): `display_name` of who emitted / annulled it. Read-only join of `GET /api/invoice-history`; never written, never an id or email. */
   emittedByName: z.string().trim().min(1).optional(),
   annulledByName: z.string().trim().min(1).optional(),
+  receiptConfirmedAt: z.coerce.date().optional(),
 });
 
 /** Zod-validated JSON serialization of the full history array for localStorage persistence. */
@@ -131,6 +134,9 @@ export interface InvoiceHistoryRow {
   patientName: string;
   total: number;
   paymentMethod: string;
+  /** P4/A2 · T9 — `undefined` = unknown (T3 repair pending): the UI treats it as «no se puede anular». */
+  paymentMode?: InvoicePaymentMode;
+  receiptConfirmedAt?: Date;
   emittedAt: Date;
   formSnapshot?: QuickEditFormValues;
   /** Task 11.11 — DIAN tracking, straight from the entry (absent = never checked / legacy row). */
@@ -367,6 +373,7 @@ export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistor
     "dianStatusChangedAt",
     "emittedByName",
     "annulledByName",
+    "receiptConfirmedAt",
   ] as const;
   const cleaned: InvoiceHistoryEntry = { ...entry };
   for (const key of optional) {
@@ -463,6 +470,8 @@ export function buildInvoiceHistory(
       patientName: e.patientName ?? r?.patientName ?? "Paciente desconocido",
       total: e.formSnapshot?.paidAmount ?? r?.total ?? 0,
       paymentMethod: e.paymentMethod || "Pendiente",
+      paymentMode: e.paymentMode,
+      receiptConfirmedAt: e.receiptConfirmedAt,
       emittedAt: e.emittedAt,
       formSnapshot: e.formSnapshot,
       stampRequested: e.stampRequested,

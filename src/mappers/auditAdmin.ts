@@ -148,6 +148,7 @@ export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   "auth.login_failed": "Inicio de sesión fallido",
   "staff.password_changed": "Cambio de contraseña",
   "staff.user_created": "Usuario creado",
+  "invoice.receipt_confirmed": "Recibo de abono marcado como hecho",
 };
 
 export function describeAuditEvent(event: string): string {

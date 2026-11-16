@@ -70,11 +70,11 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
     }
   });
 
-  it("pagos y formas de pago: sin texto, solo «Ayuda pendiente»", () => {
+  it("pagos y formas de pago: escrita y aprobada (A2, Jean 2026-11-16)", () => {
     const pagos = PANTALLAS.find((p) => p.id === "pagos")!;
-    expect(pagos.pendienteMotivo).toBeTruthy();
-    expect(pagos.pasos).toEqual([]);
-    expect(pagos.estado).toBe("porRevisar");
+    expect(pagos.pendienteMotivo).toBeUndefined();
+    expect(pagos.estado).toBe("aprobado");
+    expect(pagos.pasos.join(" ")).toContain("Recibo hecho");
   });
 });
 
@@ -144,9 +144,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: solo la ayuda de pagos)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; pagos aprobada el 2026-11-16)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:pagos"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("un término «porRevisar» no sale en las listas de la pantalla", () => {

@@ -526,6 +526,9 @@ export function reconcileMapping(
     sellerId: fresh(mapping.sellerId, sellerIds),
     defaultCity: mapping.defaultCity ?? null,
     defaultFiscalResponsibility: mapping.defaultFiscalResponsibility ?? null,
+    // P4/A2 T8: carried as is; absent (a mapping from before A2) stays absent.
+    ...(mapping.invoicePaymentMode === undefined ? {} : { invoicePaymentMode: mapping.invoicePaymentMode }),
+    ...(mapping.creditPaymentTypeId === undefined ? {} : { creditPaymentTypeId: mapping.creditPaymentTypeId }),
     version: mapping.version,
     updatedAt: new Date().toISOString(),
   };

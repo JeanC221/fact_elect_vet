@@ -1,0 +1,106 @@
+<div class="pg-intro">
+  <h1>A2 · Factura a crédito con abono posterior (T9)</h1>
+  <p>Mockup de <b>T9</b> para <code>docs/PLAN_A2_FACTURA_CREDITO.md</code> §6. Cuando la clínica configura «Crédito» en Ajustes (T8), la factura sale con vencimiento el mismo día y el abono se registra en <b>Siigo Nube</b>, no en esta app. Cuatro pantallas: el panel, el aviso tras emitir, el historial y las notas crédito pendientes.</p>
+  <p class="muted"><b>La interfaz no es el control:</b> el bloqueo real de anular y de emitir notas crédito está en el servidor (T4). Estas pantallas solo lo dicen con palabras antes de que alguien lo intente. Datos ficticios.</p>
+  <p class="muted">Responda por ID: «A2-01 sí», «A2-03 cambia X». Nada se implementa sin su «sí» por pantalla.</p>
+</div>
+
+<section class="pg-state" data-frame data-before-note="Hoy: «Forma de pago» es un selector editable; no existe el modo crédito.">
+  <div class="pg-state-h"><span class="pg-id">A2-01</span><h2>Panel «Facturar» con la clínica en modo crédito</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>«Forma de pago» pasa a <b>solo lectura</b>: «Crédito — abono en Siigo Nube», con candado y un texto de ayuda debajo.</li>
+      <li>El resto del panel (cliente, valor, líneas) no cambia. El botón «Emitir factura» se comporta igual.</li>
+      <li>En modo contado el campo sigue como hoy: nada cambia para el uso diario.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Con crédito la forma de pago la decide la configuración, no recepción: dejarla editable invitaría a elegir una que el servidor rechazaría (T6).</li>
+      <li>El texto dice qué pasará con el dinero: se cobra después, en Siigo.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> (campo de solo lectura, sin crecer más de lo que §1.3 permite; el texto sale de un componente nuevo).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">{{DFORM:payro}}</div>{{DFOOT}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">A2-02</span><h2>Después de emitir en crédito: aviso persistente de abono</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>La factura emitida a crédito queda en el Historial con un aviso <b>amarillo en su fila</b>: «Haga el recibo de abono a la FE-1-2190 en Siigo Nube».</li>
+      <li>El aviso <b>no se cierra solo</b> ni tiene «Cerrar»: es una tarea pendiente, no una notificación.</li>
+      <li>El estado de la DIAN sigue siendo «Aceptada»: la factura es válida; lo que falta es cobrarla.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Si nadie hace el recibo en Siigo, la cartera queda sin cobrar y nadie se entera. La app no puede hacer el recibo (§20.10), pero sí recordarlo.</li>
+      <li>Un toast que desaparece se pierde; en la fila queda visible mientras la factura exista.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>InvoiceHistory.tsx</code> (fila expandida, presentación) usando <code>paymentMode = 'credito'</code> de T3.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">2 documentos</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, documento de identidad o número</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{HHEAD}}</thead><tbody>
+        <tr class="sel"><td><b>FE-1-2190</b><span class="x-cell-note">Factura · a crédito</span></td><td>Carlos Gómez Ficticio<span class="x-cell-note">CC 72.345.118</span></td><td>Luna</td><td class="num">$ 142.500</td><td>Crédito</td><td>16/11/2026</td><td>Camila F.</td><td><span class="mut">—</span></td><td><span class="x-badge ok">{{I:check}}Aceptada</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn icon sm" aria-label="Ver lo que se envió">{{I:eye}}</button><button class="x-btn icon sm" aria-label="Descargar PDF">{{I:file}}</button><button class="x-btn icon sm" aria-label="Descargar XML">{{I:code}}</button></span></td></tr>
+        <tr class="sel"><td colspan="10" style="height:auto;padding:4px 12px 12px">
+          <div class="x-alert warn">{{I:receipt}}<div class="grow"><div class="t">Haga el recibo de abono a la FE-1-2190 en Siigo Nube</div><div class="d">En Siigo Nube: Recibo de caja → abono a esa factura. Este aviso no se cierra solo.</div></div></div></td></tr>
+      </tbody></table></div>
+      {{PAG:Mostrando <b>1</b> de <b>1</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy: «Anular» siempre activo (el servidor decide).">
+  <div class="pg-state-h"><span class="pg-id">A2-03</span><h2>Historial: «Anular» apagado en facturas a crédito y de modo desconocido</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>En la fila a <b>crédito</b>, «Anular» sale apagado y el motivo escrito debajo: «No se puede anular desde la app: es a crédito. Hágalo en Siigo Nube.»</li>
+      <li>En una factura con modo <b>desconocido</b> (fila vieja sin dato), también apagado: «No se puede anular desde la app: no se conoce la forma de pago. Revise en Siigo Nube.»</li>
+      <li>La fila de <b>contado</b> no cambia: «Anular» activo, como hoy.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Anular una factura con abonos en Siigo rompería la cartera. El servidor ya lo bloquea (T4, fail-closed); apagar el botón evita el clic que terminaría en un 409.</li>
+      <li>El motivo va escrito, no solo en el globo: con teclado un botón apagado no muestra su globo (misma regla que E-01).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>Celda de acciones del historial (<code>InvoiceHistory.tsx</code> o su celda), texto de §5 del plan.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">3 documentos</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{HHEAD}}</thead><tbody>
+        <tr><td><b>FE-1-2190</b><span class="x-cell-note">Factura · a crédito</span></td><td>Carlos Gómez Ficticio<span class="x-cell-note">CC 72.345.118</span></td><td>Luna</td><td class="num">$ 142.500</td><td>Crédito</td><td>16/11/2026</td><td>Camila F.</td><td><span class="mut">—</span></td><td><span class="x-badge ok">{{I:check}}Aceptada</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn icon sm" aria-label="Descargar PDF">{{I:file}}</button><span style="border-left:1px solid var(--line);height:20px"></span><button class="x-btn ghost sm" style="color:var(--danger)" disabled>Anular</button></span><span class="x-cell-note" style="text-align:right;white-space:normal;overflow:visible;text-overflow:clip;max-width:230px;margin-left:auto">No se puede anular desde la app: es a crédito. Hágalo en Siigo Nube.</span></td></tr>
+        <tr><td><b>FE-1-2141</b><span class="x-cell-note">Factura</span></td><td>Paola Ríos Muestra<span class="x-cell-note">CE 456.789</span></td><td>Kiara</td><td class="num">$ 95.000</td><td><span class="mut">—</span></td><td>02/11/2026</td><td>Camila F.</td><td><span class="mut">—</span></td><td><span class="x-badge ok">{{I:check}}Aceptada</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn icon sm" aria-label="Descargar PDF">{{I:file}}</button><span style="border-left:1px solid var(--line);height:20px"></span><button class="x-btn ghost sm" style="color:var(--danger)" disabled>Anular</button></span><span class="x-cell-note" style="text-align:right;white-space:normal;overflow:visible;text-overflow:clip;max-width:230px;margin-left:auto">No se puede anular desde la app: no se conoce la forma de pago. Revise en Siigo Nube.</span></td></tr>
+        <tr><td><b>FE-1-2181</b><span class="x-cell-note">Factura</span></td><td>Ana Lucía Torres Demo<span class="x-cell-note">CC 22.987.654</span></td><td>Mía</td><td class="num">$ 310.000</td><td>Datáfono</td><td>17/10/2026</td><td>Camila F.</td><td><span class="mut">—</span></td><td><span class="x-badge ok">{{I:check}}Aceptada</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn icon sm" aria-label="Descargar PDF">{{I:file}}</button><span style="border-left:1px solid var(--line);height:20px"></span><button class="x-btn ghost sm" style="color:var(--danger)">Anular</button></span></td></tr>
+      </tbody></table></div>
+      {{PAG:Mostrando <b>1–3</b> de <b>3</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy: «Emitir nota crédito» e «Ir a la factura» siempre activos.">
+  <div class="pg-state-h"><span class="pg-id">A2-04</span><h2>Notas crédito pendientes: devolución de una factura a crédito</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Si la factura de la devolución es a crédito (o de modo desconocido), «Emitir nota crédito» sale <b>apagado</b>, con el estado «Factura a crédito» y el motivo escrito: «Hágala en Siigo Nube».</li>
+      <li>Las devoluciones de facturas de contado siguen igual (botón activo).</li>
+      <li>Aplica a las dos clases: devolución parcial y total. El servidor bloquea ambas (T4).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>La devolución sigue pendiente en Provet y el plazo corre: el aviso le dice a recepción dónde resolverla en vez de dejarla topar con un error 409.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>CreditNoteQueuePanel.tsx</code> (celda de acción) y <code>creditNoteQueueView.ts</code> si el estado viene del mapper (microtarea de textos con sus tests).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:cn:4}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Notas crédito pendientes</h2><span class="sub">2 por emitir · 1 en Siigo Nube</span></div>
+      <div class="x-tablewrap" style="margin-top:8px"><table class="x-table"><thead><tr><th>Devolución en Provet</th><th>Consulta</th><th>Cliente · paciente</th><th class="num">Valor</th><th>Plazo</th><th>Estado</th><th class="actions"></th></tr></thead><tbody>
+        <tr><td><b>Devolución #7752</b></td><td>#48260 · FE-1-2190</td><td>Carlos Gómez Ficticio · Luna</td><td class="num">− $ 35.000</td><td><span class="x-badge neutral">{{I:clock}}Quedan 4 días hábiles</span></td><td><span class="x-badge warn">{{I:alert}}Factura a crédito</span><span class="x-cell-note" style="white-space:normal;overflow:visible;text-overflow:clip">No se emite desde la app. Hágala en Siigo Nube.</span></td><td class="actions"><button class="x-btn primary sm" disabled>Emitir nota crédito</button></td></tr>
+        <tr><td><b>Devolución #7740</b></td><td>#48230 · FE-1-2175</td><td>Paola Ríos Muestra · Kiara</td><td class="num">− $ 18.500</td><td><span class="x-badge neutral">{{I:clock}}Quedan 3 días hábiles</span></td><td><span class="x-badge ok">{{I:check}}Lista para emitir</span></td><td class="actions"><button class="x-btn primary sm">Emitir nota crédito</button></td></tr>
+        <tr><td><b>Devolución #7744</b></td><td>#48242 · FE-1-2178</td><td>Ana Lucía Torres Demo · Mía</td><td class="num">− $ 310.000</td><td><span class="x-badge neutral">{{I:clock}}Quedan 4 días hábiles</span></td><td><span class="x-badge info">{{I:info}}Es devolución total</span><span class="x-cell-note">Anule la factura desde el historial</span></td><td class="actions"><button class="x-btn ghost sm">Ir a FE-1-2178</button></td></tr>
+      </tbody></table></div>
+    </section></main>
+  </template>
+</section>

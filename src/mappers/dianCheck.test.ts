@@ -32,6 +32,12 @@ describe("applyDianCheckToHistory", () => {
     expect(applyDianCheckToHistory(history, row("A", "Accepted")).map((e) => [e.invoiceId, e.status])).toEqual([["A", "Accepted"], ["B", "Draft"]]);
   });
 
+  it("P4/A2: la marca «Recibo hecho» (solo del listado) sobrevive a la consulta DIAN", () => {
+    const at = new Date("2026-11-16T20:00:00Z");
+    const [a] = applyDianCheckToHistory([{ ...row("A", "Draft"), receiptConfirmedAt: at }], row("A", "Accepted"));
+    expect(a).toMatchObject({ status: "Accepted", receiptConfirmedAt: at });
+  });
+
   it("no row → history unchanged (same array)", () => {
     const history = [row("A", "Draft")];
     expect(applyDianCheckToHistory(history, null)).toBe(history);

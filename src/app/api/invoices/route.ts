@@ -60,6 +60,8 @@ import {
 } from "@/services/directEmission";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { CREDIT_PAYMENT_LABEL } from "@/mappers/paymentMode";
+import { checkPayloadPaymentMode, parsePaymentModeSetting } from "@/mappers/paymentModeCheck";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
@@ -82,17 +84,26 @@ export const maxDuration = 300;
  * Task 10.12 — the same query brings `items` for `checkPayloadItems`. Unlike
  * `payments`, an unreadable value blocks: `null` (no snapshot), never `[]`
  * passed off as a valid empty mapping. No row → `[]` (every code unmapped).
+ *
+ * P4/A2 T6 — and the saved payment mode (`parsePaymentModeSetting`): an
+ * unreadable one blocks too (503), never read as `contado`.
  */
-async function readCatalogMapping(): Promise<{ payments: PaymentMapping[]; items: ItemMapping[] | null }> {
-  const result = await getPool().query<{ payments: unknown; items: unknown }>("SELECT payments, items FROM catalog_mapping WHERE id = 1");
-  if (result.rowCount === 0) return { payments: [], items: [] };
+async function readCatalogMapping(): Promise<{
+  payments: PaymentMapping[];
+  items: ItemMapping[] | null;
+  paymentMode: ReturnType<typeof parsePaymentModeSetting>;
+}> {
+  const result = await getPool().query<{ payments: unknown; items: unknown; invoice_payment_mode: unknown; credit_payment_type_id: unknown }>(
+    "SELECT payments, items, invoice_payment_mode, credit_payment_type_id FROM catalog_mapping WHERE id = 1",
+  );
+  if (result.rowCount === 0) return { payments: [], items: [], paymentMode: parsePaymentModeSetting(undefined) };
   const payments = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
   if (!payments.success) {
     console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
   }
   const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
   if (!items.success) console.error("[invoices] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
-  return { payments: payments.success ? payments.data : [], items: items.success ? items.data : null };
+  return { payments: payments.success ? payments.data : [], items: items.success ? items.data : null, paymentMode: parsePaymentModeSetting(result.rows[0]) };
 }
 
 class CatalogMappingUnavailableError extends Error {
@@ -710,10 +721,34 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Task 4.3 — the history row's payment label, resolved before the claim:
     // without the database there would be no claim either, so a failure here
-    // is a clean 503 with nothing sent.
-    const { payments: paymentMappings, items: itemMappings } = await readCatalogMapping().catch((dbErr: unknown) => {
+    // is a clean 503 with nothing sent. P4/A2 T6 — the same read decides the
+    // payment mode (below) and blocks the emission: never make it fail-open.
+    const { payments: paymentMappings, items: itemMappings, paymentMode: savedPaymentMode } = await readCatalogMapping().catch((dbErr: unknown) => {
       throw new CatalogMappingUnavailableError(dbErr);
     });
+
+    // P4/A2 T6 (plan §3.3) — the server decides the payment mode: the payload
+    // was built in the browser from a mapping cached up to 60 s (V-1). Before
+    // the claim and before Siigo, so a stale PC burns no Idempotency-Key.
+    if (!savedPaymentMode.ok) {
+      console.error(`[invoices] catalog_mapping.${savedPaymentMode.invalid} no es válido; se bloquea la emisión.`);
+      return NextResponse.json(
+        {
+          error: {
+            code: "payment_mode_unavailable",
+            message:
+              "La forma de pago configurada en Ajustes no es válida o no se pudo leer. Avise al administrador. " +
+              "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+    const paymentModeCheck = checkPayloadPaymentMode(payload, savedPaymentMode.setting);
+    if (!paymentModeCheck.ok) {
+      return NextResponse.json({ error: { code: paymentModeCheck.code, message: paymentModeCheck.message } }, { status: 409 });
+    }
+    const verifiedPaymentMode = paymentModeCheck.mode;
 
     // Task 10.12 (§12.2-D.2) — every line's code and taxes against the
     // mapping's snapshot, before the claim and before Siigo: the drawer's
@@ -730,7 +765,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (!lineCheck.ok) {
       return NextResponse.json({ error: { code: lineCheck.code, message: lineCheck.message } }, { status: 400 });
     }
-    const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
+    // Plan §4 — in credito the label is a constant; it decides nothing (the column does).
+    const paymentMethod = verifiedPaymentMode === "credito"
+      ? CREDIT_PAYMENT_LABEL
+      : historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
     if (!paymentMethod) {
       console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
     }
@@ -758,8 +796,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         payload,
         snapshot,
         paymentMethod,
-        // P4/A2 T3 — the only mode until T5/T6 (T2's PUT refuses `credito`). T6 passes the server-verified mode.
-        paymentMode: "contado",
+        // P4/A2 T6 — the mode the server read and verified above, never one declared by the browser.
+        paymentMode: verifiedPaymentMode,
         stampRequested: payload.stamp.send,
         actorUserId,
       });

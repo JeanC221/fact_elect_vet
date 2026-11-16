@@ -11,7 +11,7 @@ import type { Pool } from "pg";
  *
  * Columns and CHECKs as production has them (SQL_T3_auditoria.sql,
  * SQL_T6_reconciliacion.sql, SQL_T8_identidad.sql, SQL_T11_estado_dian.sql,
- * SQL_C19_credit_note_claims.sql, SQL_P4_modo_pago.sql); only what those handlers touch. F.3 —
+ * SQL_C19_credit_note_claims.sql, SQL_P4_modo_pago.sql, SQL_P4_recibo_abono.sql); only what those handlers touch. F.3 —
  * `app_settings` from the REAL `docs/sql/SQL_F_fecha_corte.sql` (row seeded, no
  * cutoff): `POST /api/invoices` reads it before the claim. Like
  * `sessionRequest.ts`, it imports nothing from `vitest` and is not collected
@@ -68,6 +68,7 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
   await ensureSupabaseRoles(pool);
   await pool.query(billingStartScript(schema));
   await pool.query(paymentModeScript(schema));
+  await pool.query(transactionOf("docs/sql/SQL_P4_recibo_abono.sql", schema));
   for (const person of staff) {
     await pool.query(`INSERT INTO ${schema}.staff_users (id, display_name) VALUES ($1, $2)`, [person.id, person.name]);
   }

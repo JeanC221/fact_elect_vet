@@ -44,6 +44,8 @@ export interface InvoiceRow {
   /** T8 (8.14): only the history listing selects these (`HISTORY_ACTOR_NAMES_SQL`). */
   emitted_by_name?: string | null;
   annulled_by_name?: string | null;
+  /** P4/A2 «Recibo hecho» (`SQL_P4_recibo_abono.sql`): only the history LISTING selects it, never `INVOICE_COLUMNS`. */
+  receipt_confirmed_at?: Date | null;
 }
 
 /** T8 (8.14): `display_name` of the people behind a row, by subquery (no join: `staff_users` shares column names with `invoices`). */
@@ -75,6 +77,7 @@ export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
     paymentMode: INVOICE_PAYMENT_MODES.find((m) => m === row.payment_mode),
     emittedByName: row.emitted_by_name?.trim() ? row.emitted_by_name : undefined,
     annulledByName: row.annulled_by_name?.trim() ? row.annulled_by_name : undefined,
+    receiptConfirmedAt: row.receipt_confirmed_at ?? undefined,
   };
 }
 
@@ -133,7 +136,7 @@ export function buildHistoryListSql(query: InvoiceHistoryQuery): HistoryListSql 
     : TIE_BREAK;
   const limitN = params.length + 1;
   return {
-    pageSql: `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL} FROM invoices${whereSql} ORDER BY ${order} LIMIT $${limitN} OFFSET $${limitN + 1}`,
+    pageSql: `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL}, receipt_confirmed_at FROM invoices${whereSql} ORDER BY ${order} LIMIT $${limitN} OFFSET $${limitN + 1}`,
     countSql: `SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected FROM invoices${whereSql}`,
     filterParams: params,
     pageParams: [...params, query.pageSize, (query.page - 1) * query.pageSize],

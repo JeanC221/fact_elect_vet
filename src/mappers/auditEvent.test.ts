@@ -482,6 +482,28 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
     expect(JSON.stringify(described)).not.toMatch(/SERV-1|P-1|62/);
   });
 
+  it("P4/A2 T7: 200 that changes the payment mode or the credit id → the previous and new values (plan §2.3)", () => {
+    const response = { ...request, version: 4, invoicePaymentMode: "credito", creditPaymentTypeId: 7001, previousInvoicePaymentMode: "contado", previousCreditPaymentTypeId: null };
+    expect(describeCatalogMappingChange({ request, status: 200, response })).toEqual({
+      event: "config.catalog_mapping", outcome: "ok", http_status: 200, code: "saved",
+      detail: { versionFrom: 3, versionTo: 4, paymentModeFrom: "contado", paymentModeTo: "credito", creditPaymentTypeIdFrom: null, creditPaymentTypeIdTo: 7001 },
+    });
+  });
+
+  it.each([
+    ["unchanged", { invoicePaymentMode: "credito", creditPaymentTypeId: 7001, previousInvoicePaymentMode: "credito", previousCreditPaymentTypeId: 7001 }],
+    ["without the previous values", { invoicePaymentMode: "credito", creditPaymentTypeId: 7001 }],
+  ])("P4/A2 T7: 200 with the payment mode %s → versions only", (_label, fields) => {
+    expect(describeCatalogMappingChange({ request, status: 200, response: { ...request, version: 4, ...fields } })?.detail).toEqual({ versionFrom: 3, versionTo: 4 });
+  });
+
+  it.each([[400, "credit_payment_type_required"], [400, "credit_payment_type_invalid"], [503, "payment_catalog_unavailable"]])(
+    "P4/A2 T7: %i %s → blocked (refused before the UPDATE)",
+    (status, code) => {
+      expect(describeCatalogMappingChange({ request, status, response: err(code) })).toMatchObject({ outcome: "blocked", code });
+    },
+  );
+
   it.each([
     [400, "invalid_payload"], [409, "version_conflict"], [503, "storage_unavailable"], [401, "unauthorized"], [403, "forbidden"],
   ])("%i %s → blocked, only the version the client edited", (status, code) => {
@@ -494,8 +516,8 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
 
   it("every refusal is listed at exactly one status", () => {
     expect(CATALOG_MAPPING_REFUSALS).toEqual({
-      invalid_payload: 400, version_conflict: 409, payment_mode_not_available: 409, storage_unavailable: 503,
-      unauthorized: 401, forbidden: 403,
+      invalid_payload: 400, version_conflict: 409, credit_payment_type_required: 400, credit_payment_type_invalid: 400,
+      payment_catalog_unavailable: 503, storage_unavailable: 503, unauthorized: 401, forbidden: 403,
     });
   });
 

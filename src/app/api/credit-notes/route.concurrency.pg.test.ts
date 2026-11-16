@@ -162,8 +162,8 @@ async function invoicedConsultation(): Promise<World> {
     [w.consultationId, w.siigoInvoiceId],
   );
   await pool!.query(
-    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, emitted_at, document_kind)
-     VALUES ($1, 'FV-2-22', $2, 'Accepted', $3, 'Efectivo', now(), 'invoice')`,
+    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, emitted_at, document_kind, payment_mode)
+     VALUES ($1, 'FV-2-22', $2, 'Accepted', $3, 'Efectivo', now(), 'invoice', 'contado')`,
     [w.siigoInvoiceId, `CUFE-${w.siigoInvoiceId}`, w.consultationId],
   );
   return w;

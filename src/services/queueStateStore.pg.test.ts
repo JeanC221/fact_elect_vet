@@ -59,7 +59,8 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
         claimed_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, last_error text,
         attempt_by uuid REFERENCES ${SCHEMA}.staff_users (id));
       CREATE TABLE ${SCHEMA}.invoices (
-        invoice_id text PRIMARY KEY, consultation_id text NOT NULL, status text NOT NULL, stamp_requested boolean);
+        invoice_id text PRIMARY KEY, consultation_id text NOT NULL, status text NOT NULL, stamp_requested boolean,
+        payment_mode text); -- P4/A2 T4: read by the credit-mode block of \`acquireAnnulmentClaim\`
       CREATE INDEX ON ${SCHEMA}.invoices (consultation_id);
       CREATE TABLE ${SCHEMA}.consultation_edit_locks (
         consultation_id text PRIMARY KEY,
@@ -119,7 +120,7 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
        VALUES ('a-1', 'emitted', 'k', 'INV-a1', now(), $1)`,
       [ANDREA],
     );
-    await pool!.query(`INSERT INTO invoices (invoice_id, consultation_id, status) VALUES ('INV-a1', 'a-1', 'Accepted')`);
+    await pool!.query(`INSERT INTO invoices (invoice_id, consultation_id, status, payment_mode) VALUES ('INV-a1', 'a-1', 'Accepted', 'contado')`);
     expect(await stateOf("a-1")).toEqual({ state: "FACTURADO", reason: null, message: null, invoiceId: "INV-a1" });
     await acquireAnnulmentClaim("a-1", "INV-a1", JEAN);
     expect(await stateOf("a-1")).toMatchObject({ state: "EN_PROCESO", reason: "annulling", attemptName: "Jean" });

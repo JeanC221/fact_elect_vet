@@ -174,3 +174,22 @@ describe("single row, DIAN view and legacy read", () => {
   });
 
 });
+
+describe("P4/A2 «Recibo hecho» — lectura", () => {
+  it("solo el LISTADO lee receipt_confirmed_at; INVOICE_COLUMNS (emisión, anulación) no", async () => {
+    const { INVOICE_COLUMNS, buildHistoryListSql } = await import("./invoiceHistoryRead");
+    expect(INVOICE_COLUMNS).not.toContain("receipt_confirmed_at");
+    const sql = buildHistoryListSql({ page: 1, pageSize: 25, status: "All", q: "" } as InvoiceHistoryQuery);
+    expect(sql.pageSql).toContain("receipt_confirmed_at");
+  });
+
+  it("rowToEntry lleva la marca al historial; NULL o ausente = sin marcar", async () => {
+    const { rowToEntry } = await import("./invoiceHistoryRead");
+    const base = { invoice_id: "FV-1", invoice_number: null, cufe: "", status: "Accepted", consultation_id: "c", payment_method: "", observations: null, emitted_at: new Date(), patient_name: null, form_snapshot: null, created_at: new Date(), stamp_requested: null, document_kind: "invoice", target_invoice_id: null, dian_status_raw: null, dian_checked_at: null, dian_errors: null, payment_mode: "credito" };
+    const at = new Date("2026-11-16T20:00:00Z");
+    expect(rowToEntry({ ...base, receipt_confirmed_at: at }).receiptConfirmedAt).toEqual(at);
+    expect(rowToEntry({ ...base, receipt_confirmed_at: null }).receiptConfirmedAt).toBeUndefined();
+    expect(rowToEntry(base).receiptConfirmedAt).toBeUndefined();
+  });
+});
+
