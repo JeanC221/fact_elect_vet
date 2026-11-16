@@ -234,6 +234,10 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   credit_note_confirmation_required: { status: 409, outcome: "blocked" },
   emission_not_started_time_budget: { status: 503, outcome: "blocked" },
   database_unavailable: { status: 503, outcome: "blocked" },
+  // P4/A2 T6 — the payload's payment mode against the saved one; the saved one unreadable.
+  payment_mode_changed: { status: 409, outcome: "blocked" },
+  missing_emission_setting: { status: 409, outcome: "blocked" },
+  payment_mode_unavailable: { status: 503, outcome: "blocked" },
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
   // Siigo POST answers them with 502 too, after the claim. (A failed

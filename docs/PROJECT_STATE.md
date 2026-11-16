@@ -1707,6 +1707,7 @@ Siigo/Provet reales.
 - **T3 ✅ código** (2026-11-12): `invoices.payment_mode` de punta a punta. Toda factura nueva escribe `'contado'`; NC ⇒ `NULL`; la reparación/reconciliador derivan el modo de Siigo o dejan `NULL`. Desplegado (`ce0b6ed`) y segundo relleno corrido: facturas sin modo = 0. Siguiente: T4 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6** (§12 del plan).
 - **T4 ✅ código** (2026-11-12): bloqueo de NC en crédito. Anulación total y NC parcial ⇒ 409 `credit_mode_invoice` / `credit_mode_unknown` (fila `credito`, `NULL` o ausente; o forma de pago de Siigo con vencimiento), sin POST, claim en `emitted`. Requisito de merge (0 facturas sin modo) ya cumplido en T3. Siguiente: T5 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6**.
 - **T5 ✅ código** (2026-11-16): rama de crédito en el mapper (`resolveInvoicePayment` en `paymentMode.ts`; `due_date = date` en Bogotá) y `due_date` en el esquema (máximo uno). Contado byte a byte (T1 verde sin editar); `provetToSiigo.ts` 487 → 466. Siguiente: T6 (Opus, `/code-review high`). ⚠️ **T5 no se despliega sin T6**.
+- **T6 ✅ código** (2026-11-16): el servidor decide el modo. `POST /api/invoices` lee `invoice_payment_mode`/`credit_payment_type_id` en la misma consulta de `catalog_mapping` y, antes del claim, rechaza el payload que no coincide (409 `payment_mode_changed`), el crédito sin forma configurada (409 `missing_emission_setting`) y las columnas ilegibles (503 `payment_mode_unavailable`). La fila guarda el modo verificado. Cuerpo enviado a Siigo en contado byte a byte. T5+T6 ya se pueden desplegar juntos. Siguiente: T7 (Opus, `/code-review high`).
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3025,6 +3026,52 @@ already over. Both are queued for a splitting session.
 - **`/code-review high`:** 6 hallazgos. Corregidos: mensaje «Falta configurar» con configuración vieja (⇒ `reason`); forma ausente del catálogo cargado; texto de H-6. Sin cambio: ⚠️ **T5 no se despliega sin T6** (con `due_date` aceptado por el esquema, la ruta aún escribe `'contado'` fijo; §12 del plan); regex de `due_date` sin validar el calendario (mismo criterio que `date`; T6 compara con `payload.date`); ternario de `payments` (deja explícita la forma de contado).
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 205 archivos ✔ (9 saltados), 5.358 tests ✔ (150 `.pg` saltados sin `TEST_PG_URL`; T5 no tiene `.pg`) · `next build` ✔.
 - **`wc -l` (§1.3):** `provetToSiigo.ts` 487 → 466 (−21, delta ≤ 0 cumplido). Nuevo de la fila: `paymentMode.ts` 104 → 147 (< 150; T6 tendrá que llevar `checkPayloadPaymentMode` a otro sitio o recortar). Sin cambios: `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588.
+
+### Resolved — P4/A2 · T6: verificación del modo en el servidor (2026-11-16)
+- **Qué:** `src/mappers/paymentModeCheck.ts` (nuevo, 74 líneas, puro):
+  - `parsePaymentModeSetting(fila)`: sin fila ⇒ `contado` (§2.1). Modo NULL, ausente o fuera del enum ⇒ no ok. En `credito`, y solo ahí, un `credit_payment_type_id` que no sea NULL ni entero positivo ⇒ no ok.
+  - `checkPayloadPaymentMode(payload, ajuste)`, las filas de §3.3:
+    - `contado`: ningún pago con `due_date`. El `id` no se compara con `mapping.payments`.
+    - `credito`: exactamente un pago, `id === creditPaymentTypeId`, `due_date === payload.date`.
+    - `credito` sin ID ⇒ `missing_emission_setting`, con el texto de `MissingEmissionSettingError`, reutilizado.
+  - `PAYMENT_MODE_CHANGED_MESSAGE`, con el texto del plan.
+- **Cambios en `src/app/api/invoices/route.ts`:**
+  - `readCatalogMapping` añade las dos columnas a la **misma** consulta.
+  - Justo después de esa lectura, antes del chequeo de ítems, del claim, de la auth de Siigo y del POST: 503 `payment_mode_unavailable` (logueado) o 409 con el código del chequeo.
+  - `paymentMode` del historial = el modo verificado.
+  - En crédito, `payment_method` = `CREDIT_PAYMENT_LABEL`, sin consultar `historyPaymentMethod` (§4).
+- **Fuera de la fila (declarado):**
+  - `src/mappers/auditEvent.ts` (809 → 813): los 3 códigos como `blocked` en `INVOICE_EMIT_CODE_OUTCOMES`. Sin ellos se auditarían `uncertain`, mismo criterio que T4.
+  - `checkPayloadPaymentMode` va en un archivo propio y no en `paymentMode.ts` (147 líneas): allí pasaría de 150.
+- **Evidence gate (§3.4, `checkPayloadPaymentMode`):**
+  1. No es comportamiento del proveedor. Es coherencia navegador/servidor (V-1): el payload se arma en el navegador con un mapeo cacheado hasta 60 s.
+  2. Sin campo nativo. Usa las columnas propias de T2 y el `due_date` de `payments[]` ([DOC] `API_SIIGO_REFERENCIA_COMPLETA.md:406`).
+  3. Posible desde T7 (cambio de modo con PCs abiertos). Hoy el modo guardado es `contado` y solo un payload armado a mano con `due_date` lo dispara.
+  4. Si dispara mal: una emisión rechazada antes del claim, que se resuelve recargando. No quema `Idempotency-Key` ni deja claim. En `contado` el camino actual no cambia (cuerpo byte a byte).
+- **Tests (RED confirmado: 13 fallos en la ruta, 3 en `.pg` y el módulo inexistente):**
+  - `paymentModeCheck.test.ts` (nuevo, 23).
+  - `invoices/route.test.ts` (+14), cada uno con cero claim, cero filas y cero POST:
+    - contado con `due_date` ⇒ 409;
+    - crédito con payload de contado, otra forma, `due_date` ≠ `date` o sin `due_date` ⇒ 409;
+    - crédito sin ID ⇒ 409 `missing_emission_setting`;
+    - modo fuera del enum, NULL, ausente, o ID 0 en crédito ⇒ 503;
+    - contado: cuerpo recibido por el Siigo falso igual a un literal **capturado antes del cambio** y fila `'contado'`;
+    - crédito: fila `'credito'` + «Crédito», y cuerpo igual al de contado salvo `payments`;
+    - una sola consulta a `catalog_mapping`;
+    - auditoría `blocked` de los 3 códigos.
+  - `route.concurrency.pg.test.ts` (+3, Postgres real):
+    - 2 PCs, una con el mapeo viejo, en ambos sentidos (crédito guardado / contado guardado) y en ambos órdenes de envío ⇒ 1 FV en el modo guardado, la otra 409, la fila con ese modo, auditoría `ok` + `blocked`;
+    - crédito sin ID ⇒ 0 claims, 0 POST.
+  - Arreglo de arnés: el bloque nuevo resetea `siigoGet` (la suite F.8 anterior dejaba una FV externa en la búsqueda viva).
+- **`.pg` contra Postgres 16 local:** 9 archivos, 153 tests ✔.
+- **`/code-review high`, 5 hallazgos:**
+  - Corregido: comentario de la lectura de `catalog_mapping` (ahora decide el modo; nunca fail-open).
+  - Sin cambio: el modo se lee una vez antes del claim. La fila guarda el que se envió (consistente); misma ventana que la caché de 60 s.
+  - Pendiente para T7/T9: ⚠️ `errorTranslator.ts` no lista `payment_mode_changed`, `missing_emission_setting` ni `payment_mode_unavailable`. El cajón muestra el texto genérico «Verifique los datos» y deja «Recargue la página» como detalle. No se produce hasta T7, que es cuando se puede guardar `credito`.
+  - Pendiente para T7: el GET de `catalog-mapping` castea `invoice_payment_mode` con `as`; reutilizar `parsePaymentModeSetting` (es de T2).
+  - Declarado: `auditEvent.ts` +4.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 206 archivos ✔ (9 saltados), 5.398 tests ✔ (153 `.pg` saltados sin `TEST_PG_URL`) · `next build` ✔.
+- **`wc -l` (§1.3):** sin cambios. `provetToSiigo.ts` 466, `catalogMapping.ts` 572, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588. Otros: `paymentMode.ts` 147 (sin cambios), `paymentModeCheck.ts` 74 (nuevo), `invoices/route.ts` 1066 → 1104 (`src/app`, fuera del límite).
 
 ### Open items
 

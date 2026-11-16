@@ -78,6 +78,9 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     invoices: new Map<string, unknown[]>(),
     payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }] as unknown,
     items: null as unknown,
+    /** P4/A2 T6 — `catalog_mapping.invoice_payment_mode` / `credit_payment_type_id` (`undefined` = column absent). */
+    paymentMode: "contado" as unknown,
+    creditPaymentTypeId: null as unknown,
     /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
     config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
     /** F.3 — the `app_settings` row (F.1); `null` = no row (script not run). Default: row, no cutoff. */
@@ -124,7 +127,7 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       return db.settings ? { rowCount: 1, rows: [db.settings] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
-      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items }] };
+      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items, invoice_payment_mode: db.paymentMode, credit_payment_type_id: db.creditPaymentTypeId }] };
     }
     if (sql.includes("INSERT INTO invoices")) {
       if (db.invoices.has(id)) return { rowCount: 0, rows: [] };
@@ -307,6 +310,8 @@ function resetDb() {
   db.invoices.clear();
   db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
   db.items = snapshotItems();
+  db.paymentMode = "contado";
+  db.creditPaymentTypeId = null;
   db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
   db.settings = { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null };
   db.failOn = [];
@@ -3439,5 +3444,137 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
     expect(res.status).toBe(200);
     const confirmed = (await auditedEvents()).find((e) => e.event === "invoice.external_match_confirmed");
     expect(confirmed).toMatchObject({ detail: { matches: ["FV-3-19861"], origin: origin ?? "drawer" } });
+  });
+});
+
+/**
+ * P4/A2 T6 (plan §3.3) — the server decides the payment mode: the payload,
+ * built in the browser from a mapping cached up to 60 s (V-1), must match the
+ * mode saved in `catalog_mapping`, before the claim and before Siigo.
+ */
+describe("POST /api/invoices — P4/A2 T6: payment mode verified on the server", () => {
+  /** Invented id (plan §2.1). */
+  const CREDIT_ID = 7001;
+  const stamped = { id: "INV-P1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined };
+  const creditPayload = { ...validPayload, payments: [{ id: CREDIT_ID, value: EXPECTED_TOTAL, due_date: validPayload.date }] };
+  const creditBody = { ...validBody, payload: creditPayload };
+  const row = (invoiceId: string) => db.invoices.get(invoiceId);
+  /**
+   * The body the fake Siigo received for `validBody` with key `KEYT6CONTADO01`,
+   * captured from the route BEFORE T6 (2026-11-16). Never edited to pass.
+   */
+  const CONTADO_BODY_BEFORE_T6 =
+    '{"document":{"id":2372},"date":"2026-08-15","customer":{"person_type":"Person","id_type":"13","identification":"1234567890","branch_office":0,"name":["María García","López"],"contacts":[{"first_name":"María García","last_name":"López","email":"maria.garcia@email.com","phone":{"number":"3105550101"}}],"address":{"address":"Calle 80 #45-23","city":{"country_code":"Co","state_code":"11","city_code":"11001"}},"fiscal_responsibilities":[{"code":"R-99-PN"}]},"seller":62,"items":[{"code":"SERV-CG-01","description":"Consulta General Veterinaria","quantity":1,"taxed_price":80000}],"payments":[{"id":5636,"value":80000}],"stamp":{"send":false},"mail":{"send":false},"observations":"Consulta Provet #provet-consult-9911 · FEV:KEYT6CONTADO01"}';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    // The suite above leaves a hand-made FV in the live search; `clearAllMocks` keeps implementations.
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+  });
+
+  /** Refused before the claim, Siigo's auth and the POST: nothing sent, nothing held. */
+  async function expectRefused(body: unknown, status: number, code: string) {
+    const res = await POST(makeRequest(body));
+    const json = await res.json();
+    expect(res.status).toBe(status);
+    expect(json.error.code).toBe(code);
+    expect(claims.size).toBe(0);
+    expect(db.invoices.size).toBe(0);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+    return json.error.message as string;
+  }
+
+  it("contado: the body Siigo receives is byte for byte the one before T6; the row says 'contado'", async () => {
+    const res = await POST(makeRequest(validBody, "KEYT6CONTADO01"));
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(vi.mocked(submitInvoice).mock.calls[0][0])).toBe(CONTADO_BODY_BEFORE_T6);
+    expect(row("INV-P1")?.[5]).toBe("Efectivo");
+    expect(row("INV-P1")?.[14]).toBe("contado");
+  });
+
+  it("contado saved, a payload with due_date (a PC still on credito) → 409 payment_mode_changed, no claim, no POST", async () => {
+    const message = await expectRefused(creditBody, 409, "payment_mode_changed");
+    expect(message).toBe("La forma de pago de la factura cambió en Ajustes. Recargue la página y vuelva a emitir. No se envió nada.");
+  });
+
+  it("credito saved, a contado payload (a PC with the old mapping) → 409 payment_mode_changed, no claim, no POST", async () => {
+    db.paymentMode = "credito";
+    db.creditPaymentTypeId = CREDIT_ID;
+    await expectRefused(validBody, 409, "payment_mode_changed");
+  });
+
+  it.each([
+    ["another form", [{ id: 7002, value: EXPECTED_TOTAL, due_date: validPayload.date }]],
+    ["due_date other than the invoice date", [{ id: CREDIT_ID, value: EXPECTED_TOTAL, due_date: "2026-08-16" }]],
+    ["the credit form without due_date", [{ id: CREDIT_ID, value: EXPECTED_TOTAL }]],
+  ])("credito saved, %s → 409 payment_mode_changed, no claim, no POST", async (_label, payments) => {
+    db.paymentMode = "credito";
+    db.creditPaymentTypeId = CREDIT_ID;
+    await expectRefused({ ...validBody, payload: { ...validPayload, payments } }, 409, "payment_mode_changed");
+  });
+
+  it("credito saved without credit_payment_type_id → 409 missing_emission_setting, no claim, no POST", async () => {
+    db.paymentMode = "credito";
+    db.creditPaymentTypeId = null;
+    const message = await expectRefused(creditBody, 409, "missing_emission_setting");
+    expect(message).toContain("la forma de pago de crédito");
+  });
+
+  it.each([
+    ["mode outside the enum", "financiado", null],
+    ["mode NULL", null, null],
+    ["mode column absent", undefined, null],
+    ["credito with an id outside the CHECK", "credito", 0],
+  ])("%s → 503 payment_mode_unavailable, never «assume contado»", async (_label, mode, creditId) => {
+    db.paymentMode = mode;
+    db.creditPaymentTypeId = creditId;
+    const message = await expectRefused(validBody, 503, "payment_mode_unavailable");
+    expect(message).toContain("No se envió la factura a Siigo");
+  });
+
+  it("credito saved, the credit payload → 200; the row carries payment_mode 'credito' and the credit label", async () => {
+    db.paymentMode = "credito";
+    db.creditPaymentTypeId = CREDIT_ID;
+    const res = await POST(makeRequest(creditBody, "KEYT6CREDITO01"));
+    expect(res.status).toBe(200);
+    expect(row("INV-P1")?.[14]).toBe("credito");
+    expect(row("INV-P1")?.[5]).toBe("Crédito");
+    // Only `payments` differs from the contado body.
+    const sent = JSON.parse(JSON.stringify(vi.mocked(submitInvoice).mock.calls[0][0]));
+    const before = JSON.parse(CONTADO_BODY_BEFORE_T6);
+    expect(sent.payments).toEqual([{ id: CREDIT_ID, value: 80000, due_date: "2026-08-15" }]);
+    expect({ ...sent, payments: null, observations: null }).toEqual({ ...before, payments: null, observations: null });
+  });
+
+  it("the mode comes from the same catalog_mapping query as payments and items", async () => {
+    await POST(makeRequest(validBody));
+    const reads = queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM catalog_mapping"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain("invoice_payment_mode");
+    expect(reads[0]).toContain("credit_payment_type_id");
+  });
+
+  it("audit: payment_mode_changed, missing_emission_setting and payment_mode_unavailable are `blocked`", async () => {
+    await POST(makeRequest(creditBody));
+    db.paymentMode = "credito";
+    await POST(makeRequest(creditBody));
+    db.paymentMode = "financiado";
+    await POST(makeRequest(creditBody));
+    const events = (await auditedEvents()).filter((e) => e.event === "invoice.emit");
+    expect(events.map((e) => [e.code, e.outcome])).toEqual([
+      ["payment_mode_changed", "blocked"],
+      ["missing_emission_setting", "blocked"],
+      ["payment_mode_unavailable", "blocked"],
+    ]);
   });
 });
