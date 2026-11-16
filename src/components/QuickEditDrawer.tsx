@@ -18,6 +18,8 @@ import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
+import { CreditPaymentField } from "./CreditModeParts";
+import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
 import { ReconciliationBar } from "./ReconciliationBar";
 import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
@@ -60,6 +62,8 @@ interface QuickEditDrawerProps {
   /** T9 (9.10): admin defaults from Ajustes → Mapeo; city preselected when Provet's has no exact match. */
   defaultCity?: string | null;
   defaultFiscalResponsibility?: string | null;
+  /** P4/A2 · T9 — the clinic's payment mode (Ajustes → Mapeo). `credito`: «Forma de pago» is read-only. The server re-checks it (T6). */
+  paymentMode?: InvoicePaymentMode;
   /** Emission-mode gate. Blocks the button when the mode could not be confirmed. */
   gate: EmissionGate;
   isRetryingMode?: boolean;
@@ -129,9 +133,11 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null }: QuickEditDrawerProps) {
   const defaults = { defaultCity, defaultFiscalResponsibility };
-  const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
+  const [typed, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
+  // P4/A2 · T9: in credit mode the method is the fixed label of the history row (never decides: the server does, T6), so an empty Provet method blocks nothing.
+  const values: QuickEditFormValues = paymentMode === "credito" ? { ...typed, paymentMethod: CREDIT_PAYMENT_LABEL } : typed;
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);
@@ -550,12 +556,12 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       <section className={SECTION} aria-labelledby="qe-sec-pay">
         <h3 id="qe-sec-pay" className={SECTION_TITLE}>Pago</h3>
         <div className="grid grid-cols-2 gap-3">
-          <Field name="paymentMethod" label="Forma de pago" error={payError}>
+          {paymentMode === "credito" ? <CreditPaymentField id={fieldId("paymentMethod")} labelClass={LABEL} boxClass={INPUT} /> : <Field name="paymentMethod" label="Forma de pago" error={payError}>
             <select value={values.paymentMethod} onChange={(e) => update({ paymentMethod: e.target.value })} {...ctl("paymentMethod", payError)}>
               <option value="">Elija la forma de pago…</option>
               {detail.paymentMethodOptions.map((m) => (<option key={m.provetMethod} value={m.provetMethod}>{m.provetMethod}</option>))}
             </select>
-          </Field>
+          </Field>}
           <Field name="paidAmount" label="Valor pagado">
             {isEditingAmount ? (
               <div className="flex items-center gap-1">

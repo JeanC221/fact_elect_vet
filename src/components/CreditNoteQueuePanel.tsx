@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { formatCOP } from "@/mappers/consultationQueue";
+import type { CreditModeBlockView } from "@/mappers/creditModeView";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -28,6 +29,12 @@ export interface CreditNoteRowContext {
   patient?: string;
   /** Number of the affected invoice (FE-…), when it is in the loaded history page. */
   invoiceNumber?: string;
+  /**
+   * P4/A2 · T9 — set only when the affected invoice is in the loaded history and is on credit or of unknown mode
+   * (`creditModeBlockView`). Absent = no information (invoice outside the page, or `contado`): the button stays on
+   * and the server decides (T4).
+   */
+  creditBlock?: CreditModeBlockView | null;
 }
 
 interface Props {
@@ -147,8 +154,10 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
               <tbody>
                 {items.map((item) => {
                   const p = creditNoteStatePresentation(item.state);
-                  const tone = creditNoteBadgeTone(item);
                   const ctx = context?.(item) ?? {};
+                  // P4/A2 · T9 — a «ready» credit note whose invoice is on credit / unknown mode is not issued from the app.
+                  const block = p.actionable ? ctx.creditBlock ?? null : null;
+                  const tone: BadgeTone = block ? "warn" : creditNoteBadgeTone(item);
                   const amount = creditNoteAmount(item.totalCents);
                   const clientPatient = [ctx.client, ctx.patient].filter(Boolean).join(" · ");
                   return (
@@ -172,12 +181,12 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                         </Badge>
                       </td>
                       <td className={`${TD} min-w-[180px] max-w-[200px] lg:max-w-[22rem]`}>
-                        <Badge tone={tone} icon={stateIcon(tone)}>{p.label}</Badge>
-                        {item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
+                        <Badge tone={tone} icon={stateIcon(tone)}>{block ? block.label : p.label}</Badge>
+                        {block ? <span className="mt-0.5 block whitespace-normal text-xs text-muted">{block.creditNote}</span> : item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-right`}>
                         {p.actionable ? (
-                          <Button variant="primary" size="sm" className="max-lg:h-9" onClick={() => onEmit(item)}>Emitir nota crédito</Button>
+                          <Button variant="primary" size="sm" className="max-lg:h-9" disabled={block !== null} onClick={() => onEmit(item)}>Emitir nota crédito</Button>
                         ) : item.state === "full_reversal" && onGoToInvoice ? (
                           <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{ctx.invoiceNumber ? `Ir a ${ctx.invoiceNumber}` : "Ir a la factura"}</Button>
                         ) : item.state === "needs_invoice" && onGoToQueue ? (

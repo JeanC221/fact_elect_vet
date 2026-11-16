@@ -1,0 +1,42 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { InvoiceHistory } from "@/components/InvoiceHistory";
+import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
+
+const NOW = new Date("2026-11-16T12:00:00Z");
+function entry(id: string, extra: Partial<InvoiceHistoryEntry> = {}): InvoiceHistoryEntry {
+  return { invoiceId: id, cufe: "C", status: "Accepted", consultationId: `c-${id}`, paymentMethod: "Efectivo", emittedAt: new Date("2026-11-16T10:00:00Z"), patientName: "Luna", documentKind: "invoice", invoiceNumber: `FE-1-${id}`, ...extra } as InvoiceHistoryEntry;
+}
+const PAGE = { page: 1, pageSize: 15 as const, status: "All" as const, search: "", sort: null, onPageChange: () => {}, onPageSizeChange: () => {}, onStatusChange: () => {}, onSearchChange: () => {}, onSort: () => {} };
+const html = (entries: InvoiceHistoryEntry[]) => renderToStaticMarkup(createElement(InvoiceHistory, { ...PAGE, entries, rows: [], total: entries.length, now: NOW, onAnnul: () => {} }));
+const annulButton = (m: string) => m.match(/<button[^>]*aria-label="Anular factura"[^>]*>/)?.[0] ?? "";
+
+describe("InvoiceHistory: crédito (A2 · T9)", () => {
+  it("crédito: «Anular» apagado, motivo escrito y aviso de abono en la fila", () => {
+    const m = html([entry("2190", { paymentMode: "credito" })]);
+    expect(annulButton(m)).toMatch(/disabled=""/);
+    expect(m).toContain("se emitió a crédito");
+    expect(m).toContain("Haga el recibo de abono a la FE-1-2190 en Siigo Nube");
+  });
+
+  it("modo desconocido: «Anular» apagado y motivo, sin aviso de abono", () => {
+    const m = html([entry("2141")]);
+    expect(annulButton(m)).toMatch(/disabled=""/);
+    expect(m).toContain("No se pudo confirmar cómo se emitió");
+    expect(m).not.toContain("Haga el recibo de abono");
+  });
+
+  it("contado: «Anular» activo, sin motivo ni aviso (control)", () => {
+    const m = html([entry("2181", { paymentMode: "contado" })]);
+    expect(annulButton(m)).not.toBe("");
+    expect(annulButton(m)).not.toMatch(/disabled=""/);
+    expect(m).not.toContain("se emitió a crédito");
+    expect(m).not.toContain("Haga el recibo de abono");
+  });
+
+  it("una factura a crédito anulada o rechazada ya no pide el abono", () => {
+    expect(html([entry("1", { paymentMode: "credito", status: "Annulled" })])).not.toContain("Haga el recibo de abono");
+    expect(html([entry("2", { paymentMode: "credito", status: "Rejected" })])).not.toContain("Haga el recibo de abono");
+  });
+});

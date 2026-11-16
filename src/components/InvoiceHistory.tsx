@@ -12,6 +12,8 @@ import { SortableHeader } from "./SortableHeader";
 import type { SortState } from "@/mappers/tableSort";
 import { Pagination } from "./Pagination";
 import { Alert } from "@/components/ui/Alert";
+import { CreditReceiptAlert } from "@/components/CreditModeParts";
+import { creditModeBlockView } from "@/mappers/creditModeView";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
@@ -428,13 +430,16 @@ export function InvoiceHistory({
                 const canXml = r.status === "Accepted" && !creditNote;
                 const canAnnul = r.status === "Accepted" && !creditNote && !!onAnnul;
                 const canDian = !!onCheckDian && canCheckDian(r);
+                // P4/A2 · T9 — a credit (or unknown-mode) invoice is not annulled from the app: the server refuses it (T4), the button says so first.
+                const creditBlock = canAnnul ? creditModeBlockView(r.paymentMode) : null;
+                const receiptOpen = r.paymentMode === "credito" && !creditNote && (r.status === "Accepted" || r.status === "Draft");
                 const more: MoreItem[] = [
                   ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
                   ...(canDian ? [{ key: "dian", label: "Preguntar a la DIAN", icon: <RefreshCw className="h-4 w-4" aria-hidden="true" />, disabled: busyDianCheck === r.invoiceId, onSelect: () => onCheckDian?.(r.invoiceId) }] : []),
-                  ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
+                  ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, disabled: creditBlock !== null, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
                 ];
                 return [
-                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
+                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen || receiptOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
@@ -478,15 +483,23 @@ export function InvoiceHistory({
                           {canAnnul && (
                             <>
                               <span className="mx-1 h-5 w-px bg-grid-line" aria-hidden="true" />
-                              <Button variant="ghost" size="sm" onClick={() => onAnnul?.(r.invoiceId)} aria-label="Anular factura" title="Anular factura" className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
+                              <Button variant="ghost" size="sm" disabled={creditBlock !== null} onClick={() => onAnnul?.(r.invoiceId)} aria-label="Anular factura" title={creditBlock?.annul ?? "Anular factura"} className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
                                 Anular
                               </Button>
                             </>
                           )}
                         </div>
                       </div>
+                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
                     </td>
                   </tr>,
+                  receiptOpen && (
+                    <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
+                      <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
+                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} />
+                      </td>
+                    </tr>
+                  ),
                   reasonOpen && (
                     <tr key={`${r.invoiceId}-motivo`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">

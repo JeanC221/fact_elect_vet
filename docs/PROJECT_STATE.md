@@ -1710,6 +1710,7 @@ Siigo/Provet reales.
 - **T6 ✅ código** (2026-11-16): el servidor decide el modo. `POST /api/invoices` lee `invoice_payment_mode`/`credit_payment_type_id` en la misma consulta de `catalog_mapping` y, antes del claim, rechaza el payload que no coincide (409 `payment_mode_changed`), el crédito sin forma configurada (409 `missing_emission_setting`) y las columnas ilegibles (503 `payment_mode_unavailable`). La fila guarda el modo verificado. Cuerpo enviado a Siigo en contado byte a byte. T5+T6 ya se pueden desplegar juntos. Siguiente: T7 (Opus, `/code-review high`).
 - **T7 ✅ código** (2026-11-16): `PUT /api/catalog-mapping` ya guarda `credito`, solo con una forma de pago del catálogo de Siigo sincronizado, activa y con `due_date: true` (400 `credit_payment_type_required` / `credit_payment_type_invalid`; catálogo ilegible ⇒ 503 `payment_catalog_unavailable`). Volver a contado siempre guarda; un mapeo sin los campos conserva el modo guardado. Auditoría con modo e ID anterior y nuevo. ⚠️ Desde el despliegue de T7 ya **no** vale el relleno `'contado'` del runbook §2.2.1. Siguiente: T8 (Sonnet).
 - **T8 ✅ código** (2026-11-16): `PaymentModeSetting` en Ajustes → Mapeo (radios contado/crédito, select de formas con vencimiento, confirmación en línea, errores en español; crédito sin forma válida deshabilita «Guardar»). `reconcileMapping` conserva los dos campos. Siguiente: T9 (Sonnet; mockup de Jean antes de tocar `QuickEditDrawer`).
+- **T9 ✅ código** (2026-11-16): cajón con forma de pago de solo lectura en crédito, aviso persistente de abono, «Anular» y «Emitir nota crédito» apagados con su motivo (crédito o modo desconocido). Contado sin cambios. Siguiente: T10 (Opus, `/code-review high`; sonda S2 solo con el «sí» de Jean) y T11. ⚠️ No activar `credito` en producción antes de la lista de §12.
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3123,6 +3124,21 @@ already over. Both are queued for a splitting session.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 207 archivos ✔ (10 saltados), 5.424 tests ✔ (158 `.pg` saltados sin `TEST_PG_URL`; T8 no tiene `.pg`) · `next build` ✔.
 - **`wc -l` (§1.3):** `catalogMapping.ts` 572 → 575. Sin cambios: `provetToSiigo.ts` 466, `invoiceHistory.ts` 476, `invoiceHistoryStore.ts` 394, `invoiceHistoryRead.ts` 244, `invoiceHistoryRepair.ts` 437, `invoiceClaims.ts` 699, `creditNoteClaims.ts` 546, `QuickEditDrawer.tsx` 588. `page.tsx` 567 → 589 (`src/app`, fuera del límite).
 - **Pendiente para T9:** `errorTranslator.ts` aún no lista `payment_mode_changed`, `missing_emission_setting` ni `payment_mode_unavailable` (anotado en T6). Ya se puede guardar `credito`; no activar en producción antes de T9 y de la lista de §12.
+
+### Resolved — P4/A2 · T9: cajón en crédito, aviso de abono y anular apagado (2026-11-16)
+- **Qué** (mockup `docs/ui/mockups/15-credito-a2.html`, aprobado por Jean A2-01…A2-04 el 2026-11-16):
+  - `src/mappers/creditModeView.ts` (nuevo, 45 líneas): textos y `creditModeBlockView(mode)`: `contado` ⇒ `null`; `credito` y modo ausente ⇒ bloqueo (fail-closed, como el servidor T4). Textos de anular = los 409 de plan §5 sin «No se envió nada».
+  - `src/components/CreditModeParts.tsx` (nuevo, 36): `CreditPaymentField` (solo lectura, «Crédito — abono en Siigo Nube») y `CreditReceiptAlert` (aviso amarillo, `role="status"`, sin cerrar).
+  - `QuickEditDrawer`: prop `paymentMode`; en `credito` el campo es de solo lectura y la forma de pago vale «Crédito» (`CREDIT_PAYMENT_LABEL`), así que una forma de Provet vacía no apaga el botón ni rompe el `formSnapshot`. Contado/ausente: sin cambios. `page.tsx` pasa `options.mapping.invoicePaymentMode`.
+  - `InvoiceHistory`: «Anular» (botón y menú) apagado con el motivo escrito si `creditModeBlockView` ≠ null; fila de aviso «Haga el recibo de abono a la FE-n en Siigo Nube» para facturas a crédito `Accepted`/`Draft` (no anuladas ni rechazadas). `InvoiceHistoryRow.paymentMode` (+3 líneas en `invoiceHistory.ts`).
+  - `CreditNoteQueuePanel`: `context.creditBlock`; «Emitir nota crédito» apagado con estado «Factura a crédito»/«Forma de pago sin confirmar» y motivo. **Solo** si la factura está en el historial cargado; fuera de la página no hay información y decide el servidor.
+- **Decisiones de Jean (2026-11-16):** A2-04 apaga también «Emitir nota crédito» (T4 bloquea ambas); «Valor pagado» sigue editable.
+- **Desviación del mockup:** el motivo usa el texto de plan §5 (el 409 del servidor), más largo que el del mockup («No se puede anular desde la app: es a crédito…»).
+- **Tests (RED confirmado: 4 archivos fallaban):** `creditModeView.test.ts` (5), `QuickEditDrawer.credito.test.ts` (3), `InvoiceHistory.credito.test.ts` (4), `CreditNoteQueuePanel.credito.test.ts` (3).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 211 archivos ✔ (10 saltados), 5.440 tests ✔ (158 `.pg` saltados) · `next build` ✔.
+- **`wc -l` (§1.3):** `QuickEditDrawer.tsx` 588 → 594 · `invoiceHistory.ts` 476 → 479. Sin cambios: el resto de la tabla. Fuera de la tabla: `InvoiceHistory.tsx` 522 → 535, `CreditNoteQueuePanel.tsx` 198 → 207 (ya sobre 150; no tocarlos era imposible).
+- **Fuera de alcance (no hecho):** `errorTranslator.ts` (657 líneas, fuera de la fila) sigue sin traducir `payment_mode_changed`, `missing_emission_setting`, `payment_mode_unavailable`: salen con el mensaje en español del servidor como detalle bajo el texto genérico. Tampoco hay aviso de abono en las tarjetas del celular (el historial móvil es de solo consulta).
+- **Siguiente:** T10 (sonda S2, Opus, `/code-review high`; cada corrida contra Siigo requiere el «sí» de Jean) y T11.
 
 ### Open items
 

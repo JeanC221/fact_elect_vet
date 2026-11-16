@@ -131,6 +131,8 @@ export interface InvoiceHistoryRow {
   patientName: string;
   total: number;
   paymentMethod: string;
+  /** P4/A2 · T9 — `undefined` = unknown (T3 repair pending): the UI treats it as «no se puede anular». */
+  paymentMode?: InvoicePaymentMode;
   emittedAt: Date;
   formSnapshot?: QuickEditFormValues;
   /** Task 11.11 — DIAN tracking, straight from the entry (absent = never checked / legacy row). */
@@ -463,6 +465,7 @@ export function buildInvoiceHistory(
       patientName: e.patientName ?? r?.patientName ?? "Paciente desconocido",
       total: e.formSnapshot?.paidAmount ?? r?.total ?? 0,
       paymentMethod: e.paymentMethod || "Pendiente",
+      paymentMode: e.paymentMode,
       emittedAt: e.emittedAt,
       formSnapshot: e.formSnapshot,
       stampRequested: e.stampRequested,
