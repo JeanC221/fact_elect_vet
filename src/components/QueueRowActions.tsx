@@ -112,7 +112,7 @@ export function QueueRowActions({ row, disableActions, onReview, direct }: {
   const reasons = r.reasons.join(" · ");
   return (
     <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
-      <span className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+      <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
         <Button size="sm" variant="primary" className={ready ? undefined : "cursor-not-allowed opacity-45"} aria-disabled={ready ? undefined : true}
           disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
           onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>
