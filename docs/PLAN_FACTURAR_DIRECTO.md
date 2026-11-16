@@ -1,6 +1,6 @@
 # Plan D — «Facturar directo» desde la cola «Por facturar»
 
-- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente del «sí» de Jean** (preguntas abiertas al final, con default). Ejecución: `/subtarea D<n>` cuando Jean apruebe (la skill hoy apunta al plan A2, ver §12).
+- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente del «sí» de Jean** (preguntas abiertas al final, con default). Ejecución: `/subtarea D<n>` cuando Jean apruebe (la skill se niega mientras diga «pendiente»).
 - **Pedido (dueña):** emitir enseguida desde la fila, sin pasar por el editor, **sin quitar el editor**.
 - **Decisiones de Jean (no se relitigan):** confirmación **en línea** en la fila (estilo «Sí, ya lo hice»); para todo usuario con sesión; solo se manda directo lo que cumple **todo**; fila lista = **[Facturar]** + **[Editar]**; fila no lista = **[Revisar y facturar]** + aviso no invasivo; contado y crédito por igual. Fuera: lote, celular (T16), payload de contado.
 - **Sustituye** las microtareas E.3, E.5–E.9 de `docs/AUDIT_REPORT.md` §22.9. **Reutiliza** lo hecho: E.1 (`emissionEligibility.ts`), E.2 (servidor: `origin`, interruptor), E.4 (`.pg` de concurrencia), E.10 (sin Ctrl+Enter). Las decisiones E-02 (diálogo modal) y E-01 (nombres «Revisar»/«Facturar», «Facturar» gris en fila no lista) quedan reemplazadas por las de arriba.
@@ -312,7 +312,7 @@ D0 ─ D1 ─ D2 ─ D3 ─ D4(👤 mockup) ─ D5 ─ D6 ─ D7(👤 textos) �
 4. Recepción leyó la ayuda aprobada (D7).
 5. `DIRECT_EMISSION_ENABLED=true` en Producción. Volver atrás = quitar la variable: la cola vuelve a un solo botón; el servidor rechaza `direct` con 409.
 
-**Skill `/subtarea`:** no se tocó (Jean no lo pidió). Para usarla con este plan habría que: cambiar la ruta del plan a `docs/PLAN_FACTURAR_DIRECTO.md`; el rango de argumentos a `D0…D8`; la tabla de comprobaciones (quitar SQL y sonda de A2; añadir «D5: mockup aprobado», «D7: textos aprobados», «D6: Playwright corrido»); y el paso 6 de reglas (añadir «el servidor no cambia» y «cuerpo del cajón sin `origin`»). Alternativa: un argumento `plan=` para que la misma skill sirva a los dos planes.
+**Skill `/subtarea`:** ajustada el 2026-11-16 (opción A de Jean): el prefijo elige el plan (`T*` = A2, `D*` = este). Comprueba la aprobación de la cabecera, el mockup (D5), los textos (D7) y Playwright (D6), y añade las reglas de §1.4.
 
 ## 13. Gates
 
