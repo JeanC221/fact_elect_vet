@@ -1700,6 +1700,12 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Hallazgos de operación — primer uso en producción (2026-11-16)
+- **Avisos engañosos en consultas «Sin finalizar en Provet» (pendiente, tarea de UI):** la app **no lee las líneas** de facturas Draft/Open a propósito (`src/app/api/consultations/route.ts:227-232`, medido 2026-10-14: 42 borradores = 11.668 de 14.893 filas, 429 en `/invoicerow/`). Por eso toda fila `pending` muestra `items: []`, «Líneas: $0», «Los totales de Provet no cuadran» y «Falta el producto de respaldo». Evidencia: respuesta de `/api/consultations` de la #17162 (`provetStatus: "pending"`, `finalizedAt: null`, `items: []`, `total: 214900`, `itemsTotal: 0`). Al finalizarse en Provet, la app lee las líneas y los avisos desaparecen solos. **No** configurar el código de respaldo por estas consultas. Arreglo pendiente: en filas `pending`, mostrar solo «Sin finalizar en Provet» (sin «Líneas», sin «no cuadran», sin motivo de respaldo).
+- **Total $ 0 sin explicación en el cajón (pendiente, UI):** con total $ 0 el botón queda apagado por D24 («Total $ 0 · nada que facturar», `emissionEligibility.ts:110`) pero el panel muestra «Cuadra» sin mensaje visible. Debe decirlo junto al botón.
+- **Llaves de Siigo:** `/settings/credentials` **no guarda** nada (solo prueba). Las llaves reales viven en Vercel Producción (`SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID=factElectVet`, `SIIGO_API_BASE_URL`) y requieren Redeploy. Sin ellas el banner «No se pudo leer Siigo» persiste aunque la prueba del formulario salga verde.
+- **Código de respaldo (`fallbackItemCode`):** vacío en producción. Solo se usa en facturas **finalizadas** sin líneas (una línea «Línea de respaldo» por el total de Provet). Definirlo con la contadora; sin urgencia.
+
 ### Plan D — «Facturar directo» desde la cola (2026-11-16)
 - **D0 ✅** (2026-11-16): plan `docs/PLAN_FACTURAR_DIRECTO.md` aprobado por Jean y registrado en el índice; `docs/AUDIT_REPORT.md` §22.9 marca E.3 y E.5–E.9 como sustituidas. Siguiente: D1 (Opus, `/code-review high`).
 - **D1 ✅** (2026-11-16): `rowEmitReadiness` (`src/mappers/quickEmitReadiness.ts`) envuelve `directEmissionBlockers`; `withPaymentMode` compartida por cajón y directo (V-3: en crédito una fila completa queda lista; en contado sigue D23). Sin cambio visible. Siguiente: D2 (Opus, `/code-review high`).
