@@ -1,6 +1,6 @@
 # Plan O — Ajustes del primer uso en producción
 
-- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean** (preguntas abiertas al final). Ejecución futura: `/subtarea O<n>` (la skill aún no conoce el prefijo `O`: hay que añadirlo antes).
+- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean el 2026-11-16**, con los defaults de «Preguntas abiertas» (P-O1…P-O3 se confirman con la contadora; mientras tanto O5 y O6 **no se ejecutan**). Ejecución: `/subtarea O<n>` (prefijo `O` = *Operación*, ya registrado en la skill).
 - **Origen:** lo que Jean vio el 2026-11-16 al usar la app con datos reales. Evidencia: respuestas de `/api/consultations` de dos consultas (#17162 pendiente; una finalizada con total $ 0) y capturas del catálogo y del mapeo.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **[MEDIDO]** visto por Jean en producción · **No lo sé**.
 
