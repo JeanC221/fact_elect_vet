@@ -224,6 +224,13 @@ export interface QueueMeta {
   serverNow?: string | null;
   /** F.6/F.7: state of the Siigo read behind the rows' `externalMatch`; absent on older servers. */
   siigoIndex?: SiigoIndexMeta;
+  /** E.2 — server switch `DIRECT_EMISSION_ENABLED`; absent on older servers. Plan D · D3: absent = off. */
+  directEmission?: boolean;
+}
+
+/** Plan D · D3 — whether the server allows the direct button. Only a literal `true` turns it on; no meta = off. */
+export function directEmissionFromMeta(meta: QueueMeta | undefined): boolean {
+  return meta?.directEmission === true;
 }
 
 /** A non-error notice rendered in the same banner as fetch failures. */

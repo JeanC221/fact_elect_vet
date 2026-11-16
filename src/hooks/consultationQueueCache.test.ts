@@ -10,6 +10,7 @@ import {
   diagnoseEmptyQueue,
   readVerifiedInvoicedIds,
   writeVerifiedInvoicedIds,
+  directEmissionFromMeta,
 } from "./consultationQueueCache";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -264,5 +265,16 @@ describe("13.12 — verified FACTURADO set in localStorage", () => {
     const store = fakeStorage();
     writeVerifiedInvoicedIds(new Set(["1"]), store);
     expect(store.getItem(KEY)).toBe('["1"]');
+  });
+});
+
+describe("Plan D · D3 — meta.directEmission (the server switch the queue reads)", () => {
+  const meta = { provetConsultations: 3, syncWindowDays: 30 };
+  it("absent (older server) ⇒ off", () => expect(directEmissionFromMeta(meta)).toBe(false));
+  it("no meta (failed fetch / cache) ⇒ off", () => expect(directEmissionFromMeta(undefined)).toBe(false));
+  it("only a literal true turns it on", () => {
+    expect(directEmissionFromMeta({ ...meta, directEmission: true })).toBe(true);
+    expect(directEmissionFromMeta({ ...meta, directEmission: false })).toBe(false);
+    expect(directEmissionFromMeta({ ...meta, directEmission: "true" } as never)).toBe(false);
   });
 });

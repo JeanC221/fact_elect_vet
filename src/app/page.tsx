@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -15,13 +15,7 @@ import { CreditNoteQueuePanel, type CreditNoteRowContext } from "@/components/Cr
 import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
 import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
-import {
-  buildInvoicePayloadFromQuickEdit,
-  buildQuickEditDetailFromQueueRow,
-  formatCOP,
-  sumQuickEditItems,
-  type QuickEditFormValues,
-} from "@/mappers/consultationQueue";
+import { buildQuickEditDetailFromQueueRow, type QuickEditFormValues } from "@/mappers/consultationQueue";
 import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
@@ -32,16 +26,13 @@ import {
 } from "@/mappers/invoiceHistory";
 import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
-import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import { findUnmappedItems } from "@/mappers/provetToSiigo";
 import {
   translateSiigoError,
   retryWithBackoff,
   SERVER_RETRIED_CODES,
   EMISSION_OUTCOME_UNKNOWN_MESSAGE,
-  advanceEmissionHolds,
   failureError,
-  holdsEmission,
   sendOrLost,
   showsOutcomeUnknownText,
   lostResponseError,
@@ -55,16 +46,15 @@ import { annulmentToastTone, dianCheckToastTone } from "@/components/toastTones"
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
 import { ExternalInvoiceMatchDialog } from "@/components/ExternalInvoiceMatchDialog";
-import { externalInvoiceMatchErrorSchema, type ExternalInvoiceMatch } from "@/schemas/invoiceRequest";
 import { annulmentErrorView, partialCreditNoteErrorView, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
-import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
 import { resolvePollMs, useConsultationQueue } from "@/hooks/useConsultationQueue";
 import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
 import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
+import { useInvoiceEmission } from "@/hooks/useInvoiceEmission";
 import { useQueueStatePoll } from "@/hooks/useQueueStatePoll";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
@@ -79,14 +69,6 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
   if (tone === "info") return <Info className={cls} aria-hidden="true" />;
   if (tone === "warn") return <AlertTriangle className={cls} aria-hidden="true" />;
   return <OctagonAlert className={cls} aria-hidden="true" />;
-}
-
-/** F.8 — a 409 `external_invoice_match` read by the client: nothing was sent, the dialog takes over. */
-class ExternalMatchFound extends Error {
-  constructor(readonly matches: ExternalInvoiceMatch[]) {
-    super("external_invoice_match");
-    this.name = "ExternalMatchFound";
-  }
 }
 
 export default function HomePage() {
@@ -106,11 +88,6 @@ export default function HomePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
   const editLock = useEditLock(selectedId);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  // F.8 — the live Siigo search found hand-made FVs: the form values wait for «Emitir de todos modos».
-  const [externalMatch, setExternalMatch] = useState<{ values: QuickEditFormValues; matches: ExternalInvoiceMatch[] } | null>(null);
-  const [translatedError, setTranslatedError] = useState<TranslatedError | null>(null);
-  const [retryAttempt, setRetryAttempt] = useState(0);
   const [toast, setToast] = useState<{ tone: ToastTone; title: string; detail?: string } | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   useEffect(() => onSessionExpired(() => setSessionExpired(true)), []);
@@ -125,13 +102,17 @@ export default function HomePage() {
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
   const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
-  // M.4 — consultations whose emission ended without a known outcome (id → verified polls seen since).
-  // «Emitir Factura» stays off for them until `advanceEmissionHolds` lets them go.
-  const [emissionHolds, setEmissionHolds] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const options = useEmissionOptions();
+  // Plan D · D3 — the emission's state and its one send path (`submitEmission`), shared by the drawer and the direct button.
+  const emission = useInvoiceEmission({
+    // The callbacks are declared further down; they run only after a send, never during render.
+    settings: options, verifiedPollSeq, showToast: (...a) => showToast(...a), reloadHistory: () => reloadHistory(), reloadCreditNotes: () => loadCreditNoteQueue(),
+    refreshQueue: () => handleRefresh(), warnHistoryNotPersisted: (label) => warnHistoryNotPersisted(label), onDone: (id) => setSelectedId((cur) => (cur === id ? null : cur)),
+  });
+  const { isSubmitting, retryAttempt, error: translatedError, externalMatch, emissionHolds, submit: submitInvoice, reset: resetEmission, clearError: clearEmissionError, clearExternalMatch } = emission;
   // Task 13.13 — one server page, not the whole table; polling pauses while a document is being issued or annulled.
   const historyPage = useInvoiceHistoryPage({ paused: isSubmitting || isAnnulling });
   const history = historyPage.entries;
-  const options = useEmissionOptions();
   // C-19 — partial credit-note queue.
   const [cnQueue, setCnQueue] = useState<CreditNoteQueueResponse | null>(null);
   const [cnLoading, setCnLoading] = useState(true);
@@ -246,7 +227,7 @@ export default function HomePage() {
     try { await options.refreshMode(); } finally { setIsRetryingMode(false); }
   }, [options]);
   const displayError = translatedError ?? queueFetchError;
-  const handleDismissError = useCallback(() => { setTranslatedError(null); clearFetchError(); }, [clearFetchError]);
+  const handleDismissError = useCallback(() => { clearEmissionError(); clearFetchError(); }, [clearEmissionError, clearFetchError]);
   // Task 13.12 — fallback filter: the last verified FACTURADO set ∪ the loaded
   // history, so it no longer needs the whole history (13.13 loads one page).
   const invoicedConsultationIds = useMemo(
@@ -259,13 +240,6 @@ export default function HomePage() {
     () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds),
     [rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds],
   );
-  // M.4 — only a completed Provet poll with a verified queueState counts toward releasing a hold (the light poll never does).
-  const lastPollSeq = useRef(verifiedPollSeq);
-  useEffect(() => {
-    if (verifiedPollSeq === lastPollSeq.current) return;
-    lastPollSeq.current = verifiedPollSeq;
-    setEmissionHolds(advanceEmissionHolds);
-  }, [verifiedPollSeq]);
   // M.6b — light poll: 5 s for the open row, 10 s for the listed rows (the Provet poll stays at 20 s).
   const listedIds = useMemo(() => queueView.rows.map((r) => r.id), [queueView.rows]);
   // Queue mark «Falta mapear»: the same check as the drawer, per row (pure, no calls). Silent until the Siigo catalog is
@@ -459,102 +433,14 @@ export default function HomePage() {
     }
   }, [cnTarget, options, reloadHistory, warnHistoryNotPersisted, showToast, loadCreditNoteQueue]);
 
+  // The drawer's path: the consultation and detail open right now (an F.8 re-send reads them again, as before D3).
   const handleSubmit = useCallback(async (values: QuickEditFormValues, confirmedExternalMatches?: string[]) => {
     if (!selectedId) return;
-    // Defense in depth: the drawer button is already disabled when !canEmit.
-    if (!options.gate.canEmit) {
-      setExternalMatch(null);
-      setTranslatedError({ code: "mode_not_confirmed", message: EMISSION_GATE_MESSAGES[options.gate.reason] ?? "No se pudo confirmar el modo de emisión.", severity: "warning", quickAction: "none", retryable: true });
-      return;
-    }
-    setIsSubmitting(true); setTranslatedError(null); setRetryAttempt(0);
-    try {
-      const payload = buildInvoicePayloadFromQuickEdit([], [], [], selectedId, values, options, selectedDetail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
-      if (!payload) {
-        setExternalMatch(null);
-        setTranslatedError({ code: "payload_not_built", message: "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise a administración.", severity: "error", quickAction: "none", retryable: false });
-        return;
-      }
-      // C-11 / D. Provet's own header total for this consultation, sent so the
-      // server can check it against the lines without a Provet round-trip.
-      // Thrown rather than defaulted: a missing value would silently disable
-      // the server-side half of the guard.
-      const expectedTotal = selectedDetail?.total;
-      if (expectedTotal === undefined) throw new Error("No se pudo determinar el total de Provet para esta consulta.");
-      const idemKey = generateIdempotencyKey();
-      const { response, server } = await retryWithBackoff(async () => {
-        const { ok, status, data } = await sendOrLost("invoice", () => apiRequest<{ error?: { code?: string; message?: string } }>("/api/invoices", {
-          method: "POST",
-          idempotencyKey: idemKey,
-          // C-15. netConfirmed travels to the server as its own explicit
-          // field — never inferred from the payload — so the route can
-          // independently re-verify a real credit note before honoring it
-          // (hasRealCreditNote). Sending it here does not by itself skip
-          // anything: it does the same on the client side (enforceTotalMatch
-          // above), which is exactly why layer D exists.
-          // Task 4.5 — `history` is display-only; the server derives the rest
-          // from the validated payload and writes the history row itself.
-          // F.8 — only after the dialog: exactly the FVs it showed (the server re-checks the set).
-          body: { consultationId: selectedId, expectedTotal, payload, netConfirmed: values.netConfirmed, history: { formSnapshot: values, patientName: selectedDetail?.patientName }, ...(confirmedExternalMatches ? { confirmedExternalMatches } : {}) },
-        }));
-        if (!ok && status === 409) {
-          const match = externalInvoiceMatchErrorSchema.safeParse(data);
-          if (match.success) throw new ExternalMatchFound(match.data.error.matches);
-        }
-        if (!ok) throw failureError("invoice", status, data, "Error al emitir la factura.");
-        // siigoInvoiceResponseSchema.parse(null) already throws loudly on an
-        // unparseable 2xx body — same fail-loud outcome as the original
-        // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
-        // M.4: a 2xx the browser cannot read is "created, unknown which" — never the generic «verifique los datos».
-        const parsed = siigoInvoiceResponseSchema.safeParse(data);
-        if (!parsed.success) throw lostResponseError("invoice", status);
-        return { response: parsed.data, server: parseHistoryResult(data) };
-      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setRetryAttempt(n) });
-      setExternalMatch(null);
-      void reloadHistory();
-      if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
-      // C-19 — a consultation with a partial credit note just got its
-      // invoice: its credit note may now be ready to emit.
-      void loadCreditNoteQueue();
-      // The server's per-row state is the queue's only filter now (5.7/5.9): ask
-      // for it again so the row just emitted (or rejected) leaves the list at once
-      // instead of staying billable until the next poll. Not a history filter: a
-      // re-billable annulled consultation has history rows and must stay listed.
-      void handleRefresh();
-      const number = response.number ?? response.id;
-      if (response.status === "Accepted") {
-        setSelectedId(null);
-        // E-13: number, client and value; the CUFE is in the history, not in a toast.
-        const client = selectedDetail?.clientName;
-        showToast(`Factura ${number} emitida.`, "ok", [client, formatCOP(sumQuickEditItems(selectedDetail?.items ?? [])).replace("$", "$ "), "aceptada por la DIAN"].filter(Boolean).join(" · "));
-      }
-      else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: `La DIAN rechazó la factura ${number}. No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.`, detail: response.stamp?.errors || response.stamp?.observations || undefined, severity: "error", quickAction: "none", retryable: false }); }
-      else {
-        setSelectedId(null);
-        showToast("Factura enviada, esperando a la DIAN.", "warn", "No hay que hacer nada.");
-      }
-    } catch (error) {
-      // F.8 — not an error: nothing was sent; the dialog asks to check Siigo Nube first.
-      if (error instanceof ExternalMatchFound) {
-        setExternalMatch({ values, matches: error.matches });
-        return;
-      }
-      setExternalMatch(null);
-      console.error("Invoice emission failed:", error);
-      const te = translateSiigoError(error);
-      setTranslatedError(te);
-      // M.4 — the invoice may exist (or another puesto holds the claim): no second try from here, and
-      // the queue is read again at once so the row shows what the server now knows.
-      if (holdsEmission(te.code)) {
-        setEmissionHolds((prev) => new Map(prev).set(selectedId, 0));
-        void handleRefresh();
-        void reloadHistory();
-      }
-    } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, showToast, reloadHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
+    await submitInvoice({ consultationId: selectedId, detail: selectedDetail, origin: "drawer" }, values, confirmedExternalMatches);
+  }, [selectedId, selectedDetail, submitInvoice]);
 
-  const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); setExternalMatch(null); } }, [isSubmitting]);
-  const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
+  const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); resetEmission(); } }, [isSubmitting, resetEmission]);
+  const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) clearEmissionError(); }, [clearEmissionError]);
 
   const emissionHeld = selectedId !== null && emissionHolds.has(selectedId);
 
@@ -616,8 +502,8 @@ export default function HomePage() {
         <ExternalInvoiceMatchDialog
           matches={externalMatch?.matches ?? null}
           busy={isSubmitting}
-          onConfirm={(names) => { if (externalMatch) void handleSubmit(externalMatch.values, names); }}
-          onCancel={() => { if (!isSubmitting) setExternalMatch(null); }}
+          onConfirm={(names) => { if (externalMatch) void (externalMatch.target.origin === "drawer" ? handleSubmit(externalMatch.values, names) : submitInvoice(externalMatch.target, externalMatch.values, names)); }}
+          onCancel={() => { if (!isSubmitting) clearExternalMatch(); }}
         />
         {!readOnly && <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
         {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}

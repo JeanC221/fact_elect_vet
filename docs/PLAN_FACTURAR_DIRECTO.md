@@ -384,7 +384,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D0 | Haiku | No | ✅ | 2026-11-16 | este commit |
 | D1 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D2 | Opus | Sí | ✅ | 2026-11-16 | este commit |
-| D3 | Opus | Sí | | | |
+| D3 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3b | Opus | Sí | | | |
 | D4 | Sonnet | No | | | |
 | D5 | Sonnet | No | | | |
