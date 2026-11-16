@@ -219,9 +219,9 @@ pago sin confirmar»).
 
 ---
 
-# BORRADOR · Facturar directo (Plan D · D7) — **pendiente del «sí» de Jean**
+# APROBADO · Facturar directo (Plan D · D7) — «sí» de Jean, 2026-11-16
 
-Estado en `src/content/ayuda.ts`: solo los 2 globos nuevos del glosario existen, con `estado: "porRevisar"` (no se renderizan). Los demás textos de abajo **no están** en `ayuda.ts`: la pantalla `cola` y `DIA_RECEPCION` siguen aprobados con el texto de hoy, que sigue siendo verdad con el interruptor apagado. Con el «sí» de Jean: pasar los 2 globos a `"aprobado"`, reemplazar los pasos de `cola` y `DIA_RECEPCION` por lo de abajo, y actualizar `ayuda.test.ts` (lista de pendientes) en el mismo cambio.
+Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `cola` y `DIA_RECEPCION`. El aviso de hábito (R-E1) no tiene campo en `ayuda.ts` y queda solo aquí. Ojo: hasta encender el interruptor (§12 del plan), la cola sigue mostrando solo el panel; la ayuda ya describe el flujo nuevo.
 
 **Cola → Cómo se usa (reemplaza el paso 3)**
 - Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.
@@ -235,7 +235,7 @@ Estado en `src/content/ayuda.ts`: solo los 2 globos nuevos del glosario existen,
 
 **Nota para contado (P1):** en contado la fila muestra solo **Revisar y facturar**; no hay forma de pago por defecto.
 
-**Globos (en `ayuda.ts`, `porRevisar`)**
+**Globos (en `ayuda.ts`, `aprobado`)**
 
 | Término | Globo |
 |---|---|

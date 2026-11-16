@@ -108,7 +108,7 @@ describe("ayuda · glosario", () => {
 
 describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
   // Nombres en negrita que NO son un botón o estado literal (secciones, rutas, atajos).
-  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Emitir factura de $…", "Ajustes", "Conexiones", "Historial"]);
+  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
   it("cada **negrita** existe literal en el código", () => {
     const faltan: string[] = [];
     for (const s of TODOS_LOS_TEXTOS()) {
@@ -119,6 +119,10 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
       }
     }
     expect([...new Set(faltan)]).toEqual([]);
+  });
+
+  it("«Sí, emitir $…» existe por partes (el importe cambia)", () => {
+    expect(CODIGO).toContain("Sí, emitir");
   });
 
   it("«Emitir factura de $…» y «Ajustes → Conexiones» existen por partes", () => {
@@ -144,16 +148,16 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: los 2 globos de Facturar directo, Plan D · D7)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; D7 aprobado el 2026-11-16)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["termino:facturar-directo", "termino:revisar-y-facturar"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
-  it("Plan D · D7: los globos nuevos existen, están «porRevisar» y no salen en la cola", () => {
+  it("Plan D · D7: los globos nuevos están aprobados y salen en la cola", () => {
     const cola = PANTALLAS.find((p) => p.id === "cola")!;
     for (const id of ["facturar-directo", "revisar-y-facturar"]) {
-      expect(terminoPorId(id)?.estado, id).toBe("porRevisar");
-      expect(terminosVisibles({ ...cola, terminos: [id] }).map((t) => t.id)).toEqual([]);
+      expect(terminoPorId(id)?.estado, id).toBe("aprobado");
+      expect(terminosVisibles(cola).map((t) => t.id)).toContain(id);
     }
     expect(terminoPorId("facturar-directo")?.globo).toBe("Emite enseguida y pide confirmar en la misma fila. Esc cancela.");
     expect(terminoPorId("revisar-y-facturar")?.globo).toBe("Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.");

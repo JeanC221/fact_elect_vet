@@ -53,7 +53,7 @@ export const REGLA_DE_ORO =
 export const DIA_RECEPCION: string[] = [
   "Entre con su correo y contraseña.",
   "En **Por facturar**, deje el filtro en **Listas para facturar**.",
-  "Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.",
+  "Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).",
   "Una vez al día, mire la pestaña **Notas crédito**.",
 ];
 
@@ -79,7 +79,9 @@ export const PANTALLAS: AyudaPantalla[] = [
     pasos: [
       "Busque por cliente, paciente o número de consulta.",
       "Mire la columna **Estado**. Debe decir **Por facturar**.",
-      "Pulse **Facturar**.",
+      "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
+      "Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.",
+      "**Revisar y facturar** abre el panel siempre, esté lista o no.",
     ],
     fallas: [
       "Dice **Ya facturada en Siigo**: no la emita. Ya existe en Siigo Nube.",
@@ -88,6 +90,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     ],
     nota: "Celular: solo se puede mirar. Para facturar, use un computador.",
     terminos: [
+      "facturar-directo",
+      "revisar-y-facturar",
       "por-facturar",
       "sin-finalizar",
       "ya-facturada-siigo",
@@ -350,9 +354,9 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Quita el aviso y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
   { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise a administración.", estado: "aprobado", fiscal: true },
-  // Plan D · D7 — borrador de docs/PLAN_FACTURAR_DIRECTO.md §9. «porRevisar» (no se renderiza) hasta el «sí» de Jean.
-  { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "porRevisar", fiscal: true },
-  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "porRevisar", fiscal: true },
+  // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16.
+  { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
+  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
 ];
 
