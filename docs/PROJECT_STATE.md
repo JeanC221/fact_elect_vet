@@ -1715,6 +1715,7 @@ Siigo/Provet reales.
 - **Decisión de Jean (2026-11-16): opción B.** No se piden credenciales de sandbox; S2 deja de bloquear la activación y la reemplaza la **primera factura real a crédito supervisada por la contadora** (plan §12, paso 5, desglosado). Revisión del camino a crédito (mapper, verificación del servidor, esquema) contra `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: un pago, forma configurada, `value` = total, `due_date` = fecha en Bogotá; sin hallazgos de código. Riesgo no cubierto por código: **qué forma con vencimiento se elige** (`2927`/`9434`/`9435`; no `40987`) ⇒ con la contadora (paso 3). Siguiente: T11 (Haiku).
 - **Guía por persona (2026-11-16, parte de T11):** `docs/ayuda/GUIA_CREDITO.md` (recepción, dueña, contadora; borrador). Forma recomendada: Clientes Nacionales (`9434`; 13050501, medio DIAN «Otro»), vista en Siigo Nube por Jean. ⚠️ **Hallazgo:** el aviso «Haga el recibo de abono…» (`InvoiceHistory.tsx:435`) no se apaga nunca (la app no sabe si se hizo el recibo); decisión A/B/C pendiente de Jean en la guía. La ayuda de la app (`src/content/ayuda.ts`, pantalla `pagos`) sigue en «Ayuda pendiente» hasta que Jean apruebe el texto.
 - **«Recibo hecho» ✅ código (2026-11-16, decisión B de Jean) + ayuda aprobada.** ⚠️ **Correr `docs/sql/SQL_P4_recibo_abono.sql` en Supabase ANTES del merge**: el listado del Historial lee la columna y sin ella responde 503 (la emisión y las anulaciones no la leen). Detalle en `### Resolved — P4/A2 · Recibo hecho`.
+- **T11 ✅** (2026-11-16): cierre documental. Estado por tarea y lista de activación (6 pasos, con la primera factura real supervisada) publicados en `docs/AUDIT_REPORT.md` §20.12; ayuda por persona aprobada (`docs/ayuda/GUIA_CREDITO.md`). **A2 completa en código; sin merge ni activación.** Siguiente: 👤 Jean, lista de activación §12 (con la contadora) y «mergea».
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3170,6 +3171,13 @@ already over. Both are queued for a splitting session.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ · `.pg` en Postgres 16 local: 11 archivos, 162 tests ✔ · `next build` ✔.
 - **`wc -l`:** `invoiceHistory.ts` 479 → 485 · `InvoiceHistory.tsx` 535 → 538 · `auditAdmin.ts` 196 → 197 · `dianCheck.ts` 47 → 48 · `creditModeView.ts` 45 → 54 · `CreditModeParts.tsx` 36 → 63. Sin cambios: `provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistoryStore.ts` 394.
 - **SQL corrido en Supabase (2026-11-16, por Claude a pedido de Jean):** verificación = 2 filas (`receipt_confirmed_at` timestamptz, `receipt_confirmed_by` uuid). Previo: facturas sin modo = 0, modo de la clínica = `contado`.
+
+### Resolved — P4/A2 · T11: cierre documental (2026-11-16)
+- **Qué:** `docs/AUDIT_REPORT.md` §20.12 (S2 sustituida por la opción B; «Recibo hecho»; estado de T0–T11; lista de activación de 6 pasos). `docs/README.md` (guía de crédito aprobada). `docs/PLAN_A2_FACTURA_CREDITO.md` (estado T11). `docs/ayuda/` ya estaba aprobada y al día.
+- **No tocado:** `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1 (exige la palabra de Jean). `src/` sin cambios.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ (162 saltados) · `next build` ✔. Solo documentación.
+- **`wc -l`:** no aplica (sin código).
+- **Pendiente 👤:** lista de activación (§12 del plan) y «mergea».
 
 ### Open items
 

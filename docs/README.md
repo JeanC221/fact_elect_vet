@@ -45,7 +45,7 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
   los leen por ruta: si se mueven, hay que actualizarlos. `SQL_P4_modo_pago.sql` (A2) corrido
 - `docs/sql/SQL_P4_recibo_abono.sql`: «Recibo hecho» de facturas a crédito (A2). A mano en Supabase antes del merge.
   el 2026-11-12; su bloque 3 se corre otra vez tras desplegar T3.
-- **Ayuda en la app:** `docs/ayuda/`. Factura a crédito (A2), guía por persona: `docs/ayuda/GUIA_CREDITO.md` (borrador, pendiente de aprobación).
+- **Ayuda en la app:** `docs/ayuda/`. Factura a crédito (A2), guía por persona: `docs/ayuda/GUIA_CREDITO.md` (aprobada por Jean 2026-11-16).
 - **UI:** `docs/ui/` (mockups, marca, capturas «después»).
 - **Evidencia:** `docs/evidencia/` (mediciones y capturas de UX).
 
