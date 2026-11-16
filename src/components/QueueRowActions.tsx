@@ -1,0 +1,125 @@
+import { Loader2, Send } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { canBillState } from "@/mappers/queueStateWire";
+import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
+import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
+import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
+
+/**
+ * Plan D · D5 (`docs/PLAN_FACTURAR_DIRECTO.md` §4.2, §5, §6). The queue row's action cell: «Facturar» (direct, confirmed
+ * in the row) next to «Revisar y facturar» (the drawer). Presentation only: the rule is `rowEmitReadiness`, the
+ * state machine is `directConfirmState`, the wiring is D6. Without `direct` it renders exactly what the queue always did.
+ */
+
+/** The drawer field a note opens on (`EmitReadiness.focus`). */
+export type RowFocus = NonNullable<EmitReadiness["focus"]>;
+
+/** What the page hands the queue when «Facturar directo» is on (both switches). Absent = off = the queue of before. */
+export interface QueueDirect {
+  paymentMode: InvoicePaymentMode;
+  readings: ReadonlyMap<string, EmitReadiness>;
+  state: DirectConfirmState;
+  retryAttempt: number;
+  onFacturar: (id: string) => void;
+  onConfirm: (id: string) => void;
+  onCancel: () => void;
+}
+
+/** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
+export const UNVERIFIED_ROW_TITLE = "No se pudo comprobar el estado de esta consulta. No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
+
+// C-15: totalMismatch / hasCreditNote never block opening the drawer (the neto checkbox lives there); fullyReversed does.
+export const reviewDisabled = (row: ConsultationQueueRow, disableActions?: boolean): boolean =>
+  !!disableActions || row.fullyReversed || row.provetStatus === "pending" || !row.queueState || !canBillState(row.queueState.state);
+
+export function reviewTitle(row: ConsultationQueueRow): string | undefined {
+  if (row.provetStatus === "pending") return "La factura de esta consulta no está finalizada en Provet (la venta sigue abierta). Se factura cuando se finalice.";
+  if (!row.queueState) return UNVERIFIED_ROW_TITLE;
+  if (!canBillState(row.queueState.state)) return row.queueState.message ?? "Esta consulta no se puede facturar en este momento.";
+  if (row.queueState.state === "EN_EDICION") return "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona.";
+  if (row.totalMismatch) return "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir.";
+  if (row.hasCreditNote) return "Esta consulta tiene una nota crédito real de Provet asociada. Revise y confirme el neto en el panel antes de emitir.";
+  if (row.fullyReversed) return "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar.";
+  return undefined;
+}
+
+const money = (n: number): string => formatCOP(n).replace("$", "$ ");
+/** P4 / D-03c: the amount rides in the button only while «$ X» fits in 13 characters; longer, it stays in the strip. */
+export const confirmLabel = (total: number): string => (money(total).length <= 13 ? `Sí, emitir ${money(total)}` : "Sí, emitir");
+const docLabel = (s: EmitSummary): string => `${s.identificationType} ${/^\d+$/.test(s.identificationNumber) ? new Intl.NumberFormat("es-CO").format(Number(s.identificationNumber)) : s.identificationNumber}`;
+
+/** §6: what the person reads before confirming; the fields the server does not revalidate against Provet. */
+export function DirectConfirmStrip({ summary: s, colSpan }: { summary: EmitSummary; colSpan: number }) {
+  const pay = s.paymentLabel === CREDIT_PAYMENT_LABEL ? `${s.paymentLabel} — abono en Siigo Nube` : s.paymentLabel;
+  return (
+    <tr>
+      <td colSpan={colSpan} className="p-0">
+        <div className="border-l-[3px] border-clinical-blue bg-cool-grey p-2 text-[13px] text-slate-text">
+          Emitir factura electrónica de <b>{money(s.total)}</b> a <b>{s.clientName}</b> · {docLabel(s)} · {s.email}
+          {pay && <> · <b>{pay}</b></>} · Modo <b>{s.mode === "production" ? "Producción" : "Pruebas"}</b>: {s.mode === "production" ? "va a la DIAN" : "no va a la DIAN"}.
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/** §4.3: the single `aria-live` text of the queue. */
+export function directAnnouncement(state: DirectConfirmState, readings: ReadonlyMap<string, EmitReadiness>): string {
+  if (state.phase === "emitting") return `Emitiendo la factura de #${state.id}`;
+  if (state.phase === "confirming") {
+    const s = readings.get(state.id)?.summary;
+    return s ? `Confirmar factura de ${money(s.total)} a ${s.clientName}, ${docLabel(s)}, ${s.email}. Cancelar tiene el foco.` : "";
+  }
+  return cancelAnnouncement(state.last) ?? "";
+}
+
+const LINK = "max-w-full break-words text-right text-xs text-muted underline hover:text-slate-text";
+
+export function QueueRowActions({ row, disableActions, onReview, direct }: {
+  row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
+}) {
+  const review = (label: string, focus?: RowFocus) => (
+    <Button variant={direct ? "secondary" : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
+      disabled={reviewDisabled(row, disableActions)} title={reviewTitle(row)}>{label}</Button>
+  );
+  if (!direct) return review("Facturar");
+  const r = direct.readings.get(row.id);
+  if (direct.paymentMode !== "credito" || !r) return review("Revisar y facturar"); // P1: contado (or unread) never offers «Facturar»
+  if (r.kind === "hidden") return null;
+  const mine = direct.state.phase !== "idle" && direct.state.id === row.id ? direct.state.phase : "idle";
+  if (mine === "emitting") {
+    return (
+      <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
+        <Button size="sm" variant="primary" disabled aria-busy="true"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Emitiendo…</Button>
+        {direct.retryAttempt > 0 && <span className="text-xs text-muted">Reintentando {direct.retryAttempt} de 5</span>}
+      </div>
+    );
+  }
+  if (mine === "confirming") {
+    return (
+      <div className="flex flex-nowrap items-center justify-end gap-1" data-direct-cell={row.id}>
+        <Button size="sm" variant="primary" className="whitespace-nowrap tabular-nums" disabled={disableActions} onClick={() => direct.onConfirm(row.id)}>
+          <Send className="h-3.5 w-3.5" aria-hidden="true" />{confirmLabel(r.summary.total)}
+        </Button>
+        {/* §4.3: the focus lands on Cancelar so a stray Enter never emits. */}
+        <Button size="sm" variant="secondary" className="shrink-0" autoFocus onClick={direct.onCancel}>Cancelar</Button>
+      </div>
+    );
+  }
+  const ready = r.kind === "ready";
+  const changed = direct.state.phase === "idle" && direct.state.last?.id === row.id && direct.state.last.reason === "changed" ? cancelAnnouncement(direct.state.last) : null;
+  const reasons = r.reasons.join(" · ");
+  return (
+    <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
+      <span className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+        <Button size="sm" variant="primary" className={ready ? undefined : "cursor-not-allowed opacity-45"} aria-disabled={ready ? undefined : true}
+          disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
+          onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>
+        {review("Revisar y facturar")}
+      </span>
+      {changed && <span className="text-xs text-muted">{changed}</span>}
+      {!ready && r.note && <button type="button" className={LINK} title={reasons} onClick={() => onReview(row.id, r.focus)}>{r.note}</button>}
+    </div>
+  );
+}
