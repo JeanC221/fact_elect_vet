@@ -1,7 +1,9 @@
 import type { Consultation, Client, Patient } from "@/schemas/provet";
 import { formatColombiaDate, roundTo } from "@/schemas/provet";
 import { customerHasContact, mailSendFor, type SiigoInvoicePayload, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
-import { resolvePaymentTypeId, type CatalogMapping } from "@/mappers/catalogMapping";
+import type { CatalogMapping } from "@/mappers/catalogMapping";
+import { resolveInvoicePayment } from "@/mappers/paymentMode";
+export { PaymentTypeRequiresDueDateError } from "@/mappers/paymentMode";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { buildSiigoCustomer } from "@/mappers/customerNormalizer";
 
@@ -43,10 +45,11 @@ export interface ProvetToSiigoOptions {
 
 /** Thrown when the account's Siigo document type or seller has not been configured in Ajustes → Mapeo. Never silently falls back to another account's id. */
 export class MissingEmissionSettingError extends Error {
-  readonly setting: "documentTypeId" | "sellerId";
-  constructor(setting: "documentTypeId" | "sellerId") {
-    const label = setting === "documentTypeId" ? "el tipo de comprobante (Factura de Venta)" : "el vendedor";
-    super(`Falta configurar ${label} de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de emitir.`);
+  readonly setting: "documentTypeId" | "sellerId" | "creditPaymentTypeId";
+  constructor(setting: "documentTypeId" | "sellerId" | "creditPaymentTypeId", stale = false) {
+    const label = { documentTypeId: "el tipo de comprobante (Factura de Venta)", sellerId: "el vendedor", creditPaymentTypeId: "la forma de pago de crédito" }[setting];
+    const what = stale ? `${label[0].toUpperCase()}${label.slice(1)} configurada ya no está activa con vencimiento en el catálogo` : `Falta configurar ${label}`;
+    super(`${what} de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de emitir.`);
     this.name = "MissingEmissionSettingError";
     this.setting = setting;
   }
@@ -78,27 +81,6 @@ export class EmptyConsultationError extends Error {
     );
     this.name = "EmptyConsultationError";
     this.reason = reason;
-  }
-}
-
-/**
- * H-6 — thrown when the mapped Siigo payment type manages a due date
- * (`due_date: true` in the catalog). Siigo's contract requires
- * `payments[].due_date` in that case and rejects the document with
- * `parameter_required` otherwise; this integration has no source for a due
- * date (Provet consultations carry none), so emission stops here rather than
- * either inventing a date or letting the client burn an Idempotency-Key on a
- * guaranteed Siigo rejection. Verified: `due_date` appears nowhere else in
- * `src/` — it was read from the catalog and discarded (N4/H-6).
- */
-export class PaymentTypeRequiresDueDateError extends Error {
-  readonly siigoPaymentTypeId: number;
-  constructor(siigoPaymentTypeId: number) {
-    super(
-      `El medio de pago mapeado (Siigo #${siigoPaymentTypeId}) maneja fecha de vencimiento (crédito/financiación), que esta integración no soporta todavía. Mapee la consulta a un medio de pago sin vencimiento (efectivo, tarjeta) o facture manualmente en Siigo.`,
-    );
-    this.name = "PaymentTypeRequiresDueDateError";
-    this.siigoPaymentTypeId = siigoPaymentTypeId;
   }
 }
 
@@ -397,12 +379,10 @@ export function provetToSiigoInvoice(
   if (documentTypeId === undefined) throw new MissingEmissionSettingError("documentTypeId");
   if (sellerId === undefined) throw new MissingEmissionSettingError("sellerId");
 
-  const paymentTypeId = resolvePaymentTypeId(consultation.payment_method, mapping.payments);
-  // H-6: block emission rather than let Siigo reject the document with
-  // parameter_required for a payment type this integration cannot supply a
-  // due_date for.
-  const mappedPaymentType = siigoPaymentTypes.find((pt) => pt.id === paymentTypeId);
-  if (mappedPaymentType?.due_date) throw new PaymentTypeRequiresDueDateError(paymentTypeId);
+  // P4/A2 §3.1: contado = Provet's method + H-6; credito = the configured form, due the invoice day.
+  const date = todayInColombia();
+  const payment = resolveInvoicePayment(consultation.payment_method, mapping, siigoPaymentTypes, date);
+  if (!payment.ok) throw new MissingEmissionSettingError("creditPaymentTypeId", payment.reason === "stale");
 
   const stampSend = stampSendFor(mode);
   // No lines: fall back ONLY to an explicitly configured product code and a
@@ -427,7 +407,6 @@ export function provetToSiigoInvoice(
   const { lines, unmapped } = resolveLineProducts(sourceItems, { mapping, siigoProducts }, usesFallback);
   if (unmapped.length > 0) throw new UnmappedItemError(unmapped);
   const paymentValue = sumLineTotals(sourceItems);
-  const date = todayInColombia();
   const customer = buildSiigoCustomer(client);
 
   return {
@@ -480,7 +459,7 @@ export function provetToSiigoInvoice(
         taxed_price: unitPrice,
       };
     }),
-    payments: [{ id: paymentTypeId, value: paymentValue }],
+    payments: [payment.dueDate === undefined ? { id: payment.id, value: paymentValue } : { id: payment.id, value: paymentValue, due_date: payment.dueDate }],
     stamp: { send: stampSend },
     // 10.13: emailed only when stamped AND the customer carries a contact (see mailSendFor).
     mail: { send: mailSendFor(stampSend, customerHasContact(customer)) },

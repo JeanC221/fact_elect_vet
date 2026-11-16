@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { siigoPaymentTypeSchema, type SiigoPaymentType } from "@/schemas/siigo";
-import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
+import { catalogMappingSchema, historyPaymentMethod, resolvePaymentTypeId, type CatalogMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 
 /**
  * P4/A2 (`docs/PLAN_A2_FACTURA_CREDITO.md`) — the payment mode of an invoice:
@@ -101,4 +101,47 @@ export function repairedPaymentFields(
   if (paymentMode === "credito") return { paymentMode, paymentMethod: CREDIT_PAYMENT_LABEL };
   const first = payments[0];
   return { paymentMode, paymentMethod: first ? historyPaymentMethod(undefined, first.id, context.payments) : "" };
+}
+
+/**
+ * H-6 — `contado` with a mapped form that manages a due date: Siigo requires
+ * `payments[].due_date` (`parameter_required`) and Provet has none, so emission
+ * stops before an Idempotency-Key is burnt. Moved from `provetToSiigo.ts` (T5).
+ */
+export class PaymentTypeRequiresDueDateError extends Error {
+  readonly siigoPaymentTypeId: number;
+  constructor(siigoPaymentTypeId: number) {
+    super(
+      `El medio de pago mapeado (Siigo #${siigoPaymentTypeId}) maneja fecha de vencimiento (crédito/financiación), que el modo contado no admite. Mapee la consulta a un medio de pago sin vencimiento (efectivo, tarjeta) o facture manualmente en Siigo.`,
+    );
+    this.name = "PaymentTypeRequiresDueDateError";
+    this.siigoPaymentTypeId = siigoPaymentTypeId;
+  }
+}
+
+/**
+ * Plan §3.1 — the one payment of an invoice (T5); `date` is the payload's `date`.
+ *   - `contado`/absent: Provet's method via `mapping.payments` + H-6, as before A2.
+ *   - `credito`: `creditPaymentTypeId`, `dueDate = date`; Provet's method unused.
+ *     `ok: false` (caller throws `MissingEmissionSettingError`): id missing, or
+ *     `stale` = the loaded catalog lacks it, or has it inactive or without
+ *     `due_date: true`. An empty (unloaded) catalog passes: T6 and T7 check it.
+ */
+export function resolveInvoicePayment(
+  providerMethod: string,
+  mapping: Pick<CatalogMapping, "payments" | "invoicePaymentMode" | "creditPaymentTypeId">,
+  paymentTypes: ReadonlyArray<SiigoPaymentType>,
+  date: string,
+): { ok: true; id: number; dueDate?: string } | { ok: false; reason: "missing" | "stale" } {
+  if (mapping.invoicePaymentMode !== "credito") {
+    const id = resolvePaymentTypeId(providerMethod, mapping.payments);
+    if (paymentTypes.find((pt) => pt.id === id)?.due_date) throw new PaymentTypeRequiresDueDateError(id);
+    return { ok: true, id };
+  }
+  const id = mapping.creditPaymentTypeId;
+  if (id === null || id === undefined) return { ok: false, reason: "missing" };
+  if (paymentTypes.length === 0) return { ok: true, id, dueDate: date };
+  const form = paymentTypes.find((pt) => pt.id === id);
+  if (!form || form.active === false || form.due_date !== true) return { ok: false, reason: "stale" };
+  return { ok: true, id, dueDate: date };
 }
