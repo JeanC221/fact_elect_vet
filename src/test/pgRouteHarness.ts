@@ -11,7 +11,7 @@ import type { Pool } from "pg";
  *
  * Columns and CHECKs as production has them (SQL_T3_auditoria.sql,
  * SQL_T6_reconciliacion.sql, SQL_T8_identidad.sql, SQL_T11_estado_dian.sql,
- * SQL_C19_credit_note_claims.sql, SQL_P4_modo_pago.sql, SQL_P4_recibo_abono.sql); only what those handlers touch. F.3 —
+ * SQL_C19_credit_note_claims.sql, SQL_P4_modo_pago.sql, SQL_P4_recibo_abono.sql, SQL_D_emision_directa.sql); only what those handlers touch. F.3 —
  * `app_settings` from the REAL `docs/sql/SQL_F_fecha_corte.sql` (row seeded, no
  * cutoff): `POST /api/invoices` reads it before the claim. Like
  * `sessionRequest.ts`, it imports nothing from `vitest` and is not collected
@@ -69,6 +69,11 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
   await pool.query(billingStartScript(schema));
   await pool.query(paymentModeScript(schema));
   await pool.query(transactionOf("docs/sql/SQL_P4_recibo_abono.sql", schema));
+  await pool.query(directEmissionScript(schema));
+  // Plan D · D3b — the ONE departure from production: the switch defaults to on here, so the suites
+  // written before it (E.4) keep testing the Vercel variable alone. The D3b cases set it explicitly
+  // and check the script's own default (false) on a bare table.
+  await pool.query(`ALTER TABLE ${schema}.catalog_mapping ALTER COLUMN direct_emission_enabled SET DEFAULT true`);
   for (const person of staff) {
     await pool.query(`INSERT INTO ${schema}.staff_users (id, display_name) VALUES ($1, $2)`, [person.id, person.name]);
   }
@@ -91,6 +96,11 @@ export function billingStartScript(schema: string): string {
  */
 export function paymentModeScript(schema: string): string {
   return transactionOf("docs/sql/SQL_P4_modo_pago.sql", schema);
+}
+
+/** Plan D · D3b — the transaction of `docs/sql/SQL_D_emision_directa.sql` (`catalog_mapping.direct_emission_enabled`), moved to `schema`. */
+export function directEmissionScript(schema: string): string {
+  return transactionOf("docs/sql/SQL_D_emision_directa.sql", schema);
 }
 
 /** C-12 — the transaction of `docs/sql/SQL_C12_catalogo_siigo.sql` (`siigo_catalog`), moved to `schema`. Needs `staff_users` there. */

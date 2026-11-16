@@ -22,11 +22,13 @@ const EMPTY_MAPPING: CatalogMapping = {
   defaultFiscalResponsibility: null,
   invoicePaymentMode: "contado",
   creditPaymentTypeId: null,
+  // Plan D · D3b: no row ⇒ «Facturar directo» off.
+  directEmissionEnabled: false,
 };
 
-/** One list for the GET, the UPDATE's RETURNING and the conflict read (P4/A2 added the last two payment-mode columns). */
+/** One list for the GET, the UPDATE's RETURNING and the conflict read (P4/A2 added the two payment-mode columns, Plan D · D3b the switch). */
 const COLUMNS =
-  "items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, updated_at";
+  "items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, direct_emission_enabled, updated_at";
 
 interface CatalogMappingRow {
   items: unknown;
@@ -39,13 +41,15 @@ interface CatalogMappingRow {
   default_fiscal_responsibility: string | null;
   invoice_payment_mode: string | null;
   credit_payment_type_id: number | null;
+  direct_emission_enabled: boolean | null;
   updated_at: Date;
 }
 
-/** The PUT's RETURNING also carries the pre-image of the two payment-mode columns (self-joined `old`). */
+/** The PUT's RETURNING also carries the pre-image of the two payment-mode columns and the D3b switch (self-joined `old`). */
 interface SavedCatalogMappingRow extends CatalogMappingRow {
   previous_invoice_payment_mode?: string | null;
   previous_credit_payment_type_id?: number | null;
+  previous_direct_emission_enabled?: boolean | null;
 }
 
 const refusal = (status: number, code: string, message: string) =>
@@ -91,6 +95,8 @@ function rowToMapping(row: CatalogMappingRow): CatalogMapping {
     // the schema parse of GET ⇒ 503 — never an assumed 'contado' (plan §3.3).
     invoicePaymentMode: row.invoice_payment_mode as CatalogMapping["invoicePaymentMode"],
     creditPaymentTypeId: row.credit_payment_type_id,
+    // Plan D · D3b: as read. A NULL or non-boolean fails the schema parse of GET ⇒ 503, never an assumed «on».
+    directEmissionEnabled: row.direct_emission_enabled as CatalogMapping["directEmissionEnabled"],
   };
 }
 
@@ -176,12 +182,14 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
            default_city = $7, default_fiscal_responsibility = $8,
            invoice_payment_mode = COALESCE($9::text, c.invoice_payment_mode),
            credit_payment_type_id = CASE WHEN $9::text = 'credito' THEN $10::integer ELSE c.credit_payment_type_id END,
+           direct_emission_enabled = COALESCE($11::boolean, c.direct_emission_enabled),
            version = c.version + 1, updated_at = now()
        FROM catalog_mapping AS old
        WHERE c.id = 1 AND old.id = 1 AND c.version = $6
        RETURNING ${COLUMNS.split(", ").map((col) => `c.${col}`).join(", ")},
                  old.invoice_payment_mode AS previous_invoice_payment_mode,
-                 old.credit_payment_type_id AS previous_credit_payment_type_id`,
+                 old.credit_payment_type_id AS previous_credit_payment_type_id,
+                 old.direct_emission_enabled AS previous_direct_emission_enabled`,
       [
         JSON.stringify(next.items),
         JSON.stringify(next.payments),
@@ -193,6 +201,8 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
         next.defaultFiscalResponsibility ?? null,
         next.invoicePaymentMode ?? null,
         next.invoicePaymentMode === "credito" ? next.creditPaymentTypeId : null,
+        // Plan D · D3b: absent (a mapping saved before D3b) keeps the saved switch.
+        next.directEmissionEnabled ?? null,
       ],
     );
   } catch (err) {
@@ -201,12 +211,13 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
 
   if (updateResult.rowCount && updateResult.rowCount > 0) {
     const row = updateResult.rows[0];
-    // The two `previous*` fields feed the audit event (plan §2.3); the mapping
+    // The `previous*` fields feed the audit event (A2 plan §2.3, D plan §2.2); the mapping
     // schema strips them wherever the client parses or stores the 200.
     return NextResponse.json({
       ...rowToMapping(row),
       previousInvoicePaymentMode: row.previous_invoice_payment_mode,
       previousCreditPaymentTypeId: row.previous_credit_payment_type_id,
+      previousDirectEmissionEnabled: row.previous_direct_emission_enabled,
     });
   }
 

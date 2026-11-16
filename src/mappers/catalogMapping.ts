@@ -40,6 +40,8 @@ export const catalogMappingSchema = z.object({
   invoicePaymentMode: z.enum(["contado", "credito"]).optional(),
   /** P4/A2: Siigo payment type (FV catalog, `due_date: true`) sent in `credito`. Read only in that mode. */
   creditPaymentTypeId: z.number().int().positive().nullable().optional(),
+  /** Plan D · D3b: Ajustes switch for «Facturar directo» (admin, audited). Absent = off; on only with DIRECT_EMISSION_ENABLED too. */
+  directEmissionEnabled: z.boolean().optional(),
 });
 export type ItemMapping = z.infer<typeof itemMappingSchema>;
 export type PaymentMapping = z.infer<typeof paymentMappingSchema>;
@@ -529,6 +531,7 @@ export function reconcileMapping(
     // P4/A2 T8: carried as is; absent (a mapping from before A2) stays absent.
     ...(mapping.invoicePaymentMode === undefined ? {} : { invoicePaymentMode: mapping.invoicePaymentMode }),
     ...(mapping.creditPaymentTypeId === undefined ? {} : { creditPaymentTypeId: mapping.creditPaymentTypeId }),
+    ...(mapping.directEmissionEnabled === undefined ? {} : { directEmissionEnabled: mapping.directEmissionEnabled }),
     version: mapping.version,
     updatedAt: new Date().toISOString(),
   };

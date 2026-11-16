@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import { Pool } from "pg";
 import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
-import { createEmissionSchema, seededRandom, untilInFlight, waitForAuditRow, warmPool } from "@/test/pgRouteHarness";
+import { createEmissionSchema, directEmissionScript, seededRandom, untilInFlight, waitForAuditRow, warmPool } from "@/test/pgRouteHarness";
 
 /**
  * M.10 (§16.3-E nivel 2) — N simultaneous `POST /api/invoices` for one
@@ -624,6 +624,90 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       for (const r of results) expect(r.json.error?.code).toBe("missing_emission_setting");
       expect(siigo.posts).toHaveLength(0);
       expect(await claimCount(cid)).toBe(0);
+    });
+  });
+
+  /**
+   * Plan D · D3b (docs/PLAN_FACTURAR_DIRECTO.md §2.2, §8) — the Ajustes switch
+   * (`catalog_mapping.direct_emission_enabled`, from the REAL
+   * `SQL_D_emision_directa.sql`) turned off while «Facturar» requests are in
+   * flight: a request that read it on may finish (it began before the off);
+   * every direct request sent after the UPDATE committed is a 409
+   * `direct_emission_disabled` with no claim row and no POST to Siigo. The
+   * drawer is never affected.
+   */
+  describe("D3b — el interruptor de Ajustes se apaga con directos en curso", () => {
+    let envBefore: string | undefined;
+    const setSwitch = (on: boolean) => pool!.query("UPDATE catalog_mapping SET direct_emission_enabled = $1 WHERE id = 1", [on]);
+    beforeEach(async () => {
+      envBefore = process.env.DIRECT_EMISSION_ENABLED;
+      process.env.DIRECT_EMISSION_ENABLED = "true";
+      await setSwitch(true);
+    });
+    afterEach(async () => {
+      if (envBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+      else process.env.DIRECT_EMISSION_ENABLED = envBefore;
+      await setSwitch(true);
+    });
+
+    it("off committed during 5 directs in flight → those end 200 or 409 (never anything else); the 5 sent after are 409 with 0 claim, 0 POST", async () => {
+      siigo.latencyMs = () => 400;
+      const before = Array.from({ length: 5 }, () => nextConsultation());
+      const inFlight = before.map((cid) => emit(cid, keyFor(cid, 0), false, { origin: "direct" }).then(bodyOf));
+      // At least one of them is already inside Siigo when the switch goes off.
+      await untilInFlight(() => siigo.posts.length, inFlight[0].then(() => new Response(JSON.stringify({ first: "settled" }))));
+      await setSwitch(false);
+      const after = Array.from({ length: 5 }, () => nextConsultation());
+      const late = await Promise.all(after.map((cid, i) => emit(cid, keyFor(cid, 0), i % 2 === 1, { origin: "direct" }).then(bodyOf)));
+      const early = await Promise.all(inFlight);
+
+      for (const [i, r] of late.entries()) {
+        expect([r.status, r.json.error?.code]).toEqual([409, "direct_emission_disabled"]);
+        expect(await claimCount(after[i])).toBe(0);
+        expect(siigo.posts).not.toContain(keyFor(after[i], 0));
+      }
+      for (const [i, r] of early.entries()) {
+        if (r.status === 200) expect(await claimRow(before[i])).toMatchObject({ status: "emitted", invoice_id: r.json.id });
+        else {
+          expect([r.status, r.json.error?.code]).toEqual([409, "direct_emission_disabled"]);
+          expect(await claimCount(before[i])).toBe(0);
+        }
+      }
+      expect(siigo.posts.length).toBe(early.filter((r) => r.status === 200).length);
+    });
+
+    it("off: the drawer still emits on the same consultation a direct request was refused for", async () => {
+      await setSwitch(false);
+      const cid = nextConsultation();
+      const direct = await emit(cid, keyFor(cid, 0), false, { origin: "direct" }).then(bodyOf);
+      expect([direct.status, direct.json.error?.code]).toEqual([409, "direct_emission_disabled"]);
+      expect(await claimCount(cid)).toBe(0);
+      const drawer = await emit(cid, keyFor(cid, 1)).then(bodyOf);
+      expect(drawer.status).toBe(200);
+      expect(siigo.posts).toEqual([keyFor(cid, 1)]);
+      expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, 1) });
+    });
+
+    it("the REAL script: NOT NULL, default false, idempotent (a second run changes nothing)", async () => {
+      const col = await pool!.query<{ is_nullable: string; column_default: string }>(
+        `SELECT is_nullable, column_default FROM information_schema.columns
+         WHERE table_schema = $1 AND table_name = 'catalog_mapping' AND column_name = 'direct_emission_enabled'`,
+        [SCHEMA],
+      );
+      expect(col.rows[0].is_nullable).toBe("NO");
+      await pool!.query(directEmissionScript(SCHEMA));
+      expect((await pool!.query("SELECT direct_emission_enabled FROM catalog_mapping WHERE id = 1")).rows).toEqual([{ direct_emission_enabled: true }]);
+      // The default, on a bare table of its own (the suite's table carries the harness's `true`, see pgRouteHarness).
+      const client = await pool!.connect();
+      try {
+        await client.query("CREATE TEMP TABLE d3b_default (id int PRIMARY KEY)");
+        await client.query(directEmissionScript(SCHEMA).replaceAll(`${SCHEMA}.catalog_mapping`, "pg_temp.d3b_default"));
+        await client.query("INSERT INTO pg_temp.d3b_default (id) VALUES (1)");
+        expect((await client.query("SELECT direct_emission_enabled FROM pg_temp.d3b_default")).rows).toEqual([{ direct_emission_enabled: false }]);
+      } finally {
+        await client.query("DROP TABLE IF EXISTS pg_temp.d3b_default");
+        client.release();
+      }
     });
   });
 });

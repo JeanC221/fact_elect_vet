@@ -385,7 +385,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D1 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D2 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3 | Opus | Sí | ✅ | 2026-11-16 | este commit |
-| D3b | Opus | Sí | | | |
+| D3b | Opus | Sí | ✅ código (`.pg` corridos; 👤 SQL de Jean antes del merge) | 2026-11-16 | este commit |
 | D4 | Sonnet | No | | | |
 | D5 | Sonnet | No | | | |
 | D5b | Sonnet | No | | | |

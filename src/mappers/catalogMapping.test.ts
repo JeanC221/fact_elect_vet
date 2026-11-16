@@ -142,6 +142,15 @@ describe("reconcileMapping", () => {
     expect("invoicePaymentMode" in reconcileMapping(base, [], mockSiigoProducts, [], mockSiigoPaymentTypes)).toBe(false);
   });
 
+  it("Plan D · D3b: carries directEmissionEnabled; absent stays absent (a reload must not switch it off or on)", () => {
+    const base = { items: [], payments: [], version: 1, updatedAt: "2026-01-01T00:00:00.000Z",
+      documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null };
+    for (const value of [true, false]) {
+      expect(reconcileMapping({ ...base, directEmissionEnabled: value }, [], mockSiigoProducts, [], mockSiigoPaymentTypes).directEmissionEnabled).toBe(value);
+    }
+    expect("directEmissionEnabled" in reconcileMapping(base, [], mockSiigoProducts, [], mockSiigoPaymentTypes)).toBe(false);
+  });
+
   it("keeps documentTypeId/creditNoteDocumentTypeId/sellerId when still present in the fresh catalog, nulls them when gone", () => {
     const items = extractProvetItems(mockConsultations);
     const methods = extractProvetPaymentMethods(mockConsultations);
@@ -205,6 +214,20 @@ describe("catalogMappingSchema", () => {
       { creditPaymentTypeId: 0 }, { creditPaymentTypeId: -1 }, { creditPaymentTypeId: 1.5 }, { creditPaymentTypeId: "7001" }]) {
       expect(catalogMappingSchema.safeParse({ ...old, ...bad }).success).toBe(false);
     }
+  });
+});
+describe("catalogMappingSchema — Plan D · D3b directEmissionEnabled", () => {
+  const old = { items: [], payments: [], version: 3, updatedAt: "2026-11-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: 2, sellerId: 3 };
+  it("a mapping without the field parses without it (read as off) and serializes byte for byte as before", () => {
+    const parsed = catalogMappingSchema.parse(old);
+    expect(parsed).not.toHaveProperty("directEmissionEnabled");
+    expect(parsed.directEmissionEnabled === true).toBe(false);
+    expect(serializeCatalogMapping(parsed)).toBe(JSON.stringify(old));
+  });
+  it("accepts true and false; rejects null, strings and numbers (never coerced to on)", () => {
+    expect(catalogMappingSchema.parse({ ...old, directEmissionEnabled: true }).directEmissionEnabled).toBe(true);
+    expect(catalogMappingSchema.parse({ ...old, directEmissionEnabled: false }).directEmissionEnabled).toBe(false);
+    for (const bad of [null, "true", 1, 0]) expect(catalogMappingSchema.safeParse({ ...old, directEmissionEnabled: bad }).success).toBe(false);
   });
 });
 describe("historyPaymentMethod (task 4.3, §6.2-B)", () => {

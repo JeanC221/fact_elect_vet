@@ -674,7 +674,7 @@ export const describeCatalogMappingChange: AuditDescriber = ({ request, status, 
   const body = asRecord(response);
   const versionFrom = asRecord(request).version;
   if (status === 200) {
-    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version, ...paymentModeChange(body) } };
+    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version, ...paymentModeChange(body), ...directEmissionChange(body) } };
   }
   return describeConfigRefusal(CATALOG_MAPPING_REFUSALS, { ...base, detail: { versionFrom } }, status, body);
 };
@@ -687,6 +687,9 @@ function paymentModeChange(body: Record<string, unknown>): Record<string, unknow
   if (from.mode === to.mode && from.id === to.id) return {};
   return { paymentModeFrom: from.mode, paymentModeTo: to.mode, creditPaymentTypeIdFrom: from.id, creditPaymentTypeIdTo: to.id };
 }
+
+/** Plan D · D3b (§2.2): the «Facturar directo» switch before and after, only when the 200 shows a change. */
+const directEmissionChange = (b: Record<string, unknown>) => (!("previousDirectEmissionEnabled" in b) || b.previousDirectEmissionEnabled === b.directEmissionEnabled ? {} : { directEmissionFrom: b.previousDirectEmissionEnabled, directEmissionTo: b.directEmissionEnabled });
 
 /** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
 export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {

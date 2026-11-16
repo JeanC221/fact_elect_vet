@@ -81,6 +81,8 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     /** P4/A2 T6 — `catalog_mapping.invoice_payment_mode` / `credit_payment_type_id` (`undefined` = column absent). */
     paymentMode: "contado" as unknown,
     creditPaymentTypeId: null as unknown,
+    /** Plan D · D3b — `catalog_mapping.direct_emission_enabled`; `true` (Ajustes on) so E.2's cases test the Vercel variable alone. */
+    directEmission: true as unknown,
     /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
     config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
     /** F.3 — the `app_settings` row (F.1); `null` = no row (script not run). Default: row, no cutoff. */
@@ -127,7 +129,7 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       return db.settings ? { rowCount: 1, rows: [db.settings] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
-      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items, invoice_payment_mode: db.paymentMode, credit_payment_type_id: db.creditPaymentTypeId }] };
+      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items, invoice_payment_mode: db.paymentMode, credit_payment_type_id: db.creditPaymentTypeId, direct_emission_enabled: db.directEmission }] };
     }
     if (sql.includes("INSERT INTO invoices")) {
       if (db.invoices.has(id)) return { rowCount: 0, rows: [] };
@@ -312,6 +314,7 @@ function resetDb() {
   db.items = snapshotItems();
   db.paymentMode = "contado";
   db.creditPaymentTypeId = null;
+  db.directEmission = true;
   db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
   db.settings = { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null };
   db.failOn = [];
@@ -3576,5 +3579,90 @@ describe("POST /api/invoices — P4/A2 T6: payment mode verified on the server",
       ["missing_emission_setting", "blocked"],
       ["payment_mode_unavailable", "blocked"],
     ]);
+  });
+});
+
+/**
+ * Plan D · D3b (docs/PLAN_FACTURAR_DIRECTO.md §2.2) — the Ajustes switch
+ * (`catalog_mapping.direct_emission_enabled`), read in the same query as the
+ * mapping, before the claim and before Siigo: `direct` is emitted only when it
+ * is exactly `true` (and the Vercel variable of E.2 is on). Anything else —
+ * off, NULL, absent column, a non-boolean — refuses `direct` with E.2's 409.
+ * The drawer (`origin` absent or `drawer`) never reads it.
+ */
+describe("POST /api/invoices — D3b: Ajustes switch for «Facturar directo»", () => {
+  const stamped = { id: "INV-D3B", number: 9301, cufe: "CUFE-D3B", status: "Accepted" as const, observations: undefined };
+  const switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    process.env.DIRECT_EMISSION_ENABLED = "true";
+  });
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+  });
+  const insertedClaim = () => db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"));
+
+  it.each([["off", false], ["NULL", null], ["absent (column missing)", undefined], ["the string 'true'", "true"], ["1", 1]])(
+    "Ajustes %s → direct 409 direct_emission_disabled: 0 claim, 0 Siigo auth, 0 POST; audited blocked",
+    async (_label, value) => {
+      db.directEmission = value;
+      const res = await POST(makeRequest({ ...validBody, origin: "direct" }));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("direct_emission_disabled");
+      expect(json.error.message).toContain("Revisar");
+      expect(claims.size).toBe(0);
+      expect(insertedClaim()).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(db.invoices.size).toBe(0);
+      expect(await auditedEvents()).toEqual([
+        expect.objectContaining({ outcome: "blocked", http_status: 409, code: "direct_emission_disabled", detail: { origin: "direct" } }),
+      ]);
+    },
+  );
+
+  it("Ajustes on → direct emits exactly as in E.2 (200, claim emitted, 1 POST)", async () => {
+    const res = await POST(makeRequest({ ...validBody, origin: "direct" }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-D3B" });
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["absent", undefined], ["drawer", "drawer"]] as const)("Ajustes off → origin %s is not affected: 200", async (_label, origin) => {
+    db.directEmission = false;
+    const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("the switch comes from the one catalog_mapping query (no extra read)", async () => {
+    await POST(makeRequest({ ...validBody, origin: "direct" }));
+    const reads = queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM catalog_mapping"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain("direct_emission_enabled");
+  });
+
+  it("catalog_mapping unreadable → 503 for direct and drawer alike, no claim (never read as on)", async () => {
+    db.failOn = ["FROM catalog_mapping"];
+    for (const origin of ["direct", undefined]) {
+      const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
+      expect(res.status).toBe(503);
+    }
+    expect(insertedClaim()).toBe(false);
+    expect(submitInvoice).not.toHaveBeenCalled();
   });
 });

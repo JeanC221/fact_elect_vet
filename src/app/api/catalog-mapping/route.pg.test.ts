@@ -102,4 +102,17 @@ describe.skipIf(!url)("PUT /api/catalog-mapping — payment mode on a real Postg
     expect(res.status).toBe(400);
     expect(await stored()).toEqual({ version: 1, invoice_payment_mode: "contado", credit_payment_type_id: null });
   });
+
+  it("D3b: the «Facturar directo» switch is saved, echoed with its pre-image, and kept when the PUT omits it", async () => {
+    await pool!.query("UPDATE catalog_mapping SET direct_emission_enabled = false");
+    const on = await put({ ...base, version: 1, directEmissionEnabled: true });
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ version: 2, directEmissionEnabled: true, previousDirectEmissionEnabled: false });
+    const kept = await put({ ...base, version: 2 });
+    expect(kept.status).toBe(200);
+    expect(await kept.json()).toMatchObject({ version: 3, directEmissionEnabled: true, previousDirectEmissionEnabled: true });
+    const off = await put({ ...base, version: 3, directEmissionEnabled: false });
+    expect(await off.json()).toMatchObject({ version: 4, directEmissionEnabled: false, previousDirectEmissionEnabled: true });
+    expect((await pool!.query("SELECT direct_emission_enabled FROM catalog_mapping WHERE id = 1")).rows).toEqual([{ direct_emission_enabled: false }]);
+  });
 });
