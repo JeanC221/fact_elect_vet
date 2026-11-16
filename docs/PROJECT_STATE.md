@@ -3169,7 +3169,7 @@ already over. Both are queued for a splitting session.
 - **`/code-review high`:** 5 hallazgos; 1 corregido (región `status` sin los botones), 1 sin cambio (SQL antes del merge: requisito documentado), 3 omitidos (crecimiento declarado abajo; dos duplicados menores).
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ · `.pg` en Postgres 16 local: 11 archivos, 162 tests ✔ · `next build` ✔.
 - **`wc -l`:** `invoiceHistory.ts` 479 → 485 · `InvoiceHistory.tsx` 535 → 538 · `auditAdmin.ts` 196 → 197 · `dianCheck.ts` 47 → 48 · `creditModeView.ts` 45 → 54 · `CreditModeParts.tsx` 36 → 63. Sin cambios: `provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistoryStore.ts` 394.
-- **👤 Jean:** correr `SQL_P4_recibo_abono.sql` en Supabase antes del merge (verificación al pie del archivo: 2 filas).
+- **SQL corrido en Supabase (2026-11-16, por Claude a pedido de Jean):** verificación = 2 filas (`receipt_confirmed_at` timestamptz, `receipt_confirmed_by` uuid). Previo: facturas sin modo = 0, modo de la clínica = `contado`.
 
 ### Open items
 
