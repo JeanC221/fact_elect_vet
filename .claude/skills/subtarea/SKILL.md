@@ -1,7 +1,7 @@
 ---
 name: subtarea
-description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 = plan D («Facturar directo» desde la cola). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
-argument-hint: T0…T11 | D0…D8
+description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
+argument-hint: T0…T11 | D0…D8, D3b, D5b
 ---
 
 # /subtarea $ARGUMENTS
@@ -14,7 +14,7 @@ está en el repo.
 | Prefijo | Plan | Bloque en `PROJECT_STATE.md` | Secciones del plan |
 | :--- | :--- | :--- | :--- |
 | `T0`…`T11` | `docs/PLAN_A2_FACTURA_CREDITO.md` (aprobado 2026-11-12) | `### Resolved — P4/A2` | hallazgos §0.2 · tamaños §1.3 · tests §7 · evidence gate §3.4 · orden §12 · docs §11 |
-| `D0`…`D8` | `docs/PLAN_FACTURAR_DIRECTO.md` | `### Resolved — Plan D` | hallazgos §0.1 · tamaños §1.3 · no tocar §1.4 · tests §8 · evidence gate §10 · orden §12 · gates §13 |
+| `D0`…`D8`, `D3b`, `D5b` | `docs/PLAN_FACTURAR_DIRECTO.md` | `### Resolved — Plan D` | hallazgos §0.1 · tamaños §1.3 · no tocar §1.4 · tests §8 · evidence gate §10 · orden §12 · gates §13 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **los dos** planes, di
 cuál es la siguiente tarea pendiente de cada uno y detente.
@@ -44,6 +44,7 @@ Detente y dilo en una línea si alguna falla:
 | SQL a mano | A2 | T2 y T3: pregunta a Jean si ya corrió `docs/sql/SQL_P4_modo_pago.sql`. T4: además el segundo relleno y `count(*)` de `payment_mode IS NULL` = 0. Sin su «sí», se programa y prueba, pero **no se declara lista para merge** |
 | Sonda | A2 | T10: cada corrida contra Siigo requiere el «sí» explícito de Jean en esta sesión |
 | Mockup | ambos | A2 T9 y D5: mockup aprobado por Jean (D5: el de D4) antes de tocar la UI |
+| SQL a mano | D | D3b: pregunta a Jean si ya corrió `docs/sql/SQL_D_emision_directa.sql` en Supabase. Sin su «sí», se programa y prueba, pero **no se declara lista para merge** |
 | Textos | D | D7: los textos pasan a `estado: "aprobado"` solo con el «sí» de Jean en esta sesión |
 | Navegador | D | D6: la prueba en Playwright de §8 es parte del criterio. Si la app no arranca en la sesión (`/run`), dilo y deja D6 como «código listo, Playwright sin correr», no como ✅ |
 
@@ -64,12 +65,12 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
    del cambio» (A2 T6, D3, D5) se capturan **antes** de tocar el código.
 4. Implementa lo mínimo para el GREEN. Toca solo los archivos de la fila (D: y nada de §1.4). Lógica nueva en los
    archivos nuevos del plan (< 150 líneas); los archivos sobre el límite no crecen más de lo que §1.3 permite.
-5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D6): copia en el informe las 4 respuestas del evidence gate del plan.
+5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6): copia en el informe las 4 respuestas del evidence gate del plan.
 6. Reglas que no se negocian:
    - Ambos: el payload de **contado no cambia byte a byte** (`provetToSiigo.contado.golden.test.ts` no se edita);
      ningún ID de Siigo en código; fallar en voz alta.
    - A2: `credito` no se puede guardar antes de T7.
-   - D: **el servidor no cambia** (`src/app/api/**` intacto); el cuerpo del cajón no lleva `origin`; ninguna regla de
+   - D: **el servidor no cambia** (`src/app/api/**` intacto) salvo lo que §1.2 asigna a D3b; el cuerpo del cajón no lleva `origin`; ninguna regla de
      emisión copiada fuera de `emissionEligibility.ts`; ningún atajo de teclado (`noCtrlEnter.test.ts` verde);
      nunca una forma de pago por defecto; `emissionEligibility.test.ts` y el `.pg` de E.4 verdes sin editar.
 
@@ -81,7 +82,7 @@ Los tres en verde, o la tarea no está hecha:
 2. `npx vitest run`
 3. `env -u NODE_ENV npx next build`
 
-- A2 T3, T4, T6: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
+- A2 T3, T4, T6 y D3b: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
   `.pg` sin correr», no como ✅.
 - Si la columna «`/code-review high`» dice **Sí**: corre `/code-review high` sobre el diff y corrige lo que encuentre
   antes del push.

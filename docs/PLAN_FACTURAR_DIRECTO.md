@@ -14,7 +14,7 @@ Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del 
 | # | Hallazgo | Consecuencia |
 | :--- | :--- | :--- |
 | V-1 | **La mitad del trabajo ya existe.** `emissionBlockers` es pura y está en `src/mappers/emissionEligibility.ts:77` (no en el cajón: el cajón solo la llama, `QuickEditDrawer.tsx:216`). `directEmissionBlockers(row, ctx)` (`:123`) ya es «la regla del cajón sobre el formulario sin tocar + D1–D7, D28», y `blockerNote` (`:142`) ya arma «primer motivo y N más». Tests: `emissionEligibility.test.ts` (302 líneas, 31/31 mutaciones detectadas) [CÓDIGO] | No se crea otra regla. El mapper nuevo solo **envuelve** `directEmissionBlockers` (estado de la fila, nota, resumen, firma). Prohibido copiar condiciones |
-| V-2 | **El servidor ya está hecho (E.2).** `invoiceRequestSchema.origin` (`"drawer"`/`"direct"`); `route.ts:543-555`, antes de leer nada: `direct` ∧ `netConfirmed` ⇒ 400 `direct_not_eligible`; `direct` con `DIRECT_EMISSION_ENABLED` ≠ `true` ⇒ 409 `direct_emission_disabled`. `GET /api/consultations` ya publica `meta.directEmission` (`consultations/route.ts:152`) [CÓDIGO] | **El servidor no cambia.** Pero la UI **no lee** `meta.directEmission`: `QueueMeta` no tiene el campo (`consultationQueueCache.ts:219`). D3 lo añade, ausente = apagado |
+| V-2 | **El servidor ya está hecho (E.2).** `invoiceRequestSchema.origin` (`"drawer"`/`"direct"`); `route.ts:543-555`, antes de leer nada: `direct` ∧ `netConfirmed` ⇒ 400 `direct_not_eligible`; `direct` con `DIRECT_EMISSION_ENABLED` ≠ `true` ⇒ 409 `direct_emission_disabled`. `GET /api/consultations` ya publica `meta.directEmission` (`consultations/route.ts:152`) [CÓDIGO] | **El servidor no cambia, salvo D3b** (interruptor de administración, §2.2). La UI **no lee** `meta.directEmission`: `QueueMeta` no tiene el campo (`consultationQueueCache.ts:219`). D3 lo añade, ausente = apagado |
 | V-3 | **Bug latente en crédito.** `directEmissionBlockers` arma los valores con `initialValues` (`:136`), que pone `paymentMethod: ""`. El cajón, en crédito, sustituye ese campo por `CREDIT_PAYMENT_LABEL` (`QuickEditDrawer.tsx:140`). Hoy, en crédito, el cajón está habilitado y `directEmissionBlockers` dice D23 «Falta la forma de pago» para **todas** las filas [CÓDIGO] | La sustitución sale del cajón a una función pura compartida (`withPaymentMode`) que usan los dos (D1). Sin esto, ninguna fila sería «lista» en crédito |
 | V-4 | **En contado ninguna fila puede estar lista.** La fila trae `paymentMethod: "Pendiente"` fijo (`provetToQueue.ts:264`) y el detalle `paymentMethod: ""` (`consultationQueue.ts:428`). La regla fija de §22.2 prohíbe un valor por defecto [CÓDIGO][DOC] | «Contado y crédito por igual» se cumple con **la misma regla**, pero en contado el resultado es siempre «no lista» (D23). Pregunta abierta P1 sobre cómo se ve eso |
 | V-5 | **Hipótesis confirmada: no hace falta llamar a Provet por fila.** `buildQuickEditDetailFromQueueRow(row, mapping)` es pura (`consultationQueue.ts:418-437`) y es la única fuente del cajón (`page.tsx:203-206`). Límite: la fila tiene hasta 20 s (lista) y 5/10 s (estado). El servidor revalida contra Provet total, líneas, borrador, corte, nota crédito (C-11, 10.25, F.3, C-18) y F.8 antes del claim; **no** revalida correo, nombre ni dirección contra Provet [CÓDIGO][DOC §22.1 inventario] | Igual que el cajón: el directo no abre un hueco nuevo. Los datos de cliente no revalidados son lo que la confirmación debe mostrar (§6) |
@@ -44,6 +44,8 @@ Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del 
 | `src/hooks/useInvoiceEmission.ts` | Estado React de la emisión (`isSubmitting`, `emittingId`, `retryAttempt`, error, F.8, retenciones) sobre `submitEmission` | D3 |
 | `src/components/QueueRowActions.tsx` (+ `.test.ts`) | Celda de acción: los 4 aspectos de §4 y el aviso de §5 | D5 |
 | `docs/ui/mockups/_src/16-facturar-directo.body.html`, `docs/ui/mockups/16-facturar-directo.html` | Mockup (§7) | D4 |
+| `docs/sql/SQL_D_emision_directa.sql` | Migración a mano (§2.2): `catalog_mapping.direct_emission_enabled boolean NOT NULL DEFAULT false`. Idempotente y aditiva. Se registra en `src/test/pgRouteHarness.ts` y `scripts/medir-memoria/schema.ts` | D3b |
+| `src/components/DirectEmissionSetting.tsx` (+ `.test.ts`) | Selector de Ajustes → Mapeo (§2.2) | D5b |
 
 ### 1.2 Archivos a modificar
 
@@ -55,7 +57,13 @@ Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del 
 | `src/app/page.tsx` | D3, D6 | `handleSubmit` ⇒ `useInvoiceEmission` (baja de líneas); D6 cablea lectura, confirmación y apertura del cajón tras error |
 | `src/components/ConsultationQueue.tsx` | D5 | `:512-553` (botón + `title`) ⇒ `<QueueRowActions …/>`; props nuevas |
 | `src/content/ayuda.ts`, `docs/ayuda/TEXTOS.md` | D7 | Textos de §9, `estado: "porRevisar"` hasta el «sí» de Jean |
-| `docs/AUDIT_REPORT.md` §22.9, `docs/PROJECT_STATE.md`, `docs/README.md` | D0, D8 | Sustitución de E.3/E.5–E.9; estado por tarea |
+| `src/mappers/catalogMapping.ts` | D3b | `directEmissionEnabled: z.boolean().optional()` (ausente = `false`) |
+| `src/app/api/catalog-mapping/route.ts` (+ test) | D3b | GET lo devuelve; PUT solo admin; cambio auditado |
+| `src/mappers/auditEvent.ts` (+ test) | D3b | `describeCatalogMappingChange` registra valor anterior, nuevo y actor |
+| `src/app/api/invoices/route.ts` (+ tests y `.pg`) | D3b | Tras `readCatalogMapping()` (`:726`) y **antes del claim** (`:845`): `origin: "direct"` con el interruptor de Ajustes apagado ⇒ 409 `direct_emission_disabled`, el mismo código de E.2 |
+| `src/test/pgRouteHarness.ts`, `scripts/medir-memoria/schema.ts` | D3b | Cargar el SQL nuevo |
+| `src/app/settings/mapping/page.tsx` | D5b | Montar `DirectEmissionSetting` junto a `PaymentModeSetting` |
+| `docs/AUDIT_REPORT.md` §22.9, `docs/PROJECT_STATE.md`, `docs/README.md` | D0, D8 | Sustitución de E.3/E.5–E.9; estado por tarea; fila del SQL nuevo |
 
 ### 1.3 Límite de 150 líneas
 
@@ -69,12 +77,14 @@ Hoy (`wc -l`, 2026-11-16). **Ninguno queda conforme; no se reinterpreta la regla
 | `src/mappers/emissionEligibility.ts` | 145 | **≤ 150** tras D1 (+3 a +5). Si no cabe, `withPaymentMode` va a un archivo nuevo |
 | `src/components/QueueCells.tsx` | 94 | No se toca |
 | `src/mappers/paymentMode.ts` | 147 | **No se toca** (no cabe nada) |
+| `src/mappers/catalogMapping.ts` | 575 | D3b: **≤ +3** (un campo con comentario). Inevitable: el esquema vive ahí |
+| `src/mappers/auditEvent.ts` | 826 | D3b: **≤ +3** |
 
 Cada informe lista `wc -l` antes y después de cada archivo de esta tabla.
 
 ### 1.4 No tocar
 
-- `src/app/api/**` y todo `src/services/` salvo el archivo nuevo de D3: **el servidor no cambia** (V-2).
+- `src/app/api/**` y todo `src/services/` salvo el archivo nuevo de D3 y lo que §1.2 asigna a D3b: **el servidor no cambia** (V-2). D3b es la única excepción y toca solo el interruptor.
 - `src/mappers/provetToSiigo.ts`, `consultationQueue.ts`, `provetToQueue.ts`; `provetToSiigo.contado.golden.test.ts` (**no se edita**).
 - `src/mappers/drawerRowStatus.ts`, `queueStateWire.ts`, `src/services/invoiceClaims.ts`, `editLockStore.ts`, `src/hooks/useEditLock.ts`.
 - `src/test/noCtrlEnter.test.ts`, `src/test/noMocksInProduction.test.ts`.
@@ -112,6 +122,22 @@ Cada informe lista `wc -l` antes y después de cada archivo de esta tabla.
 | `isSubmitting` | D25 | §4: una emisión por pestaña |
 | Crédito (A2) | forma de pago fija `CREDIT_PAYMENT_LABEL`; el servidor verifica el modo (A2 T6) | `withPaymentMode` (V-3). El servidor no cambia: un mapeo cacheado viejo da 409 `payment_mode_changed` ⇒ cajón con el error |
 | Contado | `paymentMethod` lo elige la persona | Sin fuente ⇒ D23 siempre (V-4) |
+
+### 2.2 Interruptor de administración (D3b, D5b — pedido de Jean, 2026-11-16)
+
+Objetivo: que la dueña o el administrador apaguen [Facturar] **en segundos y desde la app**, sin entrar a Vercel ni esperar un despliegue, y que quede registrado quién lo cambió.
+
+| Pieza | Regla |
+| :--- | :--- |
+| Dónde se guarda | `catalog_mapping.direct_emission_enabled` (`boolean NOT NULL DEFAULT false`). Mismo patrón que `invoice_payment_mode` de A2 |
+| Quién lo cambia | Solo admin (el PUT de `catalog-mapping` ya es solo admin). Evento de auditoría con valor anterior, nuevo y actor |
+| Encendido efectivo | `DIRECT_EMISSION_ENABLED === "true"` (Vercel, se pone una vez) **y** `direct_emission_enabled = true` (Ajustes, día a día). Cualquiera apagado ⇒ apagado |
+| Servidor | Comprobación de E.2 sin cambios (`route.ts:543-555`) + la nueva tras `readCatalogMapping()` y antes del claim. Apagado ⇒ 409 `direct_emission_disabled`, sin claim ni POST a Siigo. El cajón (`origin` ausente) no se afecta |
+| Base ilegible | Se trata como **apagado** (el directo se rechaza; el cajón sigue como hoy). Nunca «asumir encendido». No es fail-open: apagado es el lado seguro |
+| UI | [Facturar] se dibuja solo si `meta.directEmission` (variable) **y** `mapping.directEmissionEnabled` (llega con el mapeo que ya carga `useEmissionOptions`, refrescado cada minuto). `GET /api/consultations` no cambia |
+| Retraso | Al apagar: el servidor rechaza enseguida; la cola deja de dibujar [Facturar] en ≤ 60 s. Un clic en esa ventana ⇒ 409 ⇒ cajón con el mensaje de E.2 («use Revisar»), sin nada enviado |
+| Contado | El interruptor no habilita nada en contado (V-4) |
+| Selector (D5b) | Bloque «Facturar directo desde la cola», junto a «Forma de pago de la factura». Casilla + confirmación en línea al cambiar. Texto fijo: «Muestra el botón Facturar en las filas listas. Apagarlo deja solo Revisar y facturar.» Si la variable de Vercel está apagada: «No disponible en este servidor» y casilla deshabilitada. No admin: no lo ve |
 
 ## 3. Bloqueo de edición `EN_EDICION` y doble emisión
 
@@ -254,8 +280,10 @@ Spec: `docs/proyecto/UI_UX_DESIGN_SPEC.md` (paleta `#F4F6F8`/`#FFFFFF`/`#0052CC`
 | D1 | `quickEmitReadiness.test.ts`: (a) **tabla compartida**: para cada caso de `emissionEligibility.test.ts` + crédito/contado, `kind === "ready"` ⇔ el cajón renderizado sin tocar (`renderToStaticMarkup`, `data-testid="emit-button"` sin `disabled`). (b) crédito: fila completa ⇒ `ready`; contado ⇒ `blocked` D23. (c) `hidden` en D1–D3. (d) `totalMismatch`, `hasCreditNote`, `fullyReversed`, EN_EDICION ajeno ⇒ `blocked`; EN_EDICION propio ⇒ `ready`. (e) nota: motivos unidos por « · » hasta el tope de caracteres, resto «+N», sin D2–D7/D15, sin « · use Revisar». (f) `focus` = primer bloqueador con `target`. (g) resumen: total = `sumQuickEditItems`, cliente, documento, correo, forma, modo. (h) firma: cambia con total, línea, correo, documento, nombre, estado, modo de pago, `gate.mode`; **no** cambia con otro objeto de iguales datos. `emissionEligibility.test.ts`: `withPaymentMode` y V-3 | Módulo inexistente; V-3 rojo en (b) | Una sola regla; crédito elegible |
 | D2 | `directConfirmState.test.ts`: cada transición de §4.1 y fila de la tabla de invalidación; dos `confirm` seguidos ⇒ 1 efecto «emitir»; `confirm` con firma vieja ⇒ `reposo`; `emitiendo` ignora `rowsChanged`; una sola fila en `confirmando` | Módulo inexistente | — |
 | D3 | `invoiceEmissionClient.test.ts` (`deps.request` falso): cuerpo directo = cuerpo cajón + `origin: "direct"` **byte a byte** (`JSON.stringify`, mismo payload); cuerpo cajón **sin** `origin` igual al literal capturado **antes** del cambio; misma `Idempotency-Key` en los 5 reintentos; 409 F.8 ⇒ `external_match`; `holdsEmission` ⇒ `held`; `Rejected` ⇒ `rejected`; 2xx ilegible ⇒ `lostResponseError`. `consultationQueueCache.test.ts`: `meta.directEmission` ausente ⇒ `false` | Módulo inexistente | `page.tsx` usa el hook; tests del cajón intactos |
+| D3b | `catalogMapping.test.ts`: fila sin el campo ⇒ `false`, serializa igual que hoy. `catalog-mapping/route.test.ts`: GET lo devuelve; PUT admin guarda y audita (anterior, nuevo, actor); no admin ⇒ 403. `invoices/route.test.ts` (ruta real + Siigo falso): `direct` con Ajustes apagado ⇒ 409 `direct_emission_disabled`, 0 claim, 0 POST; Ajustes encendido ⇒ igual que E.2; columna ilegible ⇒ `direct` rechazado; cajón sin cambios. `.pg`: apagado concurrente con un directo ⇒ ninguna FV directa empezada después del apagado | Columna y rechazo inexistentes | Dos interruptores, fail-closed |
 | D4 | — (mockup) | — | 👤 «sí» de Jean |
-| D5 | `QueueRowActions.test.ts` (`renderToStaticMarkup`): los 4 aspectos de §4.2 y §5; orden Facturar → Revisar y facturar; [Facturar] gris con `aria-disabled` y `title`; contado ⇒ solo «Revisar y facturar»; aviso como botón con su `title`; «Revisar y facturar» deshabilitado con el predicado de hoy; **interruptor apagado ⇒ marcado igual al de hoy** (literal capturado antes). `ConsultationQueue.test.ts` verde sin editar sus aserciones | Componente inexistente | — |
+| D5 | `QueueRowActions.test.ts` (`renderToStaticMarkup`): los 4 aspectos de §4.2 y §5; orden Facturar → Revisar y facturar; [Facturar] gris con `aria-disabled` y `title`; contado ⇒ solo «Revisar y facturar»; aviso como botón con su `title`; «Revisar y facturar» deshabilitado con el predicado de hoy; **cualquiera de los dos interruptores apagado ⇒ marcado igual al de hoy** (literal capturado antes). `ConsultationQueue.test.ts` verde sin editar sus aserciones | Componente inexistente | — |
+| D5b | `DirectEmissionSetting.test.ts` (`renderToStaticMarkup`): admin ve la casilla; variable apagada ⇒ deshabilitada con «No disponible en este servidor»; confirmación en línea; textos en español | Componente inexistente | — |
 | D6 | `QuickEditDrawer.test.ts`: `initialFocus` con `fiscal` ⇒ bloque de dirección abierto y errores visibles en el primer render. **Playwright** (navegador real, `/run`): Esc y clic fuera cancelan; foco en [Cancelar]; Enter sobre [Cancelar] no emite; firma cambiada (mock del sondeo) invalida; error ⇒ cajón abierto con el error; F.8 ⇒ diálogo; doble clic ⇒ 1 POST | Prop inexistente | Cableado DOM verificado fuera de Vitest (V-8) |
 | D7 | `Ayuda.test.ts` (existente): pantallas y globos nuevos con `estado: "porRevisar"` no se renderizan | Textos inexistentes | 👤 «sí» de Jean ⇒ `aprobado` |
 | D8 | — | — | — |
@@ -280,7 +308,8 @@ Guard: la lectura «lista para emitir» (`rowEmitReadiness`) decide si una fila 
 | :--- | :--- |
 | 1. ¿Documentado? | No es comportamiento de proveedor: es una regla interna de UI. Siigo no documenta un paso de confirmación; no hay mecanismo que implementar. La regla **es** la del cajón (`emissionBlockers`), ya existente y probada; el directo no inventa condiciones |
 | 2. ¿Endpoint o campo nativo? | Lo nativo ya se usa: estado de Provet (`provetStatus`, borrador), `consultation.invoice` vía `queueState`, corte (F.3), claim. No hay campo nativo de «datos de cliente revisados». El servidor conserva todos sus guards (claim, F.8, C-11, C-18, 10.12, 10.25, modo, A2 T6, `direct_not_eligible`) |
-| 3. ¿Posible en los datos de la clínica? | Sí para notas crédito reales y filas con `sum_total` negativo (medidas en el tenant real, `CLAUDE.md`). Filas sin correo o de consumidor final (`222222222222`): posibles (el cajón ya tiene sus motivos D20/D28), frecuencia real **No lo sé**. Qué fracción de filas reales saldría «lista»: **No lo sé**. Medición: una semana con el interruptor en Pruebas, contar en la UI filas `ready` vs `blocked` por motivo (sin sacar datos de la clínica al repo; `/medicion-*.txt` está ignorado) |
+| 3. ¿Posible en los datos de la clínica? | Sí para notas crédito reales y filas con `sum_total` negativo (medidas en el tenant real, `CLAUDE.md`). Filas sin correo o de consumidor final (`222222222222`): posibles (el cajón ya tiene sus motivos D20/D28), frecuencia real **No lo sé**. Qué fracción de filas reales saldría «lista»: **No lo sé**. Medición: al activar en producción (§12), contar en la UI filas `ready` vs `blocked` por motivo durante las primeras semanas (sin sacar datos de la clínica al repo; `/medicion-*.txt` está ignorado) |
+| Interruptor de Ajustes (D3b) | No es comportamiento de proveedor; es configuración propia. Solo puede **rechazar** un `origin: "direct"` antes del claim. Si dispara mal (apagado sin querer, o base ilegible): [Facturar] desaparece y se usa [Revisar y facturar], el camino de hoy. No bloquea ninguna factura del cajón |
 | 4. Radio de daño | **Falso «no lista»:** la persona usa el cajón, el camino de hoy; costo, un clic. **Falso «lista»:** sale a la DIAN una factura con datos de Provet que nadie miró (correo o nombre equivocado con formato válido, R-E3). En contado se corrige con NC desde la app; **en crédito la app no emite NC** (A2 K-P4): se anula en Siigo Nube con la contadora. Por eso la franja muestra cliente, documento, correo, forma de pago, total y modo, y el foco empieza en [Cancelar]. Riesgo de habituación aceptado (R-E9): la confirmación para el clic por error, no la desatención |
 
 ## 11. Modelo por tarea
@@ -289,29 +318,34 @@ Regla: `docs/proyecto/AGENT_WORKFLOW_RULES.md` §4. Ante la duda, el más alto.
 
 | Modelo | Tareas | Por qué |
 | :--- | :--- | :--- |
-| **Opus** + `/code-review high` | D1, D2, D3, D6 | D1 y D2 deciden qué sale a la DIAN sin revisión (guard en la ruta de emisión); D3 mueve el envío, la `Idempotency-Key`, los reintentos y las retenciones M.4; D6 cablea qué valores se envían y el camino de error |
-| **Sonnet** | D4, D5, D7 | Mockup, componente de UI, textos de ayuda |
+| **Opus** + `/code-review high` | D1, D2, D3, D3b, D6 | D1 y D2 deciden qué sale a la DIAN sin revisión (guard en la ruta de emisión); D3 mueve el envío, la `Idempotency-Key`, los reintentos y las retenciones M.4; D3b es esquema de BD, autorización y un rechazo en la ruta de emisión; D6 cablea qué valores se envían y el camino de error |
+| **Sonnet** | D4, D5, D5b, D7 | Mockup, componentes de UI, pantalla de ajustes, textos de ayuda |
 | **Haiku** | D0, D8 | Solo documentación |
 
 ## 12. Orden y dependencias
 
 ```
-D0 ─ D1 ─ D2 ─ D3 ─ D4(👤 mockup) ─ D5 ─ D6 ─ D7(👤 textos) ─ D8
-                     └─ D4 puede ir en paralelo desde D0
+D0 ─ D1 ─ D2 ─ D3 ─ D3b ─ D4(👤 mockup) ─ D5 ─ D5b ─ D6 ─ D7(👤 textos) ─ D8
+ │                    │
+ │               SQL a mano (👤 Jean) antes del merge de D3b
+ └─ D4 puede ir en paralelo desde D0
 ```
 
 - D1 antes que todo: sin la lectura pura no hay qué mostrar ni qué confirmar.
 - D3 antes de D5/D6: sin `submitEmission(target, …)` no se puede emitir una fila sin abrirla.
-- D5 no se empieza sin el «sí» del mockup (D4).
-- Nada visible cambia hasta D6 **y** el interruptor: con `DIRECT_EMISSION_ENABLED` apagado la cola es la de hoy (test de D5).
+- D3b después de D3 y antes de D5: la UI necesita los dos interruptores para decidir si dibuja [Facturar].
+- **El SQL de D3b se corre en Supabase antes del merge de D3b** (si no, el `SELECT` de `catalog-mapping` falla). Correrlo antes es inocuo: el código viejo ignora la columna.
+- D5 no se empieza sin el «sí» del mockup (D4). El mockup incluye el selector de D5b.
+- Nada visible cambia hasta D6 **y** los dos interruptores: con cualquiera apagado la cola es la de hoy (test de D5).
 
 **Activación (👤 Jean, tras D8):**
 
 1. Crédito de A2 activo en producción (hoy `contado`, V-11): sin eso el directo no habilita ninguna fila (V-4).
 2. Recepción leyó la ayuda aprobada (D7).
-3. `DIRECT_EMISSION_ENABLED=true` en **Producción**, el mismo día que la primera factura real a crédito supervisada de A2 (§12 paso 5 de ese plan). Sin semana previa en Pruebas (P8): en Pruebas las facturas no van a la DIAN, así que recepción tendría que facturar dos veces para medir.
-4. **Las 5 primeras facturas directas, supervisadas** por Jean o la dueña: comparar en Siigo Nube cliente, documento, correo y total con la franja de confirmación. Revisar `audit_events` por `origin` y 0 duplicadas.
-5. Volver atrás en cualquier momento = quitar la variable (efecto en el siguiente despliegue): desaparece [Facturar], queda [Revisar y facturar] como hoy; el servidor rechaza `direct` con 409.
+3. `DIRECT_EMISSION_ENABLED=true` en Vercel Producción (una sola vez; efecto en el siguiente despliegue). Con el interruptor de Ajustes apagado, nada cambia todavía.
+4. El día de la primera factura real a crédito supervisada de A2 (§12 paso 5 de ese plan): encender «Facturar directo desde la cola» en Ajustes → Mapeo. Sin semana previa en Pruebas (P8): en Pruebas las facturas no van a la DIAN, así que recepción tendría que facturar dos veces para medir.
+5. **Las 5 primeras facturas directas, supervisadas** por Jean o la dueña: comparar en Siigo Nube cliente, documento, correo y total con la franja de confirmación. Revisar `audit_events` por `origin` y 0 duplicadas.
+6. Volver atrás: apagar el interruptor en Ajustes (rechazo inmediato en el servidor; el botón desaparece en ≤ 60 s). La variable de Vercel queda como apagado de fondo.
 
 **Skill `/subtarea`:** ajustada el 2026-11-16 (opción A de Jean): el prefijo elige el plan (`T*` = A2, `D*` = este). Comprueba la aprobación de la cabecera, el mockup (D5), los textos (D7) y Playwright (D6), y añade las reglas de §1.4.
 
@@ -323,7 +357,7 @@ Por tarea, los tres en verde o no hay avance:
 2. `npx vitest run`
 3. `env -u NODE_ENV npx next build`
 
-Además: `/code-review high` en D1, D2, D3, D6 antes del push; `wc -l` de §1.3 antes y después; D6 con la sesión de Playwright descrita en el informe (si la app no arranca sin credenciales en esta sesión: **No lo sé**, se mide con `/run` en D5 y, si no arranca, D6 no se cierra); commits semánticos, autor Jean Carlo Herran Rodriguez, sin trailers de IA; merge a `main` solo con «mergea» de Jean.
+Además: `/code-review high` en D1, D2, D3, D3b, D6 antes del push; D3b con sus `.pg` en Postgres real (sin Postgres: «código listo, `.pg` sin correr», no ✅); `wc -l` de §1.3 antes y después; D6 con la sesión de Playwright descrita en el informe (si la app no arranca sin credenciales en esta sesión: **No lo sé**, se mide con `/run` en D5 y, si no arranca, D6 no se cierra); commits semánticos, autor Jean Carlo Herran Rodriguez, sin trailers de IA; merge a `main` solo con «mergea» de Jean.
 
 ## Tabla final de microtareas
 
@@ -333,8 +367,10 @@ Además: `/code-review high` en D1, D2, D3, D6 antes del push; `wc -l` de §1.3 
 | **D1** | Lectura pura «¿lista?» + crédito en la regla | `src/mappers/quickEmitReadiness.ts` (nuevo) + test; `src/mappers/emissionEligibility.ts` (`withPaymentMode`, `paymentMode`, «+N») + test; `QuickEditDrawer.tsx:140` | Opus | **Sí** | Tabla compartida verde: `ready` ⇔ cajón sin tocar habilitado; crédito elegible, contado no; firma de §4.1; `emissionEligibility.ts` ≤ 150; cajón 0 neto |
 | **D2** | Máquina de estados de la confirmación | `src/mappers/directConfirmState.ts` (nuevo) + test | Opus | **Sí** | Todas las filas de §4.1; firma vieja nunca emite; 1 sola confirmación; `emitiendo` inmune al sondeo |
 | **D3** | Un solo envío para cajón y directo | `src/services/invoiceEmissionClient.ts` (nuevo) + test; `src/hooks/useInvoiceEmission.ts` (nuevo); `src/app/page.tsx`; `src/hooks/consultationQueueCache.ts`, `useConsultationQueue.ts` (+ test) | Opus | **Sí** | Cuerpo del cajón byte a byte igual al de antes; directo = cajón + `origin`; misma clave en reintentos; F.8, M.4 y `Rejected` clasificados; `meta.directEmission` ausente = apagado; `page.tsx` baja de 632; sin cambio visible |
-| **D4** | Mockup | `docs/ui/mockups/_src/16-facturar-directo.body.html`, `docs/ui/mockups/16-facturar-directo.html` (`node docs/ui/mockups/_src/build.mjs`) | Sonnet | No | 👤 «sí» de Jean por pantalla: lista, no lista (A y B), confirmando, emitiendo, error ⇒ cajón, F.8, contado |
+| **D3b** | Interruptor de administración: SQL, esquema, PUT auditado y rechazo en la ruta | `docs/sql/SQL_D_emision_directa.sql` (nuevo); `src/mappers/catalogMapping.ts`; `src/app/api/catalog-mapping/route.ts`; `src/mappers/auditEvent.ts`; `src/app/api/invoices/route.ts`; `src/test/pgRouteHarness.ts`; `scripts/medir-memoria/schema.ts` + tests y `.pg` | Opus | **Sí** | SQL corrido por Jean **antes** del merge; GET devuelve `false` por defecto; PUT solo admin (no admin ⇒ 403) y auditado; `direct` con Ajustes apagado ⇒ 409 `direct_emission_disabled`, 0 filas de claim, 0 POST; base ilegible ⇒ directo rechazado, cajón intacto; `origin` ausente idéntico a hoy (tests de E.2 y E.4 verdes sin editar) |
+| **D4** | Mockup | `docs/ui/mockups/_src/16-facturar-directo.body.html`, `docs/ui/mockups/16-facturar-directo.html` (`node docs/ui/mockups/_src/build.mjs`) | Sonnet | No | 👤 «sí» de Jean por pantalla: lista, no lista, confirmando, emitiendo, error ⇒ cajón, F.8, contado, selector de Ajustes |
 | **D5** | Celda de acción | `src/components/QueueRowActions.tsx` (nuevo) + test; `src/components/ConsultationQueue.tsx` | Sonnet | No | Mockup aprobado; 4 aspectos + aviso de §5; interruptor apagado = marcado de hoy; `ConsultationQueue.tsx` delta ≤ 0; sin desborde a 1366 px |
+| **D5b** | Selector en Ajustes → Mapeo | `src/components/DirectEmissionSetting.tsx` (nuevo) + test; `src/app/settings/mapping/page.tsx` | Sonnet | No | Solo admin; confirmación en línea; variable de Vercel apagada ⇒ deshabilitado con su texto; errores en español; < 150 líneas; spec de UI |
 | **D6** | Cableado en la página y foco del cajón | `src/app/page.tsx`; `src/components/QuickEditDrawer.tsx` (`initialFocus`, ≤ +6) + test | Opus | **Sí** | Confirmación invalidada por firma/fila/pestaña/cajón/celular; error ⇒ cajón con error y acción rápida; F.8 con `origin: "direct"`; Playwright de §8 en el informe |
 | **D7** | Ayuda para recepción | `src/content/ayuda.ts`, `docs/ayuda/TEXTOS.md` + `Ayuda.test.ts` | Sonnet | No | 👤 textos aprobados por Jean ⇒ `estado: "aprobado"` |
 | **D8** | Cierre documental y activación | `docs/PROJECT_STATE.md`, `docs/AUDIT_REPORT.md` §22.9, este plan | Haiku | No | Lista de activación de §12 publicada; estado por tarea al día |
@@ -349,8 +385,10 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D1 | Opus | Sí | | | |
 | D2 | Opus | Sí | | | |
 | D3 | Opus | Sí | | | |
+| D3b | Opus | Sí | | | |
 | D4 | Sonnet | No | | | |
 | D5 | Sonnet | No | | | |
+| D5b | Sonnet | No | | | |
 | D6 | Opus | Sí | | | |
 | D7 | Sonnet | No | | | |
 | D8 | Haiku | No | | | |
