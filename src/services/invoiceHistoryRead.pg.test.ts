@@ -24,7 +24,8 @@ describe.skipIf(!url)("invoiceHistoryRead on Postgres", () => {
         created_at timestamptz NOT NULL DEFAULT now(), stamp_requested boolean, document_kind text,
         target_invoice_id text, dian_status_raw text, dian_checked_at timestamptz, dian_errors text,
         dian_status_changed_at timestamptz, emitted_by uuid, annulled_by uuid,
-        payment_mode text CHECK (payment_mode IS NULL OR payment_mode IN ('contado', 'credito')))`);
+        payment_mode text CHECK (payment_mode IS NULL OR payment_mode IN ('contado', 'credito')),
+        receipt_confirmed_at timestamptz, receipt_confirmed_by uuid)`);
     // 40 rows; created_at repeats in groups of 4 (ties), .
     await pool!.query(`
       INSERT INTO t1310.invoices (invoice_id, status, consultation_id, emitted_at, created_at, form_snapshot)

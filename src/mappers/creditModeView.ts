@@ -40,6 +40,15 @@ export function creditModeBlockView(mode: InvoicePaymentMode | null | undefined)
 export function creditReceiptNotice(invoiceNumber: string): { title: string; detail: string } {
   return {
     title: `Haga el recibo de abono a la ${invoiceNumber} en Siigo Nube`,
-    detail: "En Siigo Nube: Recibo de caja → abono a esa factura. Este aviso no se cierra solo.",
+    detail: "En Siigo Nube: Recibo de caja → abono a esa factura. Cuando lo haya hecho, pulse «Recibo hecho».",
   };
+}
+
+/** P4/A2 «Recibo hecho» — the button, its inline confirmation, and the note left once marked (date in Bogotá). */
+export const RECEIPT_DONE_BUTTON = "Recibo hecho";
+export const receiptConfirmQuestion = (invoiceNumber: string): string =>
+  `¿Ya hizo en Siigo Nube el recibo de abono a la ${invoiceNumber}, por el total?`;
+export function receiptDoneNote(at: Date): string {
+  const day = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "2-digit", month: "2-digit", year: "numeric" }).format(at);
+  return `Recibo de abono hecho · ${day}`;
 }

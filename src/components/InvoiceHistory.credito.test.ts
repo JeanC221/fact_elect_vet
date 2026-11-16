@@ -9,7 +9,7 @@ function entry(id: string, extra: Partial<InvoiceHistoryEntry> = {}): InvoiceHis
   return { invoiceId: id, cufe: "C", status: "Accepted", consultationId: `c-${id}`, paymentMethod: "Efectivo", emittedAt: new Date("2026-11-16T10:00:00Z"), patientName: "Luna", documentKind: "invoice", invoiceNumber: `FE-1-${id}`, ...extra } as InvoiceHistoryEntry;
 }
 const PAGE = { page: 1, pageSize: 15 as const, status: "All" as const, search: "", sort: null, onPageChange: () => {}, onPageSizeChange: () => {}, onStatusChange: () => {}, onSearchChange: () => {}, onSort: () => {} };
-const html = (entries: InvoiceHistoryEntry[]) => renderToStaticMarkup(createElement(InvoiceHistory, { ...PAGE, entries, rows: [], total: entries.length, now: NOW, onAnnul: () => {} }));
+const html = (entries: InvoiceHistoryEntry[], extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(InvoiceHistory, { ...PAGE, entries, rows: [], total: entries.length, now: NOW, onAnnul: () => {}, ...extra }));
 const annulButton = (m: string) => m.match(/<button[^>]*aria-label="Anular factura"[^>]*>/)?.[0] ?? "";
 
 describe("InvoiceHistory: crédito (A2 · T9)", () => {
@@ -38,5 +38,17 @@ describe("InvoiceHistory: crédito (A2 · T9)", () => {
   it("una factura a crédito anulada o rechazada ya no pide el abono", () => {
     expect(html([entry("1", { paymentMode: "credito", status: "Annulled" })])).not.toContain("Haga el recibo de abono");
     expect(html([entry("2", { paymentMode: "credito", status: "Rejected" })])).not.toContain("Haga el recibo de abono");
+  });
+
+  it("«Recibo hecho»: el aviso trae el botón si hay acción; sin acción (celular, solo lectura) no", () => {
+    const withAction = html([entry("2190", { paymentMode: "credito" })], { onConfirmReceipt: async () => true });
+    expect(withAction).toMatch(/<button[^>]*>[^<]*Recibo hecho/);
+    expect(html([entry("2190", { paymentMode: "credito" })])).not.toMatch(/<button[^>]*>[^<]*Recibo hecho/);
+  });
+
+  it("con el recibo ya marcado el aviso desaparece y queda la constancia", () => {
+    const m = html([entry("2190", { paymentMode: "credito", receiptConfirmedAt: new Date("2026-11-16T20:00:00Z") })], { onConfirmReceipt: async () => true });
+    expect(m).not.toContain("Haga el recibo de abono");
+    expect(m).toContain("Recibo de abono hecho");
   });
 });

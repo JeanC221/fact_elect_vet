@@ -139,7 +139,8 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Lleva más de 1 hora en **Esperando respuesta**: avise a administración.",
       "Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise a administración.",
     ],
-    terminos: ["estado-dian", "aceptada", "esperando-respuesta", "anulada", "cufe"],
+    nota: "Factura a crédito: el aviso amarillo se quita con **Recibo hecho** cuando el recibo de abono ya esté en Siigo Nube.",
+    terminos: ["estado-dian", "aceptada", "esperando-respuesta", "anulada", "cufe", "factura-credito", "recibo-hecho", "forma-sin-confirmar"],
   },
   {
     id: "anular",
@@ -296,15 +297,27 @@ export const PANTALLAS: AyudaPantalla[] = [
     terminos: ["emisiones-bloqueadas"],
   },
   {
+    // P4/A2 — texto aprobado por Jean el 2026-11-16 (docs/ayuda/GUIA_CREDITO.md).
     id: "pagos",
     audiencia: "admin",
     titulo: "Pagos y formas de pago",
-    estado: "porRevisar",
+    estado: "aprobado",
     fiscal: true,
-    paraQue: "",
-    pasos: [],
-    fallas: [],
-    pendienteMotivo: "Se escribe cuando se decida C1/C2 (docs/AUDIT_REPORT.md §18.9b).",
+    paraQue: "Elegir si las facturas salen de contado o a crédito, con recibo de abono en Siigo Nube.",
+    pasos: [
+      "En **Ajustes**, abra **Catálogo** y pulse **Sincronizar catálogos**.",
+      "En **Forma de pago de la factura**, elija **Crédito, con abono posterior en Siigo Nube** y pulse **Confirmar cambio**.",
+      "En **Forma de pago de crédito en Siigo**, elija «Clientes Nacionales» y pulse **Guardar**.",
+      "Pida que recarguen la app en todos los computadores.",
+      "Cada día, haga en Siigo Nube un recibo de abono por factura. Luego pulse **Recibo hecho** en el **Historial**.",
+    ],
+    fallas: [
+      "La cartera del cliente no queda en 0: falta un recibo. Busque las facturas que aún piden **Recibo hecho**.",
+      "Una factura a crédito mal hecha no se anula aquí. La anula la contadora en Siigo Nube.",
+      "Para volver atrás: elija **Contado (forma de pago de Provet)** y pulse **Guardar**.",
+    ],
+    nota: "No elija «Anticipo de clientes» ni «Clientes Extranjero»: van a otras cuentas contables.",
+    terminos: ["factura-credito", "recibo-hecho"],
   },
 ];
 
@@ -333,6 +346,10 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "codigo-respaldo", termino: "Código de respaldo", globo: "Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código.", estado: "aprobado", fiscal: true },
   { id: "sincronizar", termino: "Sincronizar catálogos", globo: "Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**.", estado: "aprobado", fiscal: false },
   { id: "emisiones-bloqueadas", termino: "Emisiones bloqueadas", globo: "Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura.", estado: "aprobado", fiscal: true },
+  // P4/A2 — aprobados por Jean el 2026-11-16 (docs/ayuda/GUIA_CREDITO.md).
+  { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
+  { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Quita el aviso y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
+  { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise a administración.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
 ];
 

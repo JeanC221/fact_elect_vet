@@ -6,7 +6,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 - **⚑** = texto fiscal o contable: queda oculto («Texto en revisión») hasta que Jean lo apruebe.
 - **Avisar a:** siempre «administración». Para fallas técnicas: «el técnico».
-- **Pagos y formas de pago: pendiente** (decisión C1/C2). No se escribe.
+- **Pagos y formas de pago:** factura a crédito (A2), texto aprobado el 2026-11-16 en `docs/ayuda/GUIA_CREDITO.md`.
 
 ---
 
@@ -213,7 +213,9 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 ---
 
 ## Pagos y formas de pago
-**Pendiente.** No se escribe hasta decidir C1/C2 (`docs/AUDIT_REPORT.md` §18.9b). En la app saldrá «Ayuda pendiente».
+Aprobado por Jean el 2026-11-16 (A2, factura a crédito). Fuente: `docs/ayuda/GUIA_CREDITO.md`; texto exacto de la app en
+`src/content/ayuda.ts` (pantalla `pagos`, nota del Historial y glosario «Factura a crédito», «Recibo hecho», «Forma de
+pago sin confirmar»).
 
 ---
 

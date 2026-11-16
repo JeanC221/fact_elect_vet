@@ -24,7 +24,8 @@ export function parseDianCheckResponse(data: unknown): DianCheckResponse | null 
 /** The server's row replaces the one with the same id; without it the history stays as it is. */
 export function applyDianCheckToHistory(history: InvoiceHistoryEntry[], entry: InvoiceHistoryEntry | null): InvoiceHistoryEntry[] {
   if (!entry) return history;
-  return history.map((e) => (e.invoiceId === entry.invoiceId ? entry : e));
+  // P4/A2 «Recibo hecho»: the single-row read does not carry the listing-only mark; keep it.
+  return history.map((e) => (e.invoiceId === entry.invoiceId ? { ...entry, receiptConfirmedAt: entry.receiptConfirmedAt ?? e.receiptConfirmedAt } : e));
 }
 
 export function dianCheckToastMessage(label: string, response: DianCheckResponse): string {

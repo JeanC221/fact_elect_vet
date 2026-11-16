@@ -1714,6 +1714,7 @@ Siigo/Provet reales.
 - **T10 ✅ código** (2026-11-16): sonda S2 `scripts/probar-p4-credito-sandbox.ts` (FV a crédito + 1 recibo por el total; guardas de sandbox, cupo y `stamp`/`mail` en false, probadas). **Sin correr:** sandbox 401 (credenciales inválidas, 2026-11-16).
 - **Decisión de Jean (2026-11-16): opción B.** No se piden credenciales de sandbox; S2 deja de bloquear la activación y la reemplaza la **primera factura real a crédito supervisada por la contadora** (plan §12, paso 5, desglosado). Revisión del camino a crédito (mapper, verificación del servidor, esquema) contra `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: un pago, forma configurada, `value` = total, `due_date` = fecha en Bogotá; sin hallazgos de código. Riesgo no cubierto por código: **qué forma con vencimiento se elige** (`2927`/`9434`/`9435`; no `40987`) ⇒ con la contadora (paso 3). Siguiente: T11 (Haiku).
 - **Guía por persona (2026-11-16, parte de T11):** `docs/ayuda/GUIA_CREDITO.md` (recepción, dueña, contadora; borrador). Forma recomendada: Clientes Nacionales (`9434`; 13050501, medio DIAN «Otro»), vista en Siigo Nube por Jean. ⚠️ **Hallazgo:** el aviso «Haga el recibo de abono…» (`InvoiceHistory.tsx:435`) no se apaga nunca (la app no sabe si se hizo el recibo); decisión A/B/C pendiente de Jean en la guía. La ayuda de la app (`src/content/ayuda.ts`, pantalla `pagos`) sigue en «Ayuda pendiente» hasta que Jean apruebe el texto.
+- **«Recibo hecho» ✅ código (2026-11-16, decisión B de Jean) + ayuda aprobada.** ⚠️ **Correr `docs/sql/SQL_P4_recibo_abono.sql` en Supabase ANTES del merge**: el listado del Historial lee la columna y sin ella responde 503 (la emisión y las anulaciones no la leen). Detalle en `### Resolved — P4/A2 · Recibo hecho`.
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3152,6 +3153,23 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (§1.3):** sin cambios (`provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistory.ts` 479, `invoiceHistoryStore.ts` 394).
 - **No hecho:** ninguna corrida contra Siigo (sin credenciales en la sesión y sin «sí» de Jean). El criterio «FV 201, `balance` 0 tras 1 recibo» queda abierto y **bloquea la activación** (plan §12, paso 2), no el código.
 - **Siguiente:** 👤 Jean: `--catalogos` y luego la corrida completa (cada una con su «sí»); registrar el resultado en §1.20. T11 (Haiku).
+- **Actualización 2026-11-16:** sandbox 401; decisión B de Jean (primera factura real supervisada). Ver `## Last Update`.
+
+### Resolved — P4/A2 · «Recibo hecho» y ayuda de crédito (2026-11-16)
+- **Por qué:** el aviso «Haga el recibo de abono…» no se apagaba nunca (la app no sabe si el recibo existe); con ~33 FV/día el Historial quedaba lleno de avisos. Jean eligió la opción B.
+- **Qué:**
+  - `docs/sql/SQL_P4_recibo_abono.sql` (nuevo, a mano en Supabase): `invoices.receipt_confirmed_at`, `receipt_confirmed_by` → `staff_users`. Registrado en `pgRouteHarness.ts` y `scripts/medir-memoria/schema.ts`.
+  - `src/services/creditReceiptStore.ts` (37): una sentencia con `FOR UPDATE`; marca solo `payment_mode = 'credito'` sin marca previa; la primera marca no se pisa.
+  - `src/mappers/creditReceipt.ts` (50): 200/404/409 y la auditoría `invoice.receipt_confirmed` (etiqueta «Recibo de abono marcado como hecho»).
+  - `POST /api/invoice-history/[invoiceId]/receipt`: cualquier sesión; 503 en español si la base falla.
+  - Lectura: la columna va **solo** en el listado (`buildHistoryListSql`), no en `INVOICE_COLUMNS` (emisión/anulación no dependen del SQL nuevo). `applyDianCheckToHistory` conserva la marca.
+  - UI: `CreditReceiptAlert` con **Recibo hecho** → «Sí, ya lo hice» / «Cancelar»; marcado, queda «Recibo de abono hecho · fecha». Sin botón en solo lectura (celular).
+  - Ayuda aprobada por Jean: pantalla `pagos` escrita, nota del Historial, glosario «Factura a crédito», «Recibo hecho», «Forma de pago sin confirmar». `docs/ayuda/GUIA_CREDITO.md` y `TEXTOS.md` al día.
+- **Tests (RED confirmado: 4 archivos + `dianCheck`):** `creditReceipt.test.ts` (8), ruta (5), `creditReceiptSchema.test.ts` (2), `invoiceHistoryRead.test.ts` (+2), `InvoiceHistory.credito.test.ts` (+2), `dianCheck.test.ts` (+1), `creditReceiptStore.pg.test.ts` (4, Postgres 16 local), ayuda (actualizados).
+- **`/code-review high`:** 5 hallazgos; 1 corregido (región `status` sin los botones), 1 sin cambio (SQL antes del merge: requisito documentado), 3 omitidos (crecimiento declarado abajo; dos duplicados menores).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ · `.pg` en Postgres 16 local: 11 archivos, 162 tests ✔ · `next build` ✔.
+- **`wc -l`:** `invoiceHistory.ts` 479 → 485 · `InvoiceHistory.tsx` 535 → 538 · `auditAdmin.ts` 196 → 197 · `dianCheck.ts` 47 → 48 · `creditModeView.ts` 45 → 54 · `CreditModeParts.tsx` 36 → 63. Sin cambios: `provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistoryStore.ts` 394.
+- **👤 Jean:** correr `SQL_P4_recibo_abono.sql` en Supabase antes del merge (verificación al pie del archivo: 2 filas).
 
 ### Open items
 

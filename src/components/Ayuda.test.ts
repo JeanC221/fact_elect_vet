@@ -52,10 +52,17 @@ describe("AyudaContenido", () => {
     expect(h).not.toContain("Ya facturada en Siigo");
   });
 
-  it("pagos: «Ayuda pendiente», sin texto inventado", () => {
-    const h = html(createElement(AyudaContenido, { pantalla: pagos }));
+  it("una pantalla pendiente: «Ayuda pendiente», sin texto inventado", () => {
+    const pendiente = { ...pagos, estado: "porRevisar" as const, paraQue: "", pasos: [], fallas: [], nota: undefined, pendienteMotivo: "decisión abierta" };
+    const h = html(createElement(AyudaContenido, { pantalla: pendiente }));
     expect(h).toContain("Ayuda pendiente");
     expect(h).not.toContain("Cómo se usa");
+  });
+
+  it("pagos (A2, aprobada 2026-11-16): se muestra con sus pasos y «Recibo hecho»", () => {
+    const h = html(createElement(AyudaContenido, { pantalla: pagos }));
+    expect(h).not.toContain("Ayuda pendiente");
+    expect(h).toContain("Recibo hecho");
   });
 
   it("celular: avisa «Solo consulta»", () => {

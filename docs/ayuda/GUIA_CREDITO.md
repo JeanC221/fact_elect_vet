@@ -1,8 +1,8 @@
-# Factura a crédito con recibo de abono: guía por persona (borrador para aprobar) · 2026-11-16
+# Factura a crédito con recibo de abono: guía por persona · aprobada por Jean 2026-11-16
 
 Plan A2 (`docs/PLAN_A2_FACTURA_CREDITO.md`). Textos de pantalla verificados en `src/`. **⚑ Contable:** lo que lleva ⚑
-lo confirma la contadora antes del primer día. Mientras Jean no lo apruebe, **no** se copia a la ayuda de la app
-(`src/content/ayuda.ts`, pantalla `pagos` y glosario).
+lo confirma la contadora antes del primer día. Copiado a la ayuda de la app (`src/content/ayuda.ts`: pantalla `pagos`,
+nota del Historial y glosario «Factura a crédito», «Recibo hecho», «Forma de pago sin confirmar»).
 
 ---
 
@@ -27,8 +27,8 @@ siempre.
 
 **Lo nuevo que verá**
 - En el panel, la forma de pago dice **«Crédito — abono en Siigo Nube»** y no se puede cambiar. Es normal.
-- En el Historial, bajo la factura: **«Haga el recibo de abono a la FV-3-… en Siigo Nube»** (amarillo). El recibo lo hace
-  la dueña; usted no tiene que hacer nada.
+- En el Historial, bajo la factura: **«Haga el recibo de abono a la FV-3-… en Siigo Nube»** (amarillo), con el botón
+  **Recibo hecho**. El recibo lo hace la dueña y ella pulsa el botón; usted no tiene que hacer nada.
 - **Anular** y **Emitir nota crédito** salen apagados en esas facturas, con el motivo escrito. Si hay que anular,
   avise a administración: se hace en Siigo Nube con la contadora.
 
@@ -53,10 +53,13 @@ siempre.
 1. Por cada factura a crédito del día, en Siigo Nube: **recibo de caja → abono a la factura FV-3-…**, por el **total**,
    con la forma real del pago (Caja recepción, Datáfono transitorio, Bancolombia…). La forma real está en Provet, en
    el pago de esa consulta.
-2. Al cerrar el día, la **cartera de clientes** en Siigo Nube debe quedar en **0**. Si no, falta un recibo.
+2. En la app, **Historial**: en esa factura pulse **Recibo hecho** → **Sí, ya lo hice**. El aviso amarillo se cambia
+   por «Recibo de abono hecho · fecha». Solo es una marca en la app: no cambia nada en Siigo.
+3. Al cerrar el día, la **cartera de clientes** en Siigo Nube debe quedar en **0**. Si no, falta un recibo: búsquelo
+   en el Historial entre las facturas que todavía tienen el aviso amarillo.
 
-> ⚠️ El aviso amarillo del Historial **no se quita solo**: la app no sabe si el recibo ya se hizo. El control real
-> es la cartera en Siigo Nube (paso 2). Ver «Pendiente de decisión» abajo.
+> La app no comprueba en Siigo que el recibo exista: confía en quien pulsa el botón (queda en **Auditoría** quién y
+> cuándo). El control contable sigue siendo la cartera (paso 3).
 
 ### Volver atrás
 **Ajustes → Catálogo → Forma de pago de la factura → Contado → Confirmar cambio → Guardar.** Las facturas ya emitidas a
@@ -83,18 +86,11 @@ crédito siguen sin poder anularse desde la app.
 
 ---
 
-## Pendiente de decisión (Jean)
+## Decidido (Jean, 2026-11-16): opción B
 
-**El aviso amarillo no se apaga.** Con ~33 facturas al día el Historial se llena de avisos y nadie sabe cuáles ya
-tienen recibo. Opciones:
-
-| Opción | Qué es | Costo |
-| :--- | :--- | :--- |
-| A | Dejarlo así; el control es la cartera en Siigo Nube | Cero. El aviso pierde utilidad en días |
-| B | Botón **«Recibo hecho»** en la factura: lo marca la dueña y el aviso se quita | Microtarea nueva (BD + UI). Depende de que lo marquen |
-| C | La app consulta en Siigo si el saldo quedó en 0 y quita el aviso sola | Más trabajo y gasta cupo de Siigo; no medido |
-
-Recomendación técnica: **B** antes del primer día, o **A** asumiendo que el aviso es solo un recordatorio.
+Botón **Recibo hecho** en el aviso de cada factura a crédito. Se marca una vez (la primera marca no se pisa), lo puede
+pulsar cualquier usuario con sesión y queda en **Auditoría** como «Recibo de abono marcado como hecho». Requiere correr
+`docs/sql/SQL_P4_recibo_abono.sql` en Supabase **antes** del despliegue.
 
 ---
 

@@ -84,6 +84,8 @@ interface InvoiceHistoryProps {
   onViewSnapshot?: (row: InvoiceHistoryRow) => void;
   /** Manual DIAN status check (11.12). Without it the «Consultar DIAN» button is not shown. */
   onCheckDian?: (invoiceId: string) => void;
+  /** P4/A2 «Recibo hecho»: `true` when the server saved the mark. Absent = no button (phone, read-only). */
+  onConfirmReceipt?: (invoiceId: string) => Promise<boolean>;
   busyDianCheck?: string | null;
   /** Injectable clock for «hace N min» (tests). */
   now?: Date;
@@ -308,6 +310,7 @@ export function InvoiceHistory({
   onAnnul,
   onViewSnapshot,
   onCheckDian,
+  onConfirmReceipt,
   busyDianCheck = null,
   now,
 }: InvoiceHistoryProps) {
@@ -496,7 +499,7 @@ export function InvoiceHistory({
                   receiptOpen && (
                     <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
-                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} />
+                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />
                       </td>
                     </tr>
                   ),
