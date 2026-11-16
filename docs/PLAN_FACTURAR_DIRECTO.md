@@ -381,7 +381,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| D0 | Haiku | No | | | |
+| D0 | Haiku | No | ✅ | 2026-11-16 | este commit |
 | D1 | Opus | Sí | | | |
 | D2 | Opus | Sí | | | |
 | D3 | Opus | Sí | | | |

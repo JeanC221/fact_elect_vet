@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan D — «Facturar directo» desde la cola (2026-11-16)
+- **D0 ✅** (2026-11-16): plan `docs/PLAN_FACTURAR_DIRECTO.md` aprobado por Jean y registrado en el índice; `docs/AUDIT_REPORT.md` §22.9 marca E.3 y E.5–E.9 como sustituidas. Siguiente: D1 (Opus, `/code-review high`).
+
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
 - **T1 ✅** (2026-11-12): red de seguridad del payload de contado, byte a byte (`provetToSiigo.contado.golden.test.ts`). Siguiente: T2 (Opus, `/code-review high`; SQL a mano de Jean antes del merge).
@@ -3178,6 +3181,13 @@ already over. Both are queued for a splitting session.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ (162 saltados) · `next build` ✔. Solo documentación.
 - **`wc -l`:** no aplica (sin código).
 - **Pendiente 👤:** lista de activación (§12 del plan) y «mergea».
+
+### Resolved — Plan D · D0: registro del plan (2026-11-16)
+- **Qué:** `docs/PLAN_FACTURAR_DIRECTO.md` (aprobado por Jean, con sus respuestas P1–P8) queda registrado en `docs/README.md`. `docs/AUDIT_REPORT.md` §22.9: E.3 y E.5–E.9 sustituidas por el plan D; E-01 y E-02 marcadas como reemplazadas; E.1, E.2, E.4 y E.10 reutilizadas. Estado de D0 en la tabla de ejecución del plan.
+- **Código:** ninguno. `src/` sin cambios.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ (162 saltados) · `env -u NODE_ENV npx next build` ✔. Solo documentación.
+- **`wc -l`:** no aplica (sin código tocado).
+- **Pendiente:** ninguno de D0. D1 es la siguiente (Opus).
 
 ### Open items
 

@@ -11080,6 +11080,8 @@ En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjeta
 
 ### 22.9 Microtareas
 
+> **Sustituidas (2026-11-16) por `docs/PLAN_FACTURAR_DIRECTO.md` (plan D, aprobado por Jean).** E.3 y E.5–E.9 de esta tabla ya no se ejecutan; sus microtareas son D1–D8 (+ D3b, D5b). E-02 (diálogo modal de confirmación) y E-01 (nombres «Revisar»/«Facturar» y «Facturar» gris en fila no lista) quedan reemplazadas por las decisiones de ese plan: confirmación en línea en la fila, [Revisar y facturar] en todas las filas. **Reutilizadas tal cual:** E.1 (`emissionEligibility.ts`), E.2 (servidor: `origin`, interruptor), E.4 (`.pg` de concurrencia) y E.10 (sin Ctrl+Enter). Esta tabla queda como historial de decisiones.
+
 Gates en todas las de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`; las `.pg` con
 `TEST_PG_URL` (Postgres 16 local, como M.10). Merge a `main` solo con «mergea». Una microtarea por sesión.
 
