@@ -30,6 +30,7 @@
 | **O8** | Aviso de recibo de abono con datos y atajo (mejora 1, mockup `18-recibos.html` R-02): «Recibo de abono pendiente · FE-… · $ total en <forma real>», botón «Abrir en Siigo Nube ↗» y «Copiar número»; «Recibo hecho» sigue manual | `src/mappers/creditModeView.ts` (54), `src/components/CreditModeParts.tsx` (64) + tests; `src/components/InvoiceHistory.tsx` (delta ≤ 0, hoy 538: nada de lógica nueva ahí) | Sonnet | No | ✅ mockup R-02 aprobado por Jean (2026-11-17), con los dos botones («Copiar número» y «Abrir Siigo Nube ↗»). Enlace medido el 2026-11-17 (`EVIDENCIA_APIS.md` §1.21): **no existe campo para armar el enlace a la factura** ⇒ «Copiar número» + botón «Abrir Siigo Nube ↗» a `https://siigonube.siigo.com/` (sin IDs de cuenta). Sin cambios de servidor. Forma real del pago solo si `paymentMethod` de la fila ya llega al Historial (no se agrega lectura nueva) |
 | **O9** | Filtro «Recibos por hacer (N)» en el Historial (mejora 2, R-03/R-04): tabla con factura, cliente, abonar, forma real, emitida; suma pendiente; botones de O8 por fila | `src/mappers/receiptsPending.ts` (nuevo, < 150) + test; `src/components/HistoryFilterBar.tsx` (revisar tamaño), `InvoiceHistory.tsx` (delta ≤ 0) | Sonnet | No | ✅ mockup R-03 y R-04 aprobados (2026-11-17). Depende de O8. Solo lee lo que la app ya guarda (`paymentMode = credito` y `receiptConfirmedAt` vacío); el filtro desaparece con 0 salvo seleccionado; la suma y la cuenta coinciden con las filas |
 | **O10** | Filtros de la cola: cuatro fijos (Listas, Sin finalizar, Falta mapear, Todas) y menú «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio de la app y Sin cobro | `src/mappers/queueFilterGroups.ts` (nuevo, < 150) + test; `src/components/QueueFilterBar.tsx` (nuevo); `ConsultationQueue.tsx` (delta ≤ 0, hoy 507); `docs/ui/mockups/19-pestanas-cola.html` | Sonnet | No | ✅ mockup P-02/P-03 aprobados por Jean (2026-11-17). Los filtros de `queueFilters.ts` y sus contadores no cambian; «Otras» = suma de las tres; desaparece con 0 salvo seleccionada; elegida ⇒ el botón lleva su nombre |
+| **O11** | Días de la ventana de la cola elegibles (5 / 15 / 30) en Ajustes, solo admin, aplicado a todos los puestos | `docs/sql/SQL_O11_ventana_cola.sql` (nuevo: `app_settings.sync_window_days int NOT NULL DEFAULT 5 CHECK (IN (5,15,30))`); `src/services/syncWindowStore.ts` (nuevo, < 150) + test; `src/app/api/settings/sync-window/route.ts` (GET/PUT admin, auditado) + test; `src/services/provetApi.ts`, `siigoInvoiceIndex.ts` y las rutas `consultations`, `credit-note-queue`, `stale-pending`, `annulment-detector` (reciben los días como parámetro, ya no los leen de `syncWindowDays()`); tarjeta en Ajustes; `docs/ui/mockups/20-ventana-cola.html` | **Opus** (ruta de lectura de Provet) | **Sí** | 👤 mockup V-01…V-03 aprobado; 👤 SQL corrido a mano; 👤 medición previa con la variable en 15 (y 30) sin 429. Solo valores 5/15/30 (lista cerrada); el valor guardado manda sobre `PROVET_SYNC_WINDOW_DAYS`; ilegible ⇒ 5 días **con aviso visible**; PUT auditado (anterior, nuevo, actor); el texto «últimos N días» sigue saliendo del valor efectivo; sin cambios en emisión |
 | **O7** | Cierre documental y lista de pendientes manuales | `docs/PROJECT_STATE.md`, `docs/CORTE_PRODUCCION.md`, este plan | Haiku | No | Estado por tarea al día |
 
 **Orden:** `O8 → O9` (viaje del recibo de abono; van después de la primera factura a crédito real o antes, según Jean; no dependen de O1–O7). `O0 → O1 → O2 → O3` (O3 espera mockup) `→ O4 → O7`. `O5 → O6` solo con P-O1 «sí». O1 y O4 no dependen de nada y pueden ir primero.
@@ -60,6 +61,15 @@
 1. **Llaves de Siigo en Vercel Producción:** `SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID=factElectVet`, `SIIGO_API_BASE_URL=https://api.siigo.com`; borrar `SIIGO_BASE_URL` si existe; **Redeploy**. Se comprueba en Ajustes → Conexiones (no en el formulario).
 2. **Código de respaldo** en Ajustes → Mapeo: producto genérico que elija la contadora (H-6). Sin urgencia.
 3. **`DIRECT_EMISSION_ENABLED=true`** y encender «Facturar directo» según la lista de activación de `docs/PLAN_FACTURAR_DIRECTO.md` §12.
+
+### 2.1 O11 — evidence gate (ventana de lectura de Provet)
+
+| Pregunta | Respuesta |
+| :--- | :--- |
+| 1. ¿Documentado? | La ventana ya existe y es configurable por variable (`provetApi.ts:36-49`); su costo está comentado ahí (≈ 6 llamadas a `/invoice/` con 5 días, ≈ 31 con 30). No se inventa un mecanismo nuevo: se mueve el valor a un ajuste |
+| 2. ¿Endpoint nativo? | `modified__gte` de Provet ya filtra la ventana; no se agrega filtro |
+| 3. ¿Posible en los datos de la clínica? | **No lo sé**: si 15 o 30 días aguantan sin 429 con el volumen real. Medir antes (`scripts/medir-cola-produccion.ts` con `PROVET_SYNC_WINDOW_DAYS=15`/`30`, cierre las pestañas antes) |
+| 4. Radio de daño | Valor mal leído o demasiado grande ⇒ más llamadas a Provet, lecturas lentas o 429 en la cola; **no** se emite nada distinto. Por eso lista cerrada 5/15/30, valor por defecto 5 y aviso cuando se usa el respaldo |
 
 ## 4. Preguntas abiertas para Jean (se preguntan a la contadora)
 
@@ -92,4 +102,5 @@
 | O7 | Haiku | No | ✅ | 2026-11-17 | este commit |
 | O8 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O9 | Sonnet | No | ✅ | 2026-11-17 | este commit |
-| O10 | Sonnet | No | ✅ | 2026-11-17 | este commit |
+| O10 | Sonnet | No | ✅ | 2026-11-17 | 312bc4a |
+| O11 | Opus | Sí | | | plan y mockup `20-ventana-cola` pendientes de aprobación |

@@ -1,0 +1,73 @@
+<div class="pg-intro">
+  <h1>O11 · Días que muestra la cola (5, 15 o 30)</h1>
+  <p>Hoy la cola lee «los últimos 5 días» de Provet y ese número solo se cambia en Vercel con un Redeploy. Propuesta: una tarjeta en Ajustes, solo para administradores, con tres opciones: <b>5, 15 o 30 días</b>. Aplica a todos los puestos. Más días muestran consultas más viejas pero cuestan más llamadas a Provet.</p>
+  <p class="muted">Responda por ID: «V-01 sí», «V-02 cambia X». Textos y cifras de ejemplo; las llamadas por lectura (≈ 6 con 5 días, ≈ 31 con 30) vienen del comentario del código y falta medirlas con el volumen real.</p>
+</div>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe (solo la variable PROVET_SYNC_WINDOW_DAYS en Vercel).">
+  <div class="pg-state-h"><span class="pg-id">V-01</span><h2>La tarjeta en Ajustes (administrador)</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Tarjeta nueva «Días que muestra la cola» con el valor actual y tres botones: 5, 15 y 30 días.</li><li>El texto de la cola («33 por facturar · últimos 15 días») sale de este valor.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Columna nueva en <code>app_settings</code> (SQL a mano) y <code>PUT /api/settings/sync-window</code> solo admin, auditado, con lista cerrada 5 / 15 / 30.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, herramientas de administración y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Días que muestra la cola</h3></div>
+        <div class="x-card-b">
+          <div class="t13">Hoy la cola muestra las consultas de los <b>últimos 5 días</b>. Aplica a todos los puestos.</div>
+          <div class="x-seg" role="radiogroup" aria-label="Días que muestra la cola"><button aria-pressed="true">5 días</button><button>15 días</button><button>30 días</button></div>
+          <div class="t13 mut row gap4">{{I:info}} Más días muestran consultas más viejas, pero cada lectura de la cola hace más llamadas a Provet y puede ir más lenta.</div>
+          <div class="t12 mut">Última vez: sin cambios guardados</div>
+        </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app</h3></div><div class="x-card-b mut">…</div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">V-02</span><h2>Elegir 15 o 30 y guardar</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Al elegir otra opción aparece «Guardar» y una confirmación en línea: «¿Mostrar los últimos 15 días? La cola puede tardar más en cargar.»</li><li>Guardado: «Fijado en 15 días por Laura P. el 17/11 5:48 p. m.». Se anota en la auditoría (anterior, nuevo y quién).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Es un cambio que afecta a todos, así que pide un segundo paso, como «Recibo hecho».</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Días que muestra la cola</h3></div>
+        <div class="x-card-b">
+          <div class="t13">Hoy la cola muestra las consultas de los <b>últimos 5 días</b>.</div>
+          <div class="x-seg" role="radiogroup" aria-label="Días que muestra la cola"><button>5 días</button><button aria-pressed="true">15 días</button><button>30 días</button></div>
+          <div class="x-alert warn">{{I:alert}}<div class="grow"><div class="t">¿Mostrar los últimos 15 días?</div><div class="d">La cola puede tardar más en cargar. Se aplica a todos los puestos.</div><div class="acts"><button class="x-btn primary sm">Sí, cambiar a 15 días</button><button class="x-btn secondary sm">Cancelar</button></div></div></div>
+        </div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">V-03</span><h2>Guardado y cuando no se puede leer</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Guardado: la tarjeta dice el valor nuevo y quién lo fijó.</li><li>Si el valor no se puede leer, la cola usa 5 días y la tarjeta avisa «No se pudo leer el valor guardado; la cola usa 5 días».</li></ul></div>
+    <div><b>Por qué</b><ul><li>La cola no debe quedarse sin cargar por un ajuste, y el aviso evita que alguien crea que ve 15 cuando ve 5. (Es el único «respaldo» y se muestra; ver pregunta del plan.)</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Días que muestra la cola</h3></div>
+        <div class="x-card-b">
+          <div class="x-alert ok">{{I:check}}<div class="grow"><div class="t">La cola muestra los últimos 15 días</div><div class="d">Fijado por Laura P. el 17/11 5:48 p. m.</div></div></div>
+          <div class="x-seg" role="radiogroup" aria-label="Días que muestra la cola"><button>5 días</button><button aria-pressed="true">15 días</button><button>30 días</button></div>
+        </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Días que muestra la cola · sin lectura</h3></div>
+        <div class="x-card-b">
+          <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">No se pudo leer el valor guardado</div><div class="d">Mientras tanto la cola usa 5 días. Reintente en unos segundos.</div></div></div>
+        </div></section>
+    </div></div>
+  </template>
+</section>
