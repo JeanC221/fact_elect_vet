@@ -1700,6 +1700,10 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Cola: aviso de conexión (429) ya no se borra al reintentar ✅ (2026-11-17)
+- Causa (por código, **no medida en navegador**): `revalidate` hacía `setFetchError(null)` al empezar cada consulta; con `PROVET_SYNC_WINDOW_DAYS=15` la consulta tarda y, con la lista vacía, `connectionIssue` pasaba a falso y `QueueEmpty` mostraba «Todo lo finalizado en Provet ya está facturado». `fetchError` sí trae `kind` y la condición de page.tsx era correcta mientras el aviso existía.
+- Arreglo: `keepConnectionNotice`/`isConnectionNotice` (`queueConnectionNotice.ts`); el aviso se conserva al empezar el reintento y se limpia solo cuando llega una lista buena. Tests: `queueConnectionNotice.test.ts`, `ConsultationQueue.test.ts`. Sin cambios en emisión ni servidor. Gates verdes.
+
 ### Plan O · O7 ✅ (2026-11-17)
 - Cierre documental: pendientes manuales de Jean en `docs/CORTE_PRODUCCION.md` («Plan O — pendientes manuales») y estado por tarea al día. O1–O4 y O7 hechas; **O5/O6 no se ejecutan** hasta que la contadora responda P-O1 y Jean dé su «sí».
 

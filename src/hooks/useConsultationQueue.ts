@@ -5,7 +5,7 @@ import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { getTabId } from "./deviceIdStorage";
-import { classifyQueueFailure, type QueueConnectionNotice } from "./queueConnectionNotice";
+import { classifyQueueFailure, keepConnectionNotice, type QueueConnectionNotice } from "./queueConnectionNotice";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { nextVerifiedInvoicedIds, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
 import { keepNewerStates, mergeQueueStates } from "@/mappers/queueStatePoll";
@@ -132,7 +132,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     const startedAt = Date.now();
     if (initial) setIsInitialLoading(true);
     else setIsRefreshing(true);
-    setFetchError(null);
+    setFetchError(keepConnectionNotice);
     let isNetworkError = false;
     let liveRows: ConsultationQueueRow[] = [];
     let meta: QueueMeta | undefined;
@@ -182,6 +182,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         const invoiced = nextVerifiedInvoicedIds(next, status, prev);
         if (invoiced !== prev) writeVerifiedInvoicedIds(invoiced);
         syncVerifiedInvoicedIds(invoiced);
+        setFetchError(null); // la lista llegó: el aviso de conexión ya no vale
         // An empty list is ambiguous on screen; say which kind of empty it is.
         const notice = diagnoseEmptyQueue(next.length, meta);
         if (notice) {
