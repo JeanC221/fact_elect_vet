@@ -206,12 +206,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const hasCreditNote = detail?.hasCreditNote ?? false;
   // gate.canEmit is part of canSubmit so the button is genuinely disabled,
   // not merely refused after the click as the old modeNotReady check was.
-  // C-15: a totalMismatch no longer hard-blocks by itself — the clinic can
-  // confirm the neto (checkbox below) once they've reviewed the invoice +
-  // credit-note lines. The server independently re-verifies a real credit
-  // note backs this consultation before honoring that confirmation
-  // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
-  // never, on its own, sufficient to emit.
+  // C-15: a totalMismatch no longer hard-blocks by itself: the clinic confirms the neto (checkbox below) after reviewing
+  // the invoice + credit-note lines. The server re-verifies a real credit note backs it (consultationInvoiceTotal.ts's
+  // hasRealCreditNote), so this checkbox is never, on its own, sufficient to emit.
   // E-08: the DIAN refused the invoice just sent from this panel; re-emitting here would duplicate it.
   const rejected = errorCode === "rejected";
   const rowStatus = drawerRowStatus(rowState, queueStateStatus);
@@ -219,6 +216,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // E.1 (§22.1): the one emission rule, shared with the queue's direct «Facturar».
   const blockers = detail === null ? null : emissionBlockers({ detail, values, gate, isSubmitting, fallbackItemCode, unmappedItems, documentTypeId, sellerId, emissionBlocked, rowState, queueStateStatus, providerChanged, rejected });
   const canSubmit = blockers !== null && blockers.length === 0;
+  const zeroTotal = (blockers ?? []).some((b) => b.code === "D24") && values.paidAmount <= 0; // O2: D24's own text, shown where the person looks
   if (detail === null) return null;
 
   const touch = (key: string) => () => setTouched((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
@@ -283,7 +281,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     </>
   ) : (
     <>
-      {!blockedLabel && !pending && (
+      {!blockedLabel && !pending && !zeroTotal && (
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}<AyudaGlobo term="cuadra" /></span>
           {diff === 0
@@ -297,10 +295,11 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <div className="text-xs">Corrija el valor pagado o revise las líneas en Provet.</div>
         </div>
       )}
-      {!blockedLabel && reasons.length > 0 && (
+      {!blockedLabel && (reasons.length > 0 || zeroTotal) && (
         <div role="status" data-testid="missing-reasons" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.amber}`}>
           <div className="font-semibold">Para emitir falta:</div>
           <div className="text-xs">
+            {zeroTotal && <span>Total $ 0 · nada que facturar{reasons.length > 0 && " · "}</span>}
             {reasons.map((r, i) => (
               <span key={r.label}>{i > 0 && " · "}<button type="button" onClick={() => goTo(r)} className="underline">{r.label}</button></span>
             ))}

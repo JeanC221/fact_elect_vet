@@ -1700,8 +1700,11 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O2 ✅ (2026-11-17)
+- Total $ 0 con motivo visible: el cajón dice «Total $ 0 · nada que facturar» en «Para emitir falta» (sin «Cuadra») y la fila lo explica en su tooltip. Detalle en `### Resolved — Plan O · O2`. Siguiente: O3 (Sonnet; 👤 mockup antes de la UI) u O4.
+
 ### Plan O · O1 ✅ (2026-11-17)
-- Filas `pending` con un solo motivo («Sin finalizar en Provet»); el cajón sigue bloqueado por D4. Detalle en `### Resolved — Plan O · O1`. Siguiente: O2 (Sonnet).
+- Filas `pending` con un solo motivo («Sin finalizar en Provet»); el cajón sigue bloqueado por D4. Detalle en `### Resolved — Plan O · O1`.
 
 ### Hallazgos de operación — primer uso en producción (2026-11-16)
 - **Plan armado:** `docs/PLAN_OPERACION_PRODUCCION.md` (O0–O7, aprobado por Jean el 2026-11-16; preguntas P-O1…P-O3 para la contadora; O5/O6 en espera).
@@ -3259,6 +3262,13 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O2: total $ 0 con motivo visible (2026-11-17)
+- **Qué:** en el cajón, una consulta con D24 por total $ 0 (`values.paidAmount <= 0`) muestra «Total $ 0 · nada que facturar» como primera razón de «Para emitir falta» y oculta la franja «Total/Pagado/Cuadra» (y su globo). `reviewTitle` (tooltip de la fila) dice lo mismo para filas con `total <= 0` no revertidas; en modo directo la nota de la fila ya traía D24. Sin cambio de regla: D24 sigue bloqueando; total > 0 idéntico; botón apagado.
+- **Tests:** nuevo `components/zeroTotalRows.test.ts` (9; RED confirmado antes: 3 fallos + 1 coincidente). `TODAY_CELLS` de `QueueRowActions.test.ts` (total 1000) intacto.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5727 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 596 → 595 · `QueueRowActions.tsx` 125 → 126 (archivo sin tope de delta en §1.3 para O2; ya bajo 150).
+- **Evidence gate:** no aplica (sin guard nuevo; solo texto sobre un bloqueo existente).
 
 ### Resolved — Plan O · O1: filas `pending` con un solo motivo (2026-11-17)
 - **Qué:** una fila `pending` (venta abierta en Provet, sin líneas a propósito, H-1/H-2) ya no muestra «Líneas: $0», «no cuadran», motivo de respaldo ni «+N». `QuickEditDetail.provetPending` (solo presente si `pending`; el detalle `closed` queda idéntico) apaga D11/D13/D14 en `emissionBlockers`; el cajón conserva el bloqueo con D4 «Sin finalizar en Provet» en la regla compartida. `QueueCells` oculta «Líneas: $0»; el cajón oculta alerta de totales, aviso de respaldo, casilla del neto, nota de descuadre y franja «Total/Pagado/Cuadra».
