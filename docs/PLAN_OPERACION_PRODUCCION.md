@@ -67,7 +67,7 @@
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | O0 | Haiku | No | ✅ | 2026-11-16 | este commit |
-| O1 | Sonnet | Sí | | | |
+| O1 | Sonnet | Sí | ✅ | 2026-11-17 | ver `git log` |
 | O2 | Sonnet | No | | | |
 | O3 | Sonnet | No | | | |
 | O4 | Sonnet | No | | | |

@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O1 ✅ (2026-11-17)
+- Filas `pending` con un solo motivo («Sin finalizar en Provet»); el cajón sigue bloqueado por D4. Detalle en `### Resolved — Plan O · O1`. Siguiente: O2 (Sonnet).
+
 ### Hallazgos de operación — primer uso en producción (2026-11-16)
 - **Plan armado:** `docs/PLAN_OPERACION_PRODUCCION.md` (O0–O7, aprobado por Jean el 2026-11-16; preguntas P-O1…P-O3 para la contadora; O5/O6 en espera).
 - **Avisos engañosos en consultas «Sin finalizar en Provet» (pendiente, tarea de UI):** la app **no lee las líneas** de facturas Draft/Open a propósito (`src/app/api/consultations/route.ts:227-232`, medido 2026-10-14: 42 borradores = 11.668 de 14.893 filas, 429 en `/invoicerow/`). Por eso toda fila `pending` muestra `items: []`, «Líneas: $0», «Los totales de Provet no cuadran» y «Falta el producto de respaldo». Evidencia: respuesta de `/api/consultations` de la #17162 (`provetStatus: "pending"`, `finalizedAt: null`, `items: []`, `total: 214900`, `itemsTotal: 0`). Al finalizarse en Provet, la app lee las líneas y los avisos desaparecen solos. **No** configurar el código de respaldo por estas consultas. Arreglo pendiente: en filas `pending`, mostrar solo «Sin finalizar en Provet» (sin «Líneas», sin «no cuadran», sin motivo de respaldo).
@@ -3256,6 +3259,14 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O1: filas `pending` con un solo motivo (2026-11-17)
+- **Qué:** una fila `pending` (venta abierta en Provet, sin líneas a propósito, H-1/H-2) ya no muestra «Líneas: $0», «no cuadran», motivo de respaldo ni «+N». `QuickEditDetail.provetPending` (solo presente si `pending`; el detalle `closed` queda idéntico) apaga D11/D13/D14 en `emissionBlockers`; el cajón conserva el bloqueo con D4 «Sin finalizar en Provet» en la regla compartida. `QueueCells` oculta «Líneas: $0»; el cajón oculta alerta de totales, aviso de respaldo, casilla del neto, nota de descuadre y franja «Total/Pagado/Cuadra».
+- **Tests:** nuevos `emissionEligibility.pending.test.ts` y `components/pendingRows.test.ts` (RED confirmado antes: 4+2 fallos). `emissionEligibility.test.ts` sin editar.
+- **`/code-review high`:** 1 hallazgo (el cajón de una fila `pending` quedaba sin ningún bloqueo al quitar D11/D13/D14 → podía emitirse). Corregido (D4 en la regla compartida) con test.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5718 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `emissionEligibility.ts` 149 → 150 · `QuickEditDrawer.tsx` 597 → 596 · `consultationQueue.ts` 599 → 599 · `QueueCells.tsx` 94 → 94 · `QueueRowActions.tsx` 125 (sin cambio: su nota sale de los bloqueadores).
+- **Evidence gate (§2):** 1 documentado (`route.ts:227`, no se inventa defensa) · 2 `status` de Provet ya decide · 3 medido en #17162 · 4 si fallara, la fila sigue bloqueada por D4; nada nuevo se habilita.
 
 ### Resolved — Plan D · D3b: interruptor de Ajustes para «Facturar directo» (2026-11-16)
 - **Qué:** `docs/sql/SQL_D_emision_directa.sql` (nuevo): `catalog_mapping.direct_emission_enabled boolean NOT NULL DEFAULT false`, aditiva e idempotente. `catalogMappingSchema.directEmissionEnabled: z.boolean().optional()` (ausente = apagado; serializa igual que hoy) y `reconcileMapping` lo conserva. `GET /api/catalog-mapping` lo devuelve (`false` sin fila; NULL o no booleano ⇒ 503, nunca «encendido»). `PUT` (solo admin, como hoy): `COALESCE($11::boolean, …)` ⇒ un mapeo sin el campo conserva el valor; la pre-imagen `previousDirectEmissionEnabled` alimenta la auditoría (`config.catalog_mapping` con `directEmissionFrom`/`directEmissionTo`; actor por `withAudit`). `POST /api/invoices`: la misma consulta de `readCatalogMapping` trae la columna; solo `true` literal enciende (no booleano ⇒ `console.error` y apagado). Justo después de esa lectura y antes del claim, de la autenticación de Siigo y de F.8: `origin: "direct"` apagado ⇒ 409 `direct_emission_disabled` (mismo código y texto de E.2, una sola función `directEmissionDisabled()`). La comprobación de E.2 (`DIRECT_EMISSION_ENABLED`) no cambia y sigue primero. El cajón (`origin` ausente o `drawer`) no la lee.

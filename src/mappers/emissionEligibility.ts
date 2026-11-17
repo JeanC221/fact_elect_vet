@@ -93,10 +93,11 @@ export function emissionBlockers(i: EmissionInput): Blocker[] {
   if (i.emissionBlocked) add("D8", "Resultado sin confirmar · no la facture de nuevo");
   if (rowStatus) add(i.rowState?.state === "FUERA_DE_CORTE" ? "D2" : "D6", rowStatus.text);
   if (i.providerChanged) add("D27", "Cambió en Provet mientras confirmaba · revise");
+  if (d.provetPending) add("D4", "Sin finalizar en Provet"); // O1: the lines checks below are off for it, so this keeps the drawer blocked
   if (d.fullyReversed) add("D10", "Revertida por nota crédito · nada que facturar");
   if (!gate.canEmit) add("D17", (gate.reason ? EMISSION_GATE_MESSAGES[gate.reason] : null) ?? EMISSION_GATE_MESSAGES.unconfirmed!);
   if (unmapped.length > 0) add("D15", unmapped.length === 1 ? `«${unmapped[0].name}» no tiene producto en Siigo (administración)` : `${unmapped.length} ítems no tienen producto en Siigo (administración)`, { label: unmapped.length === 1 ? `producto en Siigo de «${unmapped[0].name}»` : `producto en Siigo de ${unmapped.length} ítems`, target: "qe-unmapped" });
-  if (d.items.length === 0 && !i.fallbackItemCode) add("D14", "Falta el producto de respaldo en Siigo (administración)", { label: "producto de respaldo en Siigo", target: "qe-fallback" });
+  if (!d.provetPending && d.items.length === 0 && !i.fallbackItemCode) add("D14", "Falta el producto de respaldo en Siigo (administración)", { label: "producto de respaldo en Siigo", target: "qe-fallback" });
   if (!i.documentTypeId || !i.sellerId) add("D16", "Falta comprobante y vendedor (administración)", { label: "comprobante y vendedor (administración)", target: "qe-settings" });
   if (errors.name || errors.firstName || errors.lastName) add("D18", (company ? "Falta la razón social del cliente" : "Faltan nombres y apellidos del cliente") + USE_REVIEW, nameReason);
   if (errors.identificationType || errors.identificationNumber) add("D19", "Documento del cliente inválido" + USE_REVIEW, errors.identificationNumber ? { label: "número de documento", target: fid("identificationNumber") } : {});
@@ -104,9 +105,9 @@ export function emissionBlockers(i: EmissionInput): Blocker[] {
   if (errors.phone) add("D21", "Teléfono del cliente incompleto" + USE_REVIEW, { label: "teléfono válido", target: fid("phone") });
   for (const [key, label] of FISCAL_FIELDS) if (errors[key]) add("D22", "Falta dirección o ciudad del cliente" + USE_REVIEW, { label, target: fid(key), fiscal: true });
   if (v.paymentMethod === "" || errors.paymentMethod) add("D23", "Falta la forma de pago" + USE_REVIEW, v.paymentMethod === "" ? { label: "forma de pago", target: fid("paymentMethod") } : {});
-  if (d.totalMismatch && !v.netConfirmed) add("D11", "Los totales de Provet no cuadran" + USE_REVIEW, netReason);
+  if (!d.provetPending && d.totalMismatch && !v.netConfirmed) add("D11", "Los totales de Provet no cuadran" + USE_REVIEW, netReason);
   if (d.hasCreditNote && !v.netConfirmed) add("D12", "Tiene nota crédito · confirme el neto en Revisar", netReason);
-  if (!isBalanced(d, v.paidAmount)) add("D13", "La suma de las líneas no cuadra con el total" + USE_REVIEW);
+  if (!d.provetPending && !isBalanced(d, v.paidAmount)) add("D13", "La suma de las líneas no cuadra con el total" + USE_REVIEW);
   if (errors.paidAmount) add("D24", v.paidAmount <= 0 ? "Total $ 0 · nada que facturar" : "Valor con más de 2 decimales" + USE_REVIEW);
   if (Object.keys(errors).some((k) => !FORM_KEYS.has(k))) add("D_FORM", "Faltan datos del cliente" + USE_REVIEW);
   return out;

@@ -183,14 +183,15 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
 
   const errors = formErrors(values);
   // C-3(a): against the amount Siigo will actually be charged, never Provet's raw header (C-11/C-15).
-  const balanced = detail !== null && isBalanced(detail, values.paidAmount);
-  const missingFallback = detail !== null && detail.items.length === 0 && !fallbackItemCode;
+  const pending = detail?.provetPending ?? false; // O1: open sale in Provet, no lines read on purpose: no line alerts
+  const balanced = detail !== null && (pending || isBalanced(detail, values.paidAmount));
+  const missingFallback = detail !== null && !pending && detail.items.length === 0 && !fallbackItemCode;
   const missingSiigoSettings = !documentTypeId || !sellerId;
   // C-11. Provet's header total and its own invoice rows disagree for this
   // consultation. Unlike the two checks above, this one cannot be fixed from
   // Ajustes — the source data itself is wrong — so it is styled as a rejection,
   // not as a pending configuration step.
-  const totalMismatch = detail?.totalMismatch ?? null;
+  const totalMismatch = pending ? null : detail?.totalMismatch ?? null;
   // C-16. NOT a disagreement: an invoice and its credit note cancel each
   // other to the cent. Both of Provet's numbers are correct here, so this is
   // deliberately a separate flag from totalMismatch rather than folded into
@@ -218,8 +219,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // E.1 (§22.1): the one emission rule, shared with the queue's direct «Facturar».
   const blockers = detail === null ? null : emissionBlockers({ detail, values, gate, isSubmitting, fallbackItemCode, unmappedItems, documentTypeId, sellerId, emissionBlocked, rowState, queueStateStatus, providerChanged, rejected });
   const canSubmit = blockers !== null && blockers.length === 0;
-
-
   if (detail === null) return null;
 
   const touch = (key: string) => () => setTouched((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
@@ -284,7 +283,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     </>
   ) : (
     <>
-      {!blockedLabel && (
+      {!blockedLabel && !pending && (
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}<AyudaGlobo term="cuadra" /></span>
           {diff === 0

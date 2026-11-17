@@ -287,7 +287,7 @@ export interface QuickEditDetail {
   identificationNumber: string;
   email: string; phone: string; patientName: string;
   paymentMethod: string; paymentMethodOptions: PaymentOption[];
-  total: number; items: QuickEditItem[]; createdAt: Date;
+  total: number; items: QuickEditItem[]; createdAt: Date; provetPending?: boolean; /* Plan O · O1: open sale, lines not read on purpose */
   /** C-11 guard, carried through from the queue row. `null` when they agree, OR when `fullyReversed` is true. */
   totalMismatch: QueueTotalMismatch | null;
   /** Task 9.6, carried through from the queue row. See `ConsultationQueueRow.customer`. */
@@ -433,7 +433,7 @@ export function buildQuickEditDetailFromQueueRow(row: ConsultationQueueRow, mapp
     totalMismatch: row.totalMismatch,
     fullyReversed: row.fullyReversed,
     hasCreditNote: row.hasCreditNote,
-    customer: row.customer,
+    customer: row.customer, ...(row.provetStatus === "pending" ? { provetPending: true } : {}),
   };
 }
 
