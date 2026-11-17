@@ -150,16 +150,21 @@ volver atrás se usa el camino explícito del punto anterior (variables + Redepl
 
 ## 7. Regla de proceso para recepción (texto para aprobar — Jean + dueña)
 
-> Texto de `AUDIT_REPORT.md` §19.2-C ajustado al estado real del código. **Pendiente: Jean aprueba el texto** antes de
-> entregarlo a recepción. Hasta entonces no es regla vigente.
+> Texto de `AUDIT_REPORT.md` §19.2-C ajustado al estado real del código. **Aprobado por Jean el 2026-11-17** (con el
+> punto 1 y el punto 2 actualizados por el modo «crédito» de A2). Falta la lectura de la dueña antes de entregarlo a
+> recepción.
 
 **Desde la fecha de corte:**
 
-1. **Lo que la app factura solo se factura en la app.** Hoy eso es: **venta de contado, con una sola forma de pago, sin
-   anticipo (recibo de caja) y sin crédito.** Nadie la hace además a mano en Siigo Nube.
+1. **Lo que la app factura solo se factura en la app.** Hoy eso es: **venta con una sola forma de pago y sin anticipo
+   (recibo de caja)**, en uno de dos modos que fija administración en Ajustes → Mapeo: **contado** (la factura sale
+   pagada) o **crédito con vencimiento el mismo día** (A2: la app emite la factura y la dueña hace después en Siigo
+   Nube el recibo de abono, y pulsa «Recibo hecho»; guía en `docs/ayuda/GUIA_CREDITO.md`). Nadie la hace además a mano
+   en Siigo Nube. El modo «crédito» no se activa sin la lista de `docs/PLAN_A2_FACTURA_CREDITO.md` §12 y la contadora.
 2. **Lo que la app no soporta sigue a mano en Siigo Nube:** cuentas con anticipo o abono (hospitalización, RC),
-   pago dividido en varias formas de pago, y venta a crédito. La app **no detecta** anticipos: recepción **pregunta**
-   antes de facturar (`DISENO_PAGOS.md` §5.2).
+   pago dividido en varias formas de pago, y venta a crédito con plazo de días. En modo crédito, **Anular** y **Emitir
+   nota crédito** salen apagados en la app: se hacen en Siigo Nube con la contadora. La app **no detecta** anticipos:
+   recepción **pregunta** antes de facturar (`DISENO_PAGOS.md` §5.2).
 3. **Qué se ve en la cola:**
    - **«Anterior al inicio de la app»**: se finalizó antes del corte. No tiene botón; se factura en Siigo Nube.
    - **«Ya facturada en Siigo · FV-…»** (gris, sin «Facturar»): ya existe en Siigo Nube. **No se emite.** Aparece sola

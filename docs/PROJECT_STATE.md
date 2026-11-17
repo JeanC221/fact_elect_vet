@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Regla para recepción aprobada (2026-11-17)
+- Jean aprobó el texto de `docs/CORTE_PRODUCCION.md` §7 (regla de proceso para recepción), con los puntos 1 y 2 actualizados por el modo «crédito» de A2 (anular y nota crédito van por Siigo Nube en ese modo). Falta la lectura de la dueña antes de entregarlo a recepción.
+
 ### Plan O · O7 ✅ (2026-11-17)
 - Cierre documental: pendientes manuales de Jean en `docs/CORTE_PRODUCCION.md` («Plan O — pendientes manuales») y estado por tarea al día. O1–O4 y O7 hechas; **O5/O6 no se ejecutan** hasta que la contadora responda P-O1 y Jean dé su «sí».
 
