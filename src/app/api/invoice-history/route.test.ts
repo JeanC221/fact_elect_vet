@@ -119,7 +119,7 @@ describe("GET /api/invoice-history — no parameters (13.15)", () => {
     const res = await GET(authed("http://localhost/api/invoice-history"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      entries: [entryA, entryB], total: 2, page: 1, pageSize: 15, counts: { rejected: 0 }, skipped: 0,
+      entries: [entryA, entryB], total: 2, page: 1, pageSize: 15, counts: { rejected: 0, receipts: 0, receiptsTotal: 0 }, skipped: 0,
     });
     expect(dataQueries().find((q) => /LIMIT/.test(q.sql))?.params).toEqual([15, 0]);
   });
@@ -145,7 +145,7 @@ describe("GET /api/invoice-history — paginated contract", () => {
     const res = await GET(authed("http://localhost/api/invoice-history?page=2&pageSize=15"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      entries: [entryB], total: 17, page: 2, pageSize: 15, counts: { rejected: 2 }, skipped: 1,
+      entries: [entryB], total: 17, page: 2, pageSize: 15, counts: { rejected: 2, receipts: 0, receiptsTotal: 0 }, skipped: 1,
     });
     const page = dataQueries().find((q) => /LIMIT/.test(q.sql));
     expect(page?.params).toEqual([15, 15]);

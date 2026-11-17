@@ -669,6 +669,20 @@ Criterio (plan §9): FV 201 **y** `balance` 0 tras 1 recibo ⇒ verde. Si Siigo 
 A2 no se activa y se vuelve a `AUDIT_REPORT.md` §20.8. Lo semántico (cartera, XML) lo confirma la contadora en la
 primera factura real: el sandbox no es la cuenta de la clínica.
 
+### 1.21 El número interno de Siigo Nube no sale por la API (clase A, 2026-11-17, Plan O · O8)
+
+Medido por Jean con `scripts/medir-enlace-siigo.ts` (solo lectura, 3 peticiones, producción) sobre la factura FV-3-20770, cuyo enlace en Siigo Nube es `https://siigonube.siigo.com/#/invoice/843/1147699`.
+
+| Pregunta | Resultado |
+| :--- | :--- |
+| ¿`1147699` aparece en `GET /v1/invoices?name=FV-3-20770`? | **No** |
+| ¿Aparece en `GET /v1/invoices/{id}`? | **No** |
+| ¿`843` (el número del medio del enlace) aparece en alguno? | **No** |
+| Tipo del `id` de la API | UUID |
+
+Consecuencia: la app **no puede armar** el enlace directo a una factura de Siigo Nube. No hay campo del que derivarlo. El enlace de reporte `#/reports/3000/5394?…` lleva números propios de la cuenta y tampoco se hardcodea. Para O8: «Copiar número» y un enlace a la entrada de Siigo Nube (`https://siigonube.siigo.com/`, URL pública del producto, no un ID de cuenta). `public_url` abre la factura pública, no la pantalla del recibo.
+
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

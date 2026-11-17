@@ -291,3 +291,12 @@
 .app a.ad-sum { text-decoration: none; color: var(--text); }
 .app .ad-raw code, .app .ad-tech { background: none; padding: 0; }
 .ad-item-h .who { white-space: nowrap; }
+
+/* Menú «Otras ▾» del filtro de la cola (mockup 19): botón del segmento + lista desplegada. */
+.x-seg .x-more { position: relative; display: inline-flex; }
+.x-seg .x-more > button .ic { margin-left: 4px; width: 12px; height: 12px; vertical-align: -1px; }
+.x-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; min-width: 292px; background: var(--white); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 0; box-shadow: 0 2px 6px rgba(26,32,44,.12); }
+.x-menu button { display: block; width: 100%; height: auto; min-height: 36px; padding: 6px 12px; border: 0; background: transparent; text-align: left; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.x-menu button:hover { background: var(--cool-grey, #F4F6F8); }
+.x-menu button small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.x-menu button .n { float: right; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }

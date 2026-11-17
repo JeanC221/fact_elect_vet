@@ -1704,6 +1704,27 @@ Siigo/Provet reales.
 - Causa (por código, **no medida en navegador**): `revalidate` hacía `setFetchError(null)` al empezar cada consulta; con `PROVET_SYNC_WINDOW_DAYS=15` la consulta tarda y, con la lista vacía, `connectionIssue` pasaba a falso y `QueueEmpty` mostraba «Todo lo finalizado en Provet ya está facturado». `fetchError` sí trae `kind` y la condición de page.tsx era correcta mientras el aviso existía.
 - Arreglo: `keepConnectionNotice`/`isConnectionNotice` (`queueConnectionNotice.ts`); el aviso se conserva al empezar el reintento y se limpia solo cuando llega una lista buena. Tests: `queueConnectionNotice.test.ts`, `ConsultationQueue.test.ts`. Sin cambios en emisión ni servidor. Gates verdes.
 
+### Plan O · O10 ✅ (2026-11-17)
+- Filtros de la cola: cuatro fijos (Listas para facturar, Sin finalizar en Provet, Falta mapear, Todas) y «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio de la app y Sin cobro (mockup `19-pestanas-cola.html`, P-02 y P-03 aprobados por Jean). Detalle en `### Resolved — Plan O · O10`.
+
+### Plan O · O10 (mockup, 2026-11-17)
+- Mockup `docs/ui/mockups/19-pestanas-cola.html` (P-01…P-05) para agrupar los filtros de la cola: cuatro fijos y «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio y Sin cobro. **Pendiente del visto bueno de Jean**; no se tocó código. Las demás páginas del mockup se regeneraron solo por el enlace nuevo del menú.
+
+### Plan O · O9 ✅ (2026-11-17)
+- Filtro «Recibos por hacer (N)» en el Historial (mockup `18-recibos.html` R-03/R-04, aprobado): tabla con factura, cliente, paciente, abonar, forma real, emitida y por fila «Abrir Siigo Nube ↗» + «Recibo hecho»; línea con la suma («$… por abonar en N facturas»). Desaparece con 0 salvo seleccionado. Detalle en `### Resolved — Plan O · O9`. Siguiente: O5/O6 siguen en espera de P-O1; el plan O queda sin tareas de código pendientes.
+
+### Plan O · O8 ✅ (2026-11-17)
+- El aviso de recibo de abono del Historial dice «Recibo de abono pendiente · FE-… · $ total en <forma>» y trae «Abrir Siigo Nube ↗» (inicio, sin IDs) y «Copiar número»; «Recibo hecho» sigue manual. Detalle en `### Resolved — Plan O · O8`. Siguiente: O9 (Sonnet).
+
+### Plan O · O8: enlace medido (2026-11-17)
+- Medido en producción (FV-3-20770): el número del enlace de Siigo Nube (`1147699`) y el del medio (`843`) **no aparecen** en la API (`EVIDENCIA_APIS.md` §1.21). O8 sale con «Copiar número» y «Abrir Siigo Nube ↗» al inicio; mockup `18-recibos.html` ajustado. Jean aprobó (2026-11-17) dejar los dos botones.
+
+### Plan O · O8 y O9 planeadas (2026-11-17)
+- Mockup `docs/ui/mockups/18-recibos.html` aprobado por Jean (R-02, R-03): aviso de recibo de abono con datos y atajo (O8) y filtro «Recibos por hacer» en el Historial (O9). Antes de O8 hay que medir el enlace a Siigo Nube: el `id` de la API es UUID y el enlace de Jean usa un número (`docs/PLAN_OPERACION_PRODUCCION.md` §1.1, P-O4). «Recibo hecho» sigue manual.
+
+### Regla para recepción aprobada (2026-11-17)
+- Jean aprobó el texto de `docs/CORTE_PRODUCCION.md` §7 (regla de proceso para recepción), con los puntos 1 y 2 actualizados por el modo «crédito» de A2 (anular y nota crédito van por Siigo Nube en ese modo). Falta la lectura de la dueña antes de entregarlo a recepción.
+
 ### Plan O · O7 ✅ (2026-11-17)
 - Cierre documental: pendientes manuales de Jean en `docs/CORTE_PRODUCCION.md` («Plan O — pendientes manuales») y estado por tarea al día. O1–O4 y O7 hechas; **O5/O6 no se ejecutan** hasta que la contadora responda P-O1 y Jean dé su «sí».
 
@@ -3275,6 +3296,32 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O10: filtros de la cola agrupados (2026-11-17)
+- **Qué:** `queueFilterGroups.ts` (nuevo, puro: fijos, menú, «Otras (N)» = suma de las tres, nombre del botón si una está elegida, desaparece con 0 salvo seleccionada) y `QueueFilterBar.tsx` (nuevo: barra + menú `role="menu"`; Enter/Espacio abre, flechas mueven, Esc cierra y devuelve el foco, clic fuera cierra). `ConsultationQueue.tsx` solo cambia el bloque del `SegmentedControl` por `<QueueFilterBar>`. `SegmentedControl`: si el valor no está entre sus opciones (la vista elegida está en el menú) ninguna se marca, antes marcaba la primera. **Sin cambios en `queueFilters.ts`, contadores, reglas ni servidor.**
+- **Tests:** `queueFilterGroups.test.ts` (nuevo, 7) y `QueueFilterBar.test.ts` (nuevo, 6). RED confirmado antes (módulos inexistentes). Tres tests de `ConsultationQueue.test.ts` afirmaban que «Anterior» y «Ya facturadas» eran botones de la barra: ahora afirman «Otras (N)» (cambio deliberado de diseño).
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 229 archivos ✔ (11 saltados), 5782 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `ConsultationQueue.tsx` 507 → 502. Nuevos: `QueueFilterBar.tsx` 84 · `queueFilterGroups.ts` 40.
+- **Evidence gate:** no aplica (solo presentación; ningún guard).
+- **No medido:** Playwright no corrido (render estático; el menú abierto y el teclado no se probaron en navegador). Desvío del mockup: «Otras» queda a 4 px de los fijos (botón aparte con su borde), no pegado dentro de la misma tira.
+
+### Resolved — Plan O · O9: filtro «Recibos por hacer» en el Historial (2026-11-17)
+- **Decisión de alcance (Jean, 2026-11-17):** el Historial pagina en SQL, así que contar y sumar todos los pendientes exige servidor. Jean eligió «tocar el servidor» (lectura únicamente; Siigo y la escritura de «Recibo hecho» intactas).
+- **Qué:** `status=Receipts` en `GET /api/invoice-history` (`historyReceiptsSql.ts`, nuevo: `payment_mode = 'credito' AND receipt_confirmed_at IS NULL AND status IN ('Accepted','Draft') AND (document_kind IS NULL OR document_kind = 'invoice')`, texto fijo, sin parámetros) y `counts.receipts` / `counts.receiptsTotal` (cuenta y suma de `form_snapshot.paidAmount` de TODOS los pendientes, sin depender del filtro ni de la búsqueda; mismo cast protegido que el orden por total). Cliente: `receiptsPending.ts` (nuevo: `isReceiptPending`, etiqueta, visibilidad, suma, textos R-04, fecha en Bogotá, `receiptPaymentMethod`), `ReceiptsPendingTable.tsx` (nuevo), `HistoryFilterBar` (segmento condicional + línea de suma), `InvoiceHistory` (tabla/vacío del filtro; `RejectionReason` movido a `RejectionReason.tsx`). Contrato: `counts` sin los dos contadores nuevos ⇒ `parseHistoryPage` devuelve `null` (no se rellena con 0). Tras «Recibo hecho» la página se relee (`page.tsx`) para que cuenta y suma vengan del servidor.
+- **Corrección de O8 de paso:** `buildInvoiceHistory` escribe «Pendiente» como relleno cuando no hay forma de pago; el aviso decía «… en pendiente». `receiptPaymentMethod` lo trata como vacío (aviso y tabla).
+- **Tests:** `receiptsPending.test.ts` (nuevo, 14), `InvoiceHistory.recibos.test.ts` (nuevo, 8), SQL/esquema/contrato en `invoiceHistoryRead.test.ts`, `invoiceHistoryQuery.test.ts`, `invoiceHistoryPage.test.ts`, `route.test.ts`. RED confirmado antes (11 fallos). SQL probado en Postgres 16 real con 7 filas (crédito pendiente, borrador sin `document_kind`, ya marcada, contado, anulada, nota crédito, importe ilegible): cuenta 3, suma 227.500.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 227 archivos ✔ (11 saltados), 5769 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `InvoiceHistory.tsx` 538 → 533 · `invoiceHistoryRead.ts` 247 → 247 · `invoiceHistory.ts` 485 → 485. Nuevos: `receiptsPending.ts` 49 · `ReceiptsPendingTable.tsx` 83 · `RejectionReason.tsx` 18 · `historyReceiptsSql.ts` 17; `HistoryFilterBar.tsx` 69 → 80.
+- **Evidence gate:** no aplica (lectura de lo que la app ya guarda; no es un guard de emisión). Radio de daño: si el filtro fallara, el Historial seguiría igual en «Todos»; no se emite ni se anula nada.
+- **No medido / límites:** Playwright no corrido (render estático). Una fila a crédito con `paidAmount` ilegible cuenta en el total pero suma 0 en «por abonar». El importe se muestra como `$142.500` (formato `formatCOP` de la app), no `$ 142.500` como en el mockup.
+
+### Resolved — Plan O · O8: aviso de recibo de abono con datos y atajos (2026-11-17)
+- **Qué:** `creditReceiptNotice(número, {total, paymentMethod}?)` arma el título y el detalle con el total y la forma real de la fila (vacía ⇒ se omite, no se inventa; sin datos ⇒ el texto de antes). `CreditReceiptAlert` recibe `total`/`paymentMethod` y suma «Abrir Siigo Nube ↗» (`<a target="_blank" rel="noopener noreferrer">` a `SIIGO_NUBE_URL`, constante sin IDs de cuenta) y «Copiar número» (`navigator.clipboard`, «Copiado» al éxito; sin portapapeles no pasa nada: el número está en el título). Ambos atajos también en solo lectura; confirmado ⇒ solo la nota. `InvoiceHistory.tsx` solo pasa dos props que la fila ya tenía. Sin cambios de servidor ni lectura nueva.
+- **Tests:** `creditModeView.test.ts` +4 y `CreditModeParts.test.ts` (nuevo, 3). RED confirmado antes (5 fallos). `InvoiceHistory.credito.test.ts`: el título esperado cambia a «Recibo de abono pendiente · FE-1-2190» y los «no contiene» siguen el texto nuevo.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 225 archivos ✔ (11 saltados), 5743 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `creditModeView.ts` 54 → 71 · `CreditModeParts.tsx` 64 → 78 · `InvoiceHistory.tsx` 538 → 538 (delta 0).
+- **Evidence gate:** no aplica (sin guard; solo presentación).
+- **No medido:** el botón de copiar en navegador real (Playwright no corrido; el componente se probó con render estático).
 
 ### Resolved — Plan O · O3: «Sin cobro» fuera de «Listas para facturar» (2026-11-17)
 - **Qué:** `isZeroTotalClosed` (`queueZeroTotal.ts`, nuevo): `closed` + `total === 0` + sin `hasCreditNote` + sin `fullyReversed`. Filtro nuevo `zero` «Sin cobro (N)» entre «Sin finalizar» y «Falta mapear»; solo se muestra con N > 0 (o seleccionado), con línea explicativa y vacío propio. Fuera de corte y «ya facturada a mano en Siigo» siguen en sus filtros. Total negativo no se esconde. Sin cambios en servidor ni en la regla de emisión (D24 sigue bloqueando).

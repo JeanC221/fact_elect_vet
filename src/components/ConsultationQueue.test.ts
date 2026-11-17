@@ -425,7 +425,9 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
   it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
     const m = html(mixed);
     expect(m).toContain("Listas para facturar (2)");
-    expect(m).toContain("Anterior al inicio de la app (2)");
+    // O10: vive en «Otras (2)» (aquí es lo único del menú con filas); el menú trae su nombre y contador.
+    expect(m).toContain("Otras (2)");
+    expect(m).not.toContain("Anterior al inicio de la app (2)</button>");
     expect(m).toContain("Todas (5)");
     expect(m).not.toContain('title="O1"');
   });
@@ -453,7 +455,7 @@ describe("F.7 — marca de Siigo en la fila", () => {
     const markup = html([one, many, plain]);
     // «Ya facturada» no se lista en «Por facturar»: vive en su filtro.
     expect(markup).not.toContain('title="A1"');
-    expect(markup).toContain("Ya facturadas en Siigo (1)");
+    expect(markup).toContain("Otras (1)"); // O10: su filtro vive en «Otras ▾»
     expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
     expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
     expect(tr(markup, "A2")).toContain("Facturar");
@@ -482,9 +484,9 @@ describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "M1"]);
   });
 
-  it("el segmento solo aparece con N > 0", () => {
-    expect(html(mixed)).toContain("Ya facturadas en Siigo (2)");
-    expect(html([row("C1", pending)])).not.toContain("Ya facturadas en Siigo");
+  it("el filtro solo cuenta en «Otras» con N > 0", () => {
+    expect(html(mixed)).toContain("Otras (2)");
+    expect(html([row("C1", pending)])).not.toContain("Otras");
   });
 });
 

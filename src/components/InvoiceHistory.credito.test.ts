@@ -17,14 +17,16 @@ describe("InvoiceHistory: crédito (A2 · T9)", () => {
     const m = html([entry("2190", { paymentMode: "credito" })]);
     expect(annulButton(m)).toMatch(/disabled=""/);
     expect(m).toContain("se emitió a crédito");
-    expect(m).toContain("Haga el recibo de abono a la FE-1-2190 en Siigo Nube");
+    expect(m).toContain("Recibo de abono pendiente · FE-1-2190");
+    expect(m).toContain("Copiar número");
+    expect(m).toContain("https://siigonube.siigo.com/");
   });
 
   it("modo desconocido: «Anular» apagado y motivo, sin aviso de abono", () => {
     const m = html([entry("2141")]);
     expect(annulButton(m)).toMatch(/disabled=""/);
     expect(m).toContain("No se pudo confirmar cómo se emitió");
-    expect(m).not.toContain("Haga el recibo de abono");
+    expect(m).not.toContain("Recibo de abono pendiente");
   });
 
   it("contado: «Anular» activo, sin motivo ni aviso (control)", () => {
@@ -32,12 +34,12 @@ describe("InvoiceHistory: crédito (A2 · T9)", () => {
     expect(annulButton(m)).not.toBe("");
     expect(annulButton(m)).not.toMatch(/disabled=""/);
     expect(m).not.toContain("se emitió a crédito");
-    expect(m).not.toContain("Haga el recibo de abono");
+    expect(m).not.toContain("Recibo de abono pendiente");
   });
 
   it("una factura a crédito anulada o rechazada ya no pide el abono", () => {
-    expect(html([entry("1", { paymentMode: "credito", status: "Annulled" })])).not.toContain("Haga el recibo de abono");
-    expect(html([entry("2", { paymentMode: "credito", status: "Rejected" })])).not.toContain("Haga el recibo de abono");
+    expect(html([entry("1", { paymentMode: "credito", status: "Annulled" })])).not.toContain("Recibo de abono pendiente");
+    expect(html([entry("2", { paymentMode: "credito", status: "Rejected" })])).not.toContain("Recibo de abono pendiente");
   });
 
   it("«Recibo hecho»: el aviso trae el botón si hay acción; sin acción (celular, solo lectura) no", () => {
@@ -48,7 +50,7 @@ describe("InvoiceHistory: crédito (A2 · T9)", () => {
 
   it("con el recibo ya marcado el aviso desaparece y queda la constancia", () => {
     const m = html([entry("2190", { paymentMode: "credito", receiptConfirmedAt: new Date("2026-11-16T20:00:00Z") })], { onConfirmReceipt: async () => true });
-    expect(m).not.toContain("Haga el recibo de abono");
+    expect(m).not.toContain("Recibo de abono pendiente");
     expect(m).toContain("Recibo de abono hecho");
   });
 });

@@ -1,0 +1,78 @@
+<div class="pg-intro">
+  <h1>O8 · El viaje del recibo de abono (facturas a crédito)</h1>
+  <p>Hoy, tras emitir en crédito, alguien hace el recibo de abono en Siigo Nube y vuelve a la app a pulsar «Recibo hecho». Dos mejoras que <b>no cambian ningún documento fiscal</b>: <b>1)</b> un acceso directo desde el aviso hacia la factura en Siigo, con los datos del abono a la vista; <b>2)</b> una lista «Recibos por hacer» para hacer varios de una vez. Solo presentación y lectura.</p>
+  <p class="muted"><b>Medido el 2026-11-17:</b> la API de Siigo no entrega el número interno que usa la dirección de una factura en Siigo Nube, así que no se puede abrir la factura directamente. El botón abre Siigo Nube (inicio) y «Copiar número» deja el número de la factura (FE-1-2190) listo para pegar en el buscador. Datos ficticios.</p>
+  <p class="muted">Responda por ID: «R-02 sí», «R-03 cambia X».</p>
+</div>
+
+<section class="pg-state" data-frame data-before-note="Hoy.">
+  <div class="pg-state-h"><span class="pg-id">R-01</span><h2>Hoy: un aviso por factura, sin atajo</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>El aviso amarillo dice qué hacer pero no cuánto ni con qué forma de pago, ni lleva a la factura.</li><li>Para saber cuántos recibos faltan hay que recorrer el Historial.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Ninguna: estado actual (A2-02).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">3 documentos</span></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{HHEAD}}</thead><tbody>
+        <tr class="sel"><td colspan="10" style="height:auto;padding:4px 12px 12px"><div class="x-alert warn">{{I:receipt}}<div class="grow"><div class="t">Haga el recibo de abono a la FE-1-2190 en Siigo Nube</div><div class="d">En Siigo Nube: Recibo de caja → abono a esa factura. Este aviso no se cierra solo.</div></div><button class="x-btn secondary sm">Recibo hecho</button></div></td></tr>
+      </tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">R-02</span><h2>Mejora 1: el aviso con los datos del abono y un atajo</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>El aviso dice <b>cuánto abonar</b> y <b>con qué forma real</b> (la que Provet registró), y trae «Copiar número» y «Abrir Siigo Nube ↗» (abre el inicio de Siigo Nube; no la factura).</li><li>«Recibo hecho» sigue siendo manual y sigue en el mismo sitio.</li></ul></div>
+    <div><b>Por qué</b><ul><li>La dueña no tiene que abrir Provet para saber la forma de pago ni buscar la factura en Siigo.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>InvoiceHistory.tsx</code> (presentación). Los datos ya están en la fila. Sin enlace directo a la factura (medido: la API no entrega el número interno de Nube); «Copiar número» más un enlace al inicio de Siigo Nube.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">3 documentos</span></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{HHEAD}}</thead><tbody>
+        <tr class="sel"><td colspan="10" style="height:auto;padding:4px 12px 12px"><div class="x-alert warn">{{I:receipt}}<div class="grow"><div class="t">Recibo de abono pendiente · FE-1-2190 · $ 142.500 en efectivo</div><div class="d">En Siigo Nube: Recibo de caja → abono a esa factura, por el total y con la forma de pago «Efectivo». Cuando lo haga, pulse «Recibo hecho».</div><div class="acts"><button class="x-btn secondary sm mark">Abrir Siigo Nube ↗</button><button class="x-btn secondary sm">Copiar número</button></div></div><button class="x-btn primary sm">Recibo hecho</button></div></td></tr>
+      </tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">R-03</span><h2>Mejora 2: filtro «Recibos por hacer»</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Un filtro nuevo en el Historial, «Recibos por hacer (3)», con una tabla propia: factura, cliente, <b>cuánto abonar</b>, forma real del pago y cuándo se emitió.</li><li>Cada fila trae «Abrir Siigo Nube ↗» y «Recibo hecho». Una línea arriba suma lo pendiente: «$ 537.500 por abonar en 3 facturas».</li></ul></div>
+    <div><b>Por qué</b><ul><li>Se pueden hacer los recibos de golpe al final del día, sin recorrer el Historial. Lo pendiente no se olvida.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>InvoiceHistory.tsx</code> + mapper nuevo del filtro. Solo lee lo que la app ya guarda (modo crédito y «Recibo hecho»). Sin cambios de servidor.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history:3:yes}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">3 recibos por hacer</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, documento de identidad o número</span></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button><button aria-pressed="true" class="mark">Recibos por hacer (3)</button></div><span class="t13 mut row gap4">{{I:info}} $ 537.500 por abonar en 3 facturas. Hágalos en Siigo Nube y marque cada uno.</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Factura</th><th>Cliente</th><th>Paciente</th><th class="num">Abonar</th><th>Forma real del pago</th><th>Emitida</th><th class="actions"></th></tr></thead><tbody><tr><td><b>FE-1-2190</b><span class="x-cell-note">Factura · a crédito</span></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna</td><td class="num">$ 142.500</td><td>Efectivo<span class="x-cell-note">pago en Provet</span></td><td>hoy 10:42</td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn secondary sm mark">Abrir Siigo Nube ↗</button><button class="x-btn primary sm">Recibo hecho</button></span></td></tr><tr><td><b>FE-1-2188</b><span class="x-cell-note">Factura · a crédito</span></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max</td><td class="num">$ 85.000</td><td>Tarjeta débito<span class="x-cell-note">pago en Provet</span></td><td>hoy 09:15</td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn secondary sm mark">Abrir Siigo Nube ↗</button><button class="x-btn primary sm">Recibo hecho</button></span></td></tr><tr><td><b>FE-1-2185</b><span class="x-cell-note">Factura · a crédito</span></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky</td><td class="num">$ 310.000</td><td>Transferencia<span class="x-cell-note">pago en Provet</span></td><td>ayer 16:30</td><td class="actions"><span class="row gap4" style="justify-content:flex-end"><button class="x-btn secondary sm mark">Abrir Siigo Nube ↗</button><button class="x-btn primary sm">Recibo hecho</button></span></td></tr></tbody></table></div>
+      {{PAG:Mostrando <b>1–3</b> de <b>3</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">R-04</span><h2>Todo al día</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Con el filtro vacío: «No hay recibos por hacer» y, al salir de él, el filtro desaparece de la barra mientras no haya pendientes, como pasa con «Sin cobro» y «Falta mapear» en la cola.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mismo componente de vacío (<code>EmptyState</code>).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:history:3:yes}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">0 recibos por hacer</span></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button><button aria-pressed="true">Recibos por hacer (0)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Factura</th><th>Cliente</th><th>Paciente</th><th class="num">Abonar</th><th>Forma real del pago</th><th>Emitida</th><th class="actions"></th></tr></thead></table>
+        <div class="x-empty">{{I:check}}<span class="t">No hay recibos por hacer</span><span>Todas las facturas a crédito ya tienen su recibo de abono.</span></div></div>
+    </section></main>
+  </template>
+</section>

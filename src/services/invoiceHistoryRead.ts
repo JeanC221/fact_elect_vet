@@ -2,6 +2,7 @@ import { getPool, type Queryable } from "@/services/db";
 import { invoiceHistoryEntrySchema, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { INVOICE_PAYMENT_MODES } from "@/mappers/paymentMode";
 import type { InvoiceHistoryQuery } from "@/schemas/invoiceHistoryQuery";
+import { PAID_AMOUNT_SQL, RECEIPTS_COUNTS_SQL, RECEIPTS_PENDING_WHERE } from "@/services/historyReceiptsSql";
 
 /**
  * Task 13.10 — the history READ side (`docs/AUDIT_REPORT.md` §14.3-A, F). Kept
@@ -90,9 +91,7 @@ export const HISTORY_SORT_SQL = {
   invoiceId: "coalesce(invoice_number, invoice_id)",
   clientName: "form_snapshot->>'name'",
   patientName: "patient_name",
-  // Guarded cast: one hand-edited snapshot must not fail the whole page.
-  total:
-    "(CASE WHEN form_snapshot->>'paidAmount' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (form_snapshot->>'paidAmount')::numeric END)",
+  total: PAID_AMOUNT_SQL,
   paymentMethod: "payment_method",
   emittedAt: "emitted_at",
   status: "status",
@@ -119,7 +118,8 @@ export interface HistoryListSql {
 export function buildHistoryListSql(query: InvoiceHistoryQuery): HistoryListSql {
   const where: string[] = [];
   const params: unknown[] = [];
-  if (query.status !== "All") {
+  if (query.status === "Receipts") where.push(RECEIPTS_PENDING_WHERE);
+  else if (query.status !== "All") {
     params.push(query.status);
     where.push(`status = $${params.length}`);
   }
@@ -137,7 +137,7 @@ export function buildHistoryListSql(query: InvoiceHistoryQuery): HistoryListSql 
   const limitN = params.length + 1;
   return {
     pageSql: `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL}, receipt_confirmed_at FROM invoices${whereSql} ORDER BY ${order} LIMIT $${limitN} OFFSET $${limitN + 1}`,
-    countSql: `SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected FROM invoices${whereSql}`,
+    countSql: `SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected, ${RECEIPTS_COUNTS_SQL} FROM invoices${whereSql}`,
     filterParams: params,
     pageParams: [...params, query.pageSize, (query.page - 1) * query.pageSize],
   };
@@ -191,14 +191,14 @@ export interface InvoiceHistoryPage {
   total: number;
   page: number;
   pageSize: number;
-  counts: { rejected: number };
+  counts: { rejected: number; receipts: number; receiptsTotal: number };
   skipped: number;
 }
 
 export async function listInvoiceHistory(query: InvoiceHistoryQuery): Promise<InvoiceHistoryPage> {
   const sql = buildHistoryListSql(query);
   const { rows, count } = await readOnly(async (client) => {
-    const count = (await client.query<{ total: string; rejected: string }>(sql.countSql, sql.filterParams)).rows[0];
+    const count = (await client.query<{ total: string; rejected: string; receipts: string; receipts_total: string }>(sql.countSql, sql.filterParams)).rows[0];
     const rows = (await client.query<InvoiceRow>(sql.pageSql, sql.pageParams)).rows;
     return { rows, count };
   });
@@ -208,7 +208,7 @@ export async function listInvoiceHistory(query: InvoiceHistoryQuery): Promise<In
     total: Number(count?.total ?? 0),
     page: query.page,
     pageSize: query.pageSize,
-    counts: { rejected: Number(count?.rejected ?? 0) },
+    counts: { rejected: Number(count?.rejected ?? 0), receipts: Number(count?.receipts ?? 0), receiptsTotal: Number(count?.receipts_total ?? 0) },
     skipped,
   };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Info, Search } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { AyudaGlobo } from "@/components/AyudaGlobo";
@@ -9,6 +9,7 @@ import {
   HISTORY_STATUS_FILTERS,
   type HistoryStatusFilter,
 } from "@/mappers/invoiceHistory";
+import { RECEIPTS_FILTER_NAME, receiptsFilterLabel, receiptsFilterVisible, receiptsSummary } from "@/mappers/receiptsPending";
 
 /** H-01: la columna se llama «Estado en la DIAN», así la etiqueta del filtro es corta. */
 export const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
@@ -17,6 +18,7 @@ export const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
   Draft: "Esperando respuesta",
   Rejected: "Rechazados",
   Annulled: "Anulados",
+  Receipts: RECEIPTS_FILTER_NAME,
 };
 
 interface HistoryFilterBarProps {
@@ -24,6 +26,8 @@ interface HistoryFilterBarProps {
   status: HistoryStatusFilter;
   /** Conteo / estado de carga junto al título («128 documentos», «Cargando…»). */
   subtitle: ReactNode;
+  /** Plan O · O9: credit invoices still waiting for their receipt, all pages. The filter exists only while there are some (or it is selected). */
+  receipts?: { count: number; total: number };
   onSearchChange: (value: string) => void;
   onStatusChange: (status: HistoryStatusFilter) => void;
 }
@@ -33,6 +37,7 @@ export function HistoryFilterBar({
   search,
   status,
   subtitle,
+  receipts = { count: 0, total: 0 },
   onSearchChange,
   onStatusChange,
 }: HistoryFilterBarProps) {
@@ -60,9 +65,15 @@ export function HistoryFilterBar({
           label="Filtrar por estado"
           value={status}
           onChange={onStatusChange}
-          options={HISTORY_STATUS_FILTERS.map((f) => ({ value: f, label: STATUS_LABELS[f] }))}
+          options={[
+            ...HISTORY_STATUS_FILTERS.map((f) => ({ value: f, label: STATUS_LABELS[f] })),
+            ...(receiptsFilterVisible(receipts.count, status === "Receipts") ? [{ value: "Receipts" as const, label: receiptsFilterLabel(receipts.count) }] : []),
+          ]}
         />
         <span className="text-[13px] text-muted">Estado en la DIAN<AyudaGlobo term="estado-dian" /></span>
+        {status === "Receipts" && receipts.count > 0 && (
+          <span className="flex items-center gap-1 text-[13px] text-muted"><Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{receiptsSummary(receipts.count, receipts.total)}</span>
+        )}
       </div>
     </>
   );

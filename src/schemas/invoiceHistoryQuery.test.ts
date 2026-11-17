@@ -8,6 +8,10 @@ describe("parseInvoiceHistoryQuery", () => {
     expect(parse("")).toMatchObject({ success: true, data: { page: 1, pageSize: 15, status: "All", q: "", sort: undefined, dir: "desc" } });
   });
 
+  it("accepts status=Receipts (Plan O · O9)", () => {
+    expect(parse("status=Receipts")).toMatchObject({ success: true, data: { status: "Receipts" } });
+  });
+
   it("accepts every valid value", () => {
     const r = parse("page=3&pageSize=50&status=Rejected&q=%20ana%20&sort=total&dir=asc");
     expect(r.success && r.data).toEqual({ page: 3, pageSize: 50, status: "Rejected", q: "ana", sort: "total", dir: "asc" });

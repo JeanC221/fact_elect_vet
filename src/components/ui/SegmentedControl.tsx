@@ -44,7 +44,8 @@ interface SegmentedControlProps<T extends string> {
 /** Filtros de una sola opción. Una parada de Tab; flechas, Inicio y Fin cambian de opción (patrón radiogroup). */
 export function SegmentedControl<T extends string>({ options, value, onChange, label }: SegmentedControlProps<T>) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const selectedIndex = Math.max(0, options.findIndex((o) => o.value === value));
+  const found = options.findIndex((o) => o.value === value);
+  const selectedIndex = Math.max(0, found); // sin coincidencia (la vista elegida está fuera de la barra) ninguna queda marcada, pero Tab entra por la primera
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = nextSegmentIndex(index, options.length, e.key);
@@ -57,7 +58,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-md border border-input-border max-sm:flex-wrap max-sm:gap-1 max-sm:overflow-visible max-sm:rounded-none max-sm:border-0">
       {options.map((o, i) => {
-        const selected = i === selectedIndex;
+        const selected = found >= 0 && i === found;
         return (
           <button
             key={o.value}
@@ -65,7 +66,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={i === selectedIndex ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={segmentClasses(selected)}

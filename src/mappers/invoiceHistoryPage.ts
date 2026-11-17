@@ -53,7 +53,7 @@ const historyPageSchema = z.object({
   total: z.number().int().min(0),
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1),
-  counts: z.object({ rejected: z.number().int().min(0) }),
+  counts: z.object({ rejected: z.number().int().min(0), receipts: z.number().int().min(0), receiptsTotal: z.number() }),
   skipped: z.number().int().min(0).default(0),
 });
 export type HistoryPage = z.infer<typeof historyPageSchema>;

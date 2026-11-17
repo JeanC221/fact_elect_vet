@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { AyudaGlobo } from "@/components/AyudaGlobo";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { QueueFilterBar } from "@/components/QueueFilterBar";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
@@ -21,7 +21,7 @@ import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { displayName } from "@/mappers/displayName";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { NO_UNMAPPED, QUEUE_FILTER_OPTIONS, countByQueueFilter, filterByQueueFilter, isOutsideCutoff, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
+import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isOutsideCutoff, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -339,12 +339,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       )}
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
-        <SegmentedControl
-          label="Filtrar la cola"
-          value={queueFilter}
-          onChange={(id) => { setQueueFilter(id); setPage(1); }}
-          options={QUEUE_FILTER_OPTIONS.filter((opt) => (opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside") && (opt.id !== "siigo" || counts.siigo > 0 || queueFilter === "siigo") && (opt.id !== "zero" || counts.zero > 0 || queueFilter === "zero") && (opt.id !== "unmapped" || counts.unmapped > 0 || queueFilter === "unmapped")).map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
-        />
+        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty} onChange={(id) => { setQueueFilter(id); setPage(1); }} />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
