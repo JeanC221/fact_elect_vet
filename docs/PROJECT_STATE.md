@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O9 ✅ (2026-11-17)
+- Filtro «Recibos por hacer (N)» en el Historial (mockup `18-recibos.html` R-03/R-04, aprobado): tabla con factura, cliente, paciente, abonar, forma real, emitida y por fila «Abrir Siigo Nube ↗» + «Recibo hecho»; línea con la suma («$… por abonar en N facturas»). Desaparece con 0 salvo seleccionado. Detalle en `### Resolved — Plan O · O9`. Siguiente: O5/O6 siguen en espera de P-O1; el plan O queda sin tareas de código pendientes.
+
 ### Plan O · O8 ✅ (2026-11-17)
 - El aviso de recibo de abono del Historial dice «Recibo de abono pendiente · FE-… · $ total en <forma>» y trae «Abrir Siigo Nube ↗» (inicio, sin IDs) y «Copiar número»; «Recibo hecho» sigue manual. Detalle en `### Resolved — Plan O · O8`. Siguiente: O9 (Sonnet).
 
@@ -3283,6 +3286,16 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O9: filtro «Recibos por hacer» en el Historial (2026-11-17)
+- **Decisión de alcance (Jean, 2026-11-17):** el Historial pagina en SQL, así que contar y sumar todos los pendientes exige servidor. Jean eligió «tocar el servidor» (lectura únicamente; Siigo y la escritura de «Recibo hecho» intactas).
+- **Qué:** `status=Receipts` en `GET /api/invoice-history` (`historyReceiptsSql.ts`, nuevo: `payment_mode = 'credito' AND receipt_confirmed_at IS NULL AND status IN ('Accepted','Draft') AND (document_kind IS NULL OR document_kind = 'invoice')`, texto fijo, sin parámetros) y `counts.receipts` / `counts.receiptsTotal` (cuenta y suma de `form_snapshot.paidAmount` de TODOS los pendientes, sin depender del filtro ni de la búsqueda; mismo cast protegido que el orden por total). Cliente: `receiptsPending.ts` (nuevo: `isReceiptPending`, etiqueta, visibilidad, suma, textos R-04, fecha en Bogotá, `receiptPaymentMethod`), `ReceiptsPendingTable.tsx` (nuevo), `HistoryFilterBar` (segmento condicional + línea de suma), `InvoiceHistory` (tabla/vacío del filtro; `RejectionReason` movido a `RejectionReason.tsx`). Contrato: `counts` sin los dos contadores nuevos ⇒ `parseHistoryPage` devuelve `null` (no se rellena con 0). Tras «Recibo hecho» la página se relee (`page.tsx`) para que cuenta y suma vengan del servidor.
+- **Corrección de O8 de paso:** `buildInvoiceHistory` escribe «Pendiente» como relleno cuando no hay forma de pago; el aviso decía «… en pendiente». `receiptPaymentMethod` lo trata como vacío (aviso y tabla).
+- **Tests:** `receiptsPending.test.ts` (nuevo, 14), `InvoiceHistory.recibos.test.ts` (nuevo, 8), SQL/esquema/contrato en `invoiceHistoryRead.test.ts`, `invoiceHistoryQuery.test.ts`, `invoiceHistoryPage.test.ts`, `route.test.ts`. RED confirmado antes (11 fallos). SQL probado en Postgres 16 real con 7 filas (crédito pendiente, borrador sin `document_kind`, ya marcada, contado, anulada, nota crédito, importe ilegible): cuenta 3, suma 227.500.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 227 archivos ✔ (11 saltados), 5769 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `InvoiceHistory.tsx` 538 → 533 · `invoiceHistoryRead.ts` 247 → 247 · `invoiceHistory.ts` 485 → 485. Nuevos: `receiptsPending.ts` 49 · `ReceiptsPendingTable.tsx` 83 · `RejectionReason.tsx` 18 · `historyReceiptsSql.ts` 17; `HistoryFilterBar.tsx` 69 → 80.
+- **Evidence gate:** no aplica (lectura de lo que la app ya guarda; no es un guard de emisión). Radio de daño: si el filtro fallara, el Historial seguiría igual en «Todos»; no se emite ni se anula nada.
+- **No medido / límites:** Playwright no corrido (render estático). Una fila a crédito con `paidAmount` ilegible cuenta en el total pero suma 0 en «por abonar». El importe se muestra como `$142.500` (formato `formatCOP` de la app), no `$ 142.500` como en el mockup.
 
 ### Resolved — Plan O · O8: aviso de recibo de abono con datos y atajos (2026-11-17)
 - **Qué:** `creditReceiptNotice(número, {total, paymentMethod}?)` arma el título y el detalle con el total y la forma real de la fila (vacía ⇒ se omite, no se inventa; sin datos ⇒ el texto de antes). `CreditReceiptAlert` recibe `total`/`paymentMethod` y suma «Abrir Siigo Nube ↗» (`<a target="_blank" rel="noopener noreferrer">` a `SIIGO_NUBE_URL`, constante sin IDs de cuenta) y «Copiar número» (`navigator.clipboard`, «Copiado» al éxito; sin portapapeles no pasa nada: el número está en el título). Ambos atajos también en solo lectura; confirmado ⇒ solo la nota. `InvoiceHistory.tsx` solo pasa dos props que la fila ya tenía. Sin cambios de servidor ni lectura nueva.

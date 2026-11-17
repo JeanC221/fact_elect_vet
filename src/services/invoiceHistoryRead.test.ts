@@ -7,6 +7,8 @@ const { fake } = vi.hoisted(() => ({
     pageRows: [] as Record<string, unknown>[],
     total: 0,
     rejected: 0,
+    receipts: 0,
+    receiptsTotal: 0,
     failOn: null as RegExp | null,
     released: [] as unknown[],
   },
@@ -18,7 +20,7 @@ vi.mock("@/services/db", () => ({
       query: async (sql: string, params?: unknown[]) => {
         fake.log.push({ sql, params });
         if (fake.failOn?.test(sql)) throw new Error("boom");
-        if (/count\(\*\) AS total/.test(sql)) return { rows: [{ total: String(fake.total), rejected: String(fake.rejected) }] };
+        if (/count\(\*\) AS total/.test(sql)) return { rows: [{ total: String(fake.total), rejected: String(fake.rejected), receipts: String(fake.receipts), receipts_total: String(fake.receiptsTotal) }] };
         if (/^SELECT invoice_id/.test(sql)) return { rows: fake.pageRows };
         return { rows: [] };
       },
@@ -29,6 +31,8 @@ vi.mock("@/services/db", () => ({
 
 const { buildHistoryListSql, escapeLike, listInvoiceHistory, listDianView, getInvoiceHistoryEntry, HISTORY_SORT_SQL, DIAN_VIEW_LIMIT } =
   await import("./invoiceHistoryRead");
+
+const { RECEIPTS_COUNTS_SQL, RECEIPTS_PENDING_WHERE } = await import("./historyReceiptsSql");
 
 const base: InvoiceHistoryQuery = { page: 1, pageSize: 15, status: "All", q: "", sort: undefined, dir: "desc" };
 const TIE = "created_at DESC, invoice_id DESC";
@@ -61,6 +65,8 @@ beforeEach(() => {
   fake.pageRows = [];
   fake.total = 0;
   fake.rejected = 0;
+  fake.receipts = 0;
+  fake.receiptsTotal = 0;
   fake.failOn = null;
   fake.released = [];
 });
@@ -71,8 +77,29 @@ describe("buildHistoryListSql", () => {
     expect(sql.pageSql).toMatch(new RegExp(`FROM invoices ORDER BY ${TIE} LIMIT \\$1 OFFSET \\$2$`));
     expect(sql.pageParams).toEqual([15, 30]);
     expect(sql.countSql).toBe(
-      "SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected FROM invoices",
+      `SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected, ${RECEIPTS_COUNTS_SQL} FROM invoices`,
     );
+  });
+
+  it("status=Receipts (Plan O · O9): crédito sin recibo marcado, factura, Accepted/Draft; sin parámetros; los contadores no dependen del filtro", () => {
+    const sql = buildHistoryListSql({ ...base, status: "Receipts" });
+    expect(sql.filterParams).toEqual([]);
+    expect(sql.pageParams).toEqual([15, 0]);
+    expect(sql.pageSql).toContain(` FROM invoices WHERE ${RECEIPTS_PENDING_WHERE} ORDER BY ${TIE} LIMIT $1 OFFSET $2`);
+    expect(RECEIPTS_PENDING_WHERE).toBe(
+      "(payment_mode = 'credito' AND receipt_confirmed_at IS NULL AND status IN ('Accepted', 'Draft') AND (document_kind IS NULL OR document_kind = 'invoice'))",
+    );
+    expect(sql.countSql).toBe(
+      `SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected, ${RECEIPTS_COUNTS_SQL} FROM invoices WHERE ${RECEIPTS_PENDING_WHERE}`,
+    );
+    expect(RECEIPTS_COUNTS_SQL).toContain(`(SELECT count(*) FROM invoices WHERE ${RECEIPTS_PENDING_WHERE}) AS receipts`);
+    expect(RECEIPTS_COUNTS_SQL).toContain("AS receipts_total");
+  });
+
+  it("Receipts + búsqueda: el texto sigue viajando como parámetro", () => {
+    const sql = buildHistoryListSql({ ...base, status: "Receipts", q: "ana" });
+    expect(sql.filterParams).toEqual(["%ana%"]);
+    expect(sql.pageSql).toContain(`WHERE ${RECEIPTS_PENDING_WHERE} AND (invoice_id ILIKE $1`);
   });
 
   it.each(HISTORY_SORT_KEYS)("sort=%s → fixed expression, both directions, always with the tie-break", (key) => {
@@ -118,8 +145,10 @@ describe("listInvoiceHistory", () => {
     fake.pageRows = [row("a"), row("b")];
     fake.total = 42;
     fake.rejected = 3;
+    fake.receipts = 4;
+    fake.receiptsTotal = 537500;
     const res = await listInvoiceHistory({ ...base, page: 2 });
-    expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3 }, skipped: 0 });
+    expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3, receipts: 4, receiptsTotal: 537500 }, skipped: 0 });
     expect(res.entries.map((e) => e.invoiceId)).toEqual(["a", "b"]);
     expect(fake.log[0].sql).toBe("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
     expect(fake.log[1].sql).toMatch(/^SET LOCAL statement_timeout = \d+$/);

@@ -90,4 +90,4 @@
 | O6 | Opus | Sí | | | |
 | O7 | Haiku | No | ✅ | 2026-11-17 | este commit |
 | O8 | Sonnet | No | ✅ | 2026-11-17 | este commit |
-| O9 | Sonnet | No | | | |
+| O9 | Sonnet | No | ✅ | 2026-11-17 | este commit |
