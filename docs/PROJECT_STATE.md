@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O8: enlace medido (2026-11-17)
+- Medido en producción (FV-3-20770): el número del enlace de Siigo Nube (`1147699`) y el del medio (`843`) **no aparecen** en la API (`EVIDENCIA_APIS.md` §1.21). O8 sale con «Copiar número» y «Abrir Siigo Nube ↗» al inicio; mockup `18-recibos.html` ajustado. Falta el «sí» de Jean al cambio de texto.
+
 ### Plan O · O8 y O9 planeadas (2026-11-17)
 - Mockup `docs/ui/mockups/18-recibos.html` aprobado por Jean (R-02, R-03): aviso de recibo de abono con datos y atajo (O8) y filtro «Recibos por hacer» en el Historial (O9). Antes de O8 hay que medir el enlace a Siigo Nube: el `id` de la API es UUID y el enlace de Jean usa un número (`docs/PLAN_OPERACION_PRODUCCION.md` §1.1, P-O4). «Recibo hecho» sigue manual.
 
