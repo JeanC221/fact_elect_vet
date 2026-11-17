@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O11 descartada (2026-11-17)
+- Jean probó `PROVET_SYNC_WINDOW_DAYS=15` en Producción: Provet respondió 429 y la cola no cargó. **La ventana debe volver a 5** (borrar la variable o ponerla en 5 y Redeploy). El selector 5/15/30 no se construye; el mockup `20-ventana-cola.html` queda como referencia.
+
 ### Plan O · O11 planeada (2026-11-17)
 - Selector 5 / 15 / 30 días de la ventana de la cola en Ajustes (solo admin, aplica a todos). Plan en `docs/PLAN_OPERACION_PRODUCCION.md` (fila O11 y §2.1) y mockup `docs/ui/mockups/20-ventana-cola.html`. **Sin código.** Antes: Jean prueba la variable `PROVET_SYNC_WINDOW_DAYS=15` en Vercel (Redeploy) y mide; luego aprueba el mockup y corre el SQL.
 
