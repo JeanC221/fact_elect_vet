@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O4 ✅ (2026-11-17)
+- Tras «Probar conexión» verde, el formulario de credenciales avisa «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy». Detalle en `### Resolved — Plan O · O4`. Siguiente: O3 (👤 mockup) u O7.
+
 ### Plan O · O2 ✅ (2026-11-17)
 - Total $ 0 con motivo visible: el cajón dice «Total $ 0 · nada que facturar» en «Para emitir falta» (sin «Cuadra») y la fila lo explica en su tooltip. Detalle en `### Resolved — Plan O · O2`. Siguiente: O3 (Sonnet; 👤 mockup antes de la UI) u O4.
 
@@ -3262,6 +3265,13 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O4: aviso tras prueba de credenciales (2026-11-17)
+- **Qué:** `TestResult` (exportado) agrega, solo en el resultado `ok`, el texto «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.» (H-5). `rejected`/`unavailable` y el resto del formulario sin cambio; no se loguean llaves.
+- **Tests:** `CredentialsForm.test.ts` +1 (aviso solo con `ok`; ausente en `rejected`, `unavailable` y render inicial). RED confirmado antes (`TestResult` no existía).
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5728 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l`:** `CredentialsForm.tsx` 240 → 240 (delta 0, regla de §1.3).
+- **Evidence gate:** no aplica (sin guard; solo texto).
 
 ### Resolved — Plan O · O2: total $ 0 con motivo visible (2026-11-17)
 - **Qué:** en el cajón, una consulta con D24 por total $ 0 (`values.paidAmount <= 0`) muestra «Total $ 0 · nada que facturar» como primera razón de «Para emitir falta» y oculta la franja «Total/Pagado/Cuadra» (y su globo). `reviewTitle` (tooltip de la fila) dice lo mismo para filas con `total <= 0` no revertidas; en modo directo la nota de la fila ya traía D24. Sin cambio de regla: D24 sigue bloqueando; total > 0 idéntico; botón apagado.

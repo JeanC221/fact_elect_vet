@@ -54,9 +54,9 @@ function choiceClasses(selected: boolean, disabled: boolean): string {
 }
 
 /** Resultado de «Probar conexión» (A-08): aceptó, rechazó las llaves o no respondió. */
-function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
+export function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
   if (outcome === "ok") {
-    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves" />;
+    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves">Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.</Alert>;
   }
   if (outcome === "rejected") {
     return (
