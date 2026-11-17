@@ -223,8 +223,8 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
 
   it("counts each segment over all rows", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, unmapped: 0, siigo: 0, outside: 0, all: 5 });
-    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, unmapped: 0, siigo: 0, outside: 0, all: 0 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, zero: 0, unmapped: 0, siigo: 0, outside: 0, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, zero: 0, unmapped: 0, siigo: 0, outside: 0, all: 0 });
   });
 
   it("filters by Provet status; «all» hides nothing", () => {
@@ -416,7 +416,7 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
   const mixed = [row("C1", S("PENDIENTE", null, null)), row("C2", S("PENDIENTE", null, null)), out("O1"), out("O2", "finalized_at_unknown"), { ...row("P1"), provetStatus: "pending" as const }];
 
   it("las filas fuera del corte no cuentan en «Por facturar» y tienen su propio filtro", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, unmapped: 0, siigo: 0, outside: 2, all: 5 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, zero: 0, unmapped: 0, siigo: 0, outside: 2, all: 5 });
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2"]);
     expect(filterByQueueFilter(mixed, "outside").map((r) => r.id)).toEqual(["O1", "O2"]);
     expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
@@ -477,7 +477,7 @@ describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
   const mixed = [row("C1", pending), one("S1"), one("S2"), many];
 
   it("las «Ya facturada en Siigo» salen de «Por facturar» y tienen su filtro; «Posible…» se queda", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, unmapped: 0, siigo: 2, outside: 0, all: 4 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, zero: 0, unmapped: 0, siigo: 2, outside: 0, all: 4 });
     expect(filterByQueueFilter(mixed, "siigo").map((r) => r.id)).toEqual(["S1", "S2"]);
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "M1"]);
   });

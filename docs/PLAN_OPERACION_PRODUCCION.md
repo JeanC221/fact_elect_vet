@@ -69,7 +69,7 @@
 | O0 | Haiku | No | ✅ | 2026-11-16 | este commit |
 | O1 | Sonnet | Sí | ✅ | 2026-11-17 | 9ab9468 |
 | O2 | Sonnet | No | ✅ | 2026-11-17 | este commit |
-| O3 | Sonnet | No | | | |
+| O3 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O4 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O5 | Sonnet | No | | | |
 | O6 | Opus | Sí | | | |

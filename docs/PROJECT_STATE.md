@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O3 ✅ (2026-11-17)
+- Filtro propio «Sin cobro (N)» (opción A, aprobada por Jean con el mockup `17-sin-cobro.html`): las consultas finalizadas con total $ 0, sin nota crédito ni reversión, salen de «Listas para facturar» y van ahí. Detalle en `### Resolved — Plan O · O3`. Siguiente: O7 (Haiku).
+
 ### Plan O · O4 ✅ (2026-11-17)
 - Tras «Probar conexión» verde, el formulario de credenciales avisa «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy». Detalle en `### Resolved — Plan O · O4`. Siguiente: O3 (👤 mockup) u O7.
 
@@ -3265,6 +3268,15 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O3: «Sin cobro» fuera de «Listas para facturar» (2026-11-17)
+- **Qué:** `isZeroTotalClosed` (`queueZeroTotal.ts`, nuevo): `closed` + `total === 0` + sin `hasCreditNote` + sin `fullyReversed`. Filtro nuevo `zero` «Sin cobro (N)» entre «Sin finalizar» y «Falta mapear»; solo se muestra con N > 0 (o seleccionado), con línea explicativa y vacío propio. Fuera de corte y «ya facturada a mano en Siigo» siguen en sus filtros. Total negativo no se esconde. Sin cambios en servidor ni en la regla de emisión (D24 sigue bloqueando).
+- **Decisión de estructura:** para cumplir «delta ≤ 0» en `ConsultationQueue.tsx`, la lógica de filtros (tipo, opciones, `filterByQueueFilter`, `countByQueueFilter`, `isUnmappedBillable`, `isOutsideCutoff`) se movió tal cual a `src/mappers/queueFilters.ts` (nuevo) y el componente la re-exporta (los imports de `ConsultationQueue.test.ts` no cambian).
+- **Tests:** `queueZeroTotal.test.ts` (nuevo, 8: tabla de verdad + «closed + zero = lo que era Listas»). RED confirmado antes (módulos inexistentes). `ConsultationQueue.test.ts`: 4 `toEqual` de contadores ganan `zero: 0`; resto sin editar.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 224 archivos ✔ (11 saltados), 5736 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `ConsultationQueue.tsx` 544 → 507 (−37). Nuevos: `queueFilters.ts` 67 · `queueZeroTotal.ts` 11.
+- **Evidence gate:** no aplica (no es guard de emisión: solo reubica una fila entre filtros de la cola).
+- **No medido:** si los $ 0 reales son solo el control de cortesía (código 504) o hay otros; no lo sé. La fila sigue mostrando su badge de siempre («Por facturar» + nota de O2), no «Sin cobro» como en el mockup (`QueueCells.tsx` no está en el alcance de O3).
 
 ### Resolved — Plan O · O4: aviso tras prueba de credenciales (2026-11-17)
 - **Qué:** `TestResult` (exportado) agrega, solo en el resultado `ok`, el texto «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.» (H-5). `rejected`/`unavailable` y el resto del formulario sin cambio; no se loguean llaves.
