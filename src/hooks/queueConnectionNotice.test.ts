@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyQueueFailure, formatListTime, type QueueFailure } from "./queueConnectionNotice";
+import { classifyQueueFailure, formatListTime, isConnectionNotice, keepConnectionNotice, type QueueFailure } from "./queueConnectionNotice";
 
 const base: QueueFailure = { thrown: false, status: 502, serverMessage: "Provet /consultation/ falló (HTTP 502).", online: true, lastOkAt: null, hasRows: true, pollSeconds: 20 };
 
@@ -50,4 +50,16 @@ describe("classifyQueueFailure (Q-06, Q-07, M-01…M-03)", () => {
     expect(classifyQueueFailure({ ...base, hasRows: false }).detail).not.toContain("Se muestra");
   });
   it("hora en Colombia", () => expect(formatListTime(Date.UTC(2026, 9, 20, 15, 41))).toBe("10:41"));
+});
+
+describe("keepConnectionNotice / isConnectionNotice (429 de producción 2026-11-17)", () => {
+  const notice = classifyQueueFailure({ thrown: false, status: 429, serverMessage: null, online: true, lastOkAt: null, hasRows: false, pollSeconds: 20 });
+  it("un aviso de conexión sobrevive al inicio de un reintento: la cola no vuelve a «ya está facturado» mientras se consulta", () => {
+    expect(isConnectionNotice(notice)).toBe(true);
+    expect(keepConnectionNotice(notice)).toBe(notice);
+  });
+  it("otros errores o ninguno se limpian al reintentar", () => {
+    expect(keepConnectionNotice(null)).toBeNull();
+    expect(keepConnectionNotice({ code: "empty_queue", message: "x", severity: "warning", quickAction: "none", retryable: false })).toBeNull();
+  });
 });
