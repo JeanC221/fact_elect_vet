@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O10 ✅ (2026-11-17)
+- Filtros de la cola: cuatro fijos (Listas para facturar, Sin finalizar en Provet, Falta mapear, Todas) y «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio de la app y Sin cobro (mockup `19-pestanas-cola.html`, P-02 y P-03 aprobados por Jean). Detalle en `### Resolved — Plan O · O10`.
+
 ### Plan O · O10 (mockup, 2026-11-17)
 - Mockup `docs/ui/mockups/19-pestanas-cola.html` (P-01…P-05) para agrupar los filtros de la cola: cuatro fijos y «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio y Sin cobro. **Pendiente del visto bueno de Jean**; no se tocó código. Las demás páginas del mockup se regeneraron solo por el enlace nuevo del menú.
 
@@ -3289,6 +3292,14 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O10: filtros de la cola agrupados (2026-11-17)
+- **Qué:** `queueFilterGroups.ts` (nuevo, puro: fijos, menú, «Otras (N)» = suma de las tres, nombre del botón si una está elegida, desaparece con 0 salvo seleccionada) y `QueueFilterBar.tsx` (nuevo: barra + menú `role="menu"`; Enter/Espacio abre, flechas mueven, Esc cierra y devuelve el foco, clic fuera cierra). `ConsultationQueue.tsx` solo cambia el bloque del `SegmentedControl` por `<QueueFilterBar>`. `SegmentedControl`: si el valor no está entre sus opciones (la vista elegida está en el menú) ninguna se marca, antes marcaba la primera. **Sin cambios en `queueFilters.ts`, contadores, reglas ni servidor.**
+- **Tests:** `queueFilterGroups.test.ts` (nuevo, 7) y `QueueFilterBar.test.ts` (nuevo, 6). RED confirmado antes (módulos inexistentes). Tres tests de `ConsultationQueue.test.ts` afirmaban que «Anterior» y «Ya facturadas» eran botones de la barra: ahora afirman «Otras (N)» (cambio deliberado de diseño).
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 229 archivos ✔ (11 saltados), 5782 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `ConsultationQueue.tsx` 507 → 502. Nuevos: `QueueFilterBar.tsx` 84 · `queueFilterGroups.ts` 40.
+- **Evidence gate:** no aplica (solo presentación; ningún guard).
+- **No medido:** Playwright no corrido (render estático; el menú abierto y el teclado no se probaron en navegador). Desvío del mockup: «Otras» queda a 4 px de los fijos (botón aparte con su borde), no pegado dentro de la misma tira.
 
 ### Resolved — Plan O · O9: filtro «Recibos por hacer» en el Historial (2026-11-17)
 - **Decisión de alcance (Jean, 2026-11-17):** el Historial pagina en SQL, así que contar y sumar todos los pendientes exige servidor. Jean eligió «tocar el servidor» (lectura únicamente; Siigo y la escritura de «Recibo hecho» intactas).
