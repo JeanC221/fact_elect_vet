@@ -27,9 +27,11 @@
 | **O4** | Formulario de credenciales: tras una prueba **verde**, aviso «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy» | `src/components/CredentialsForm.tsx` + test | Sonnet | No | Texto solo tras éxito; sin cambio en el resto; no loguea llaves |
 | **O5** | Medir si Siigo **sandbox** acepta una factura de total $ 0 (con línea de obsequio) | `scripts/medir-factura-cero.ts` (nuevo, solo sandbox) | Sonnet | No | 👤 «sí» de Jean y respuesta de la contadora (P-O1) antes. Resultado en `docs/apis/EVIDENCIA_APIS.md` (clase A′: solo cuenta lo medido en datos reales) |
 | **O6** | **Solo si** P-O1 = «sí, se necesita documento» y O5 acepta: habilitar emisión con total $ 0 | `emissionEligibility.ts`, `provetToSiigo.ts` + tests | **Opus** | **Sí** (evidence gate §2) | Evidence gate respondido; payload de contado intacto (`provetToSiigo.contado.golden.test.ts` sin editar) |
+| **O8** | Aviso de recibo de abono con datos y atajo (mejora 1, mockup `18-recibos.html` R-02): «Recibo de abono pendiente · FE-… · $ total en <forma real>», botón «Abrir en Siigo Nube ↗» y «Copiar número»; «Recibo hecho» sigue manual | `src/mappers/creditModeView.ts` (54), `src/components/CreditModeParts.tsx` (64) + tests; `src/components/InvoiceHistory.tsx` (delta ≤ 0, hoy 538: nada de lógica nueva ahí) | Sonnet | No | ✅ mockup R-02 aprobado por Jean (2026-11-17). Antes de codificar: **medir el enlace** (§3.1). Sin enlace estable ⇒ solo «Copiar número». Sin cambios de servidor. Forma real del pago solo si `paymentMethod` de la fila ya llega al Historial (no se agrega lectura nueva) |
+| **O9** | Filtro «Recibos por hacer (N)» en el Historial (mejora 2, R-03/R-04): tabla con factura, cliente, abonar, forma real, emitida; suma pendiente; botones de O8 por fila | `src/mappers/receiptsPending.ts` (nuevo, < 150) + test; `src/components/HistoryFilterBar.tsx` (revisar tamaño), `InvoiceHistory.tsx` (delta ≤ 0) | Sonnet | No | ✅ mockup R-03 y R-04 aprobados (2026-11-17). Depende de O8. Solo lee lo que la app ya guarda (`paymentMode = credito` y `receiptConfirmedAt` vacío); el filtro desaparece con 0 salvo seleccionado; la suma y la cuenta coinciden con las filas |
 | **O7** | Cierre documental y lista de pendientes manuales | `docs/PROJECT_STATE.md`, `docs/CORTE_PRODUCCION.md`, este plan | Haiku | No | Estado por tarea al día |
 
-**Orden:** `O0 → O1 → O2 → O3` (O3 espera mockup) `→ O4 → O7`. `O5 → O6` solo con P-O1 «sí». O1 y O4 no dependen de nada y pueden ir primero.
+**Orden:** `O8 → O9` (viaje del recibo de abono; van después de la primera factura a crédito real o antes, según Jean; no dependen de O1–O7). `O0 → O1 → O2 → O3` (O3 espera mockup) `→ O4 → O7`. `O5 → O6` solo con P-O1 «sí». O1 y O4 no dependen de nada y pueden ir primero.
 
 ## 2. Evidence gate (solo O1 y O6: tocan la ruta de emisión)
 
@@ -39,6 +41,18 @@
 | 2. ¿Endpoint nativo? | `status` de Provet ya decide `pending`/`closed` | Líneas de obsequio (`price: 0` + `tax_base`) ya existen en `provetToSiigo.ts` |
 | 3. ¿Posible en los datos de la clínica? | Sí: medido en #17162 | Sí: control de cortesía medido; **No lo sé** cuántos |
 | 4. Radio de daño | Si la regla fallara, una fila `pending` perdería avisos pero **sigue bloqueada** por D4. Nada nuevo se habilita | Alto: sale a la DIAN un documento en cero que no se anula desde la app |
+
+### 1.1 Enlaces de Siigo Nube que dio Jean (2026-11-17) y qué se sabe
+
+| Enlace | Qué parece | Problema |
+| :--- | :--- | :--- |
+| `https://siigonube.siigo.com/#/invoice/843/1147704` | Una factura: `843` (¿tipo de documento o empresa?) y `1147704` (¿id de la factura?) | **[CÓDIGO/EVIDENCIA]** el `id` de una factura en la API de Siigo es un **UUID** (`63f918c2-…`), no `1147704`. Con lo que la app guarda hoy no se puede armar este enlace. **No lo sé** si `1147704` aparece en algún campo de la respuesta de la API (`metadata`, `public_url`, etc.) |
+| `https://siigonube.siigo.com/#/reports/3000/5394?TabID=1496&pTabID=922&rReport=1` | Un reporte, no una factura (probablemente de recibos o cartera) | Lleva números propios de la cuenta de Jean (`3000/5394`, `TabID`). Hardcodearlos rompe «ningún ID de Siigo en código» |
+
+**§3.1 Medición previa a O8 (👤 Jean + 🤖):**
+1. Jean dice **qué FV** (número, p. ej. FV-1-2190) corresponde al enlace `843/1147704`.
+2. Con el «sí» de Jean, una lectura de solo lectura de esa factura por la API (`GET /v1/invoices?name=FV-…`), para ver si `1147704` o `843` aparecen en algún campo. Resultado a `docs/apis/EVIDENCIA_APIS.md`.
+3. Decisión de O8: (a) si aparece un campo numérico estable, se arma el enlace con él; (b) si no, «Copiar número» y un enlace fijo a Siigo Nube (**en configuración, no en código**) para que la dueña llegue a «Recibos de caja»; (c) `public_url` de la API abre la factura pública, no la pantalla del recibo: no sirve para abonar.
 
 ## 3. Pendientes manuales de Jean (sin tarea de código)
 
@@ -52,6 +66,7 @@
 | :--- | :--- | :--- |
 | P-O1 | ¿La clínica necesita un documento fiscal por un control gratis (total $ 0), o basta con no facturarlo? | No hace falta: se ejecutan O1–O4 y O7; O5/O6 no se hacen |
 | P-O2 | ¿Qué producto genérico de Siigo se usa como código de respaldo, y con qué nombre/IVA? | Lo define la contadora; sin urgencia |
+| P-O4 | ¿Qué FV es la del enlace `843/1147704`, y qué reporte es `reports/3000/5394` (¿recibos de caja?) | Sin respuesta: O8 solo con «Copiar número» |
 | P-O3 | ¿«Sin cobro» como filtro propio (O3) o solo ocultarlas? | Filtro propio, para que recepción pueda revisarlas. **Resuelta 2026-11-17: Jean eligió A (filtro propio)** |
 
 ## 5. Modelos
@@ -59,7 +74,7 @@
 | Modelo | Tareas | Por qué |
 | :--- | :--- | :--- |
 | **Opus** + `/code-review high` | O6 | Habilitaría un documento fiscal en cero: ruta de emisión |
-| **Sonnet** (O1 con `/code-review high`) | O1, O2, O3, O4, O5 | UI y textos; O1 toca la regla pero solo reduce avisos |
+| **Sonnet** (O1 con `/code-review high`) | O1, O2, O3, O4, O5, O8, O9 | UI y textos; O1 toca la regla pero solo reduce avisos |
 | **Haiku** | O0, O7 | Solo documentación |
 
 ## Estado de ejecución
@@ -74,3 +89,5 @@
 | O5 | Sonnet | No | | | |
 | O6 | Opus | Sí | | | |
 | O7 | Haiku | No | ✅ | 2026-11-17 | este commit |
+| O8 | Sonnet | No | | | |
+| O9 | Sonnet | No | | | |

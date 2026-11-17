@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O8 y O9 planeadas (2026-11-17)
+- Mockup `docs/ui/mockups/18-recibos.html` aprobado por Jean (R-02, R-03): aviso de recibo de abono con datos y atajo (O8) y filtro «Recibos por hacer» en el Historial (O9). Antes de O8 hay que medir el enlace a Siigo Nube: el `id` de la API es UUID y el enlace de Jean usa un número (`docs/PLAN_OPERACION_PRODUCCION.md` §1.1, P-O4). «Recibo hecho» sigue manual.
+
 ### Regla para recepción aprobada (2026-11-17)
 - Jean aprobó el texto de `docs/CORTE_PRODUCCION.md` §7 (regla de proceso para recepción), con los puntos 1 y 2 actualizados por el modo «crédito» de A2 (anular y nota crédito van por Siigo Nube en ese modo). Falta la lectura de la dueña antes de entregarlo a recepción.
 
