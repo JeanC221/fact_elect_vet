@@ -1,3 +1,4 @@
+import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 
 /**
@@ -36,11 +37,27 @@ export function creditModeBlockView(mode: InvoicePaymentMode | null | undefined)
   return mode === "credito" ? CREDIT : UNKNOWN;
 }
 
-/** The persistent reminder under a credit invoice (plan §6, `AUDIT_REPORT.md` §20.10). */
-export function creditReceiptNotice(invoiceNumber: string): { title: string; detail: string } {
+/** Inicio de Siigo Nube. Medido 2026-11-17 (`EVIDENCIA_APIS.md` §1.21): la API no entrega el número para abrir una factura; sin IDs de cuenta. */
+export const SIIGO_NUBE_URL = "https://siigonube.siigo.com/";
+export const OPEN_SIIGO_LABEL = "Abrir Siigo Nube ↗";
+export const COPY_NUMBER_LABEL = "Copiar número";
+export const COPIED_LABEL = "Copiado";
+
+/**
+ * The persistent reminder under a credit invoice (plan §6, `AUDIT_REPORT.md` §20.10). With `data` (Plan O · O8, mockup R-02)
+ * it states how much to pay in and the form of payment of the row; an empty form of payment is left out, never invented.
+ */
+export function creditReceiptNotice(invoiceNumber: string, data?: { total: number; paymentMethod?: string }): { title: string; detail: string } {
+  if (!data) {
+    return {
+      title: `Haga el recibo de abono a la ${invoiceNumber} en Siigo Nube`,
+      detail: "En Siigo Nube: Recibo de caja → abono a esa factura. Cuando lo haya hecho, pulse «Recibo hecho».",
+    };
+  }
+  const method = data.paymentMethod?.trim();
   return {
-    title: `Haga el recibo de abono a la ${invoiceNumber} en Siigo Nube`,
-    detail: "En Siigo Nube: Recibo de caja → abono a esa factura. Cuando lo haya hecho, pulse «Recibo hecho».",
+    title: `Recibo de abono pendiente · ${invoiceNumber} · ${formatCOP(data.total)}${method ? ` en ${method.toLowerCase()}` : ""}`,
+    detail: `En Siigo Nube: Recibo de caja → abono a esa factura, por el total${method ? ` y con la forma de pago «${method}»` : ""}. Cuando lo haga, pulse «Recibo hecho».`,
   };
 }
 

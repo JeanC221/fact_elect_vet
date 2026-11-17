@@ -499,7 +499,7 @@ export function InvoiceHistory({
                   receiptOpen && (
                     <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
-                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />
+                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} total={r.total} paymentMethod={r.paymentMethod} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />
                       </td>
                     </tr>
                   ),

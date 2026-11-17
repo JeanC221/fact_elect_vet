@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O8 ✅ (2026-11-17)
+- El aviso de recibo de abono del Historial dice «Recibo de abono pendiente · FE-… · $ total en <forma>» y trae «Abrir Siigo Nube ↗» (inicio, sin IDs) y «Copiar número»; «Recibo hecho» sigue manual. Detalle en `### Resolved — Plan O · O8`. Siguiente: O9 (Sonnet).
+
 ### Plan O · O8: enlace medido (2026-11-17)
 - Medido en producción (FV-3-20770): el número del enlace de Siigo Nube (`1147699`) y el del medio (`843`) **no aparecen** en la API (`EVIDENCIA_APIS.md` §1.21). O8 sale con «Copiar número» y «Abrir Siigo Nube ↗» al inicio; mockup `18-recibos.html` ajustado. Jean aprobó (2026-11-17) dejar los dos botones.
 
@@ -3280,6 +3283,14 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O8: aviso de recibo de abono con datos y atajos (2026-11-17)
+- **Qué:** `creditReceiptNotice(número, {total, paymentMethod}?)` arma el título y el detalle con el total y la forma real de la fila (vacía ⇒ se omite, no se inventa; sin datos ⇒ el texto de antes). `CreditReceiptAlert` recibe `total`/`paymentMethod` y suma «Abrir Siigo Nube ↗» (`<a target="_blank" rel="noopener noreferrer">` a `SIIGO_NUBE_URL`, constante sin IDs de cuenta) y «Copiar número» (`navigator.clipboard`, «Copiado» al éxito; sin portapapeles no pasa nada: el número está en el título). Ambos atajos también en solo lectura; confirmado ⇒ solo la nota. `InvoiceHistory.tsx` solo pasa dos props que la fila ya tenía. Sin cambios de servidor ni lectura nueva.
+- **Tests:** `creditModeView.test.ts` +4 y `CreditModeParts.test.ts` (nuevo, 3). RED confirmado antes (5 fallos). `InvoiceHistory.credito.test.ts`: el título esperado cambia a «Recibo de abono pendiente · FE-1-2190» y los «no contiene» siguen el texto nuevo.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 225 archivos ✔ (11 saltados), 5743 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `creditModeView.ts` 54 → 71 · `CreditModeParts.tsx` 64 → 78 · `InvoiceHistory.tsx` 538 → 538 (delta 0).
+- **Evidence gate:** no aplica (sin guard; solo presentación).
+- **No medido:** el botón de copiar en navegador real (Playwright no corrido; el componente se probó con render estático).
 
 ### Resolved — Plan O · O3: «Sin cobro» fuera de «Listas para facturar» (2026-11-17)
 - **Qué:** `isZeroTotalClosed` (`queueZeroTotal.ts`, nuevo): `closed` + `total === 0` + sin `hasCreditNote` + sin `fullyReversed`. Filtro nuevo `zero` «Sin cobro (N)» entre «Sin finalizar» y «Falta mapear»; solo se muestra con N > 0 (o seleccionado), con línea explicativa y vacío propio. Fuera de corte y «ya facturada a mano en Siigo» siguen en sus filtros. Total negativo no se esconde. Sin cambios en servidor ni en la regla de emisión (D24 sigue bloqueando).
