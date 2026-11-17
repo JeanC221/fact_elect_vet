@@ -68,7 +68,7 @@
 | :--- | :--- |
 | 1. ¿Documentado? | La ventana ya existe y es configurable por variable (`provetApi.ts:36-49`); su costo está comentado ahí (≈ 6 llamadas a `/invoice/` con 5 días, ≈ 31 con 30). No se inventa un mecanismo nuevo: se mueve el valor a un ajuste |
 | 2. ¿Endpoint nativo? | `modified__gte` de Provet ya filtra la ventana; no se agrega filtro |
-| 3. ¿Posible en los datos de la clínica? | **Medido el 2026-11-17 [MEDIDO por Jean]: con `PROVET_SYNC_WINDOW_DAYS=15` en producción la cola respondió 429 («Provet está recibiendo demasiadas consultas») y no cargó. 30 días costaría más. O11 no se ejecuta; la ventana queda en 5.** Antes se decía: Medir antes (`scripts/medir-cola-produccion.ts` con `PROVET_SYNC_WINDOW_DAYS=15`/`30`, cierre las pestañas antes) |
+| 3. ¿Posible en los datos de la clínica? | **No lo sé**: si 15 o 30 días aguantan sin 429 con el volumen real. Medir antes (`scripts/medir-cola-produccion.ts` con `PROVET_SYNC_WINDOW_DAYS=15`/`30`, cierre las pestañas antes) |
 | 4. Radio de daño | Valor mal leído o demasiado grande ⇒ más llamadas a Provet, lecturas lentas o 429 en la cola; **no** se emite nada distinto. Por eso lista cerrada 5/15/30, valor por defecto 5 y aviso cuando se usa el respaldo |
 
 ## 4. Preguntas abiertas para Jean (se preguntan a la contadora)
@@ -103,4 +103,4 @@
 | O8 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O9 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O10 | Sonnet | No | ✅ | 2026-11-17 | 312bc4a |
-| O11 | Opus | Sí | ⛔ no se ejecuta | 2026-11-17 | con 15 días Provet respondió 429 en producción (ver §2.1 pregunta 3) |
+| O11 | Opus | Sí | | | plan y mockup `20-ventana-cola` pendientes de aprobación |
