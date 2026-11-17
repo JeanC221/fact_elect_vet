@@ -29,9 +29,10 @@ export const PAGES = [
   ["14-emision-directa", "E · Emisión directa"],
   ["15-credito-a2", "A2 · Factura a crédito"],
   ["16-facturar-directo", "D · Facturar directo"],
+  ["17-sin-cobro", "O3 · Sin cobro"],
 ];
 // Páginas publicadas como Artifact principal (sin esqueleto ni menú de páginas).
-const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda", "14-emision-directa", "15-credito-a2", "16-facturar-directo"]);
+const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda", "14-emision-directa", "15-credito-a2", "16-facturar-directo", "17-sin-cobro"]);
 // Páginas cuyos estados eligen su ancho (data-sizes): sin botones globales 1366/1920.
 const OWN_SIZES = new Set(["09-t16"]);
 
@@ -45,7 +46,7 @@ function nav(current) {
 }
 
 function page(id, title, body, beforeBase, fragment = false) {
-  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : id === "14-emision-directa" ? "Emisión directa fase E" : id === "15-credito-a2" ? "Factura a crédito A2" : id === "16-facturar-directo" ? "Facturar directo plan D" : `T14 ${title}`;
+  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : id === "14-emision-directa" ? "Emisión directa fase E" : id === "15-credito-a2" ? "Factura a crédito A2" : id === "16-facturar-directo" ? "Facturar directo plan D" : id === "17-sin-cobro" ? "Sin cobro plan O3" : `T14 ${title}`;
   const content = `${icons}
 <div class="pg" data-before-base="${beforeBase}">
 <div class="pg-top">${fragment && id !== "index" ? "<span></span>" : nav(id)}
@@ -90,8 +91,8 @@ function navBar(active = "home", role = "admin", mode = "prod", user = "Laura Pr
   return `<header class="x-nav"><span class="brand">Facturación · 38 Plus</span>${items.map(([id, ic, l]) =>
     `<a href="#"${id === active ? ' aria-current="page"' : ""}>${I(ic)}${l}</a>`).join("")}<span class="sp"></span>${MODE[mode] ?? ""}<span class="user">${I("user")}${user}</span><a href="#">${I("logout")}Cerrar sesión</a></header>`;
 }
-function tabs(active = "queue", nc = "3", ncAlert = true) {
-  const t = [["queue", "Cola de consultas", "37"], ["history", "Historial de facturas", ""], ["cn", "Notas crédito", nc]];
+function tabs(active = "queue", nc = "3", ncAlert = true, qc = "37") {
+  const t = [["queue", "Cola de consultas", qc], ["history", "Historial de facturas", ""], ["cn", "Notas crédito", nc]];
   return `<div class="x-tabs" role="tablist">${t.map(([id, l, c]) => `<button class="x-tab" role="tab" aria-selected="${id === active}">${l}${c ? `<span class="x-count${id === "cn" && ncAlert ? " alert" : ""}" aria-label="${id === "cn" ? `${c} pendientes${ncAlert ? ", hay vencidas" : ""}` : `${c} por facturar`}">${c}</span>` : ""}</button>`).join("")}</div>`;
 }
 // Datos ficticios (nunca datos reales de pacientes/clientes).
@@ -112,6 +113,7 @@ function qrows(n = 12, variant = "") {
   for (let i = 0; i < n; i++) {
     const [c, d, p, sp] = PEOPLE[i % PEOPLE.length];
     const id = 48210 + i * 3;
+    let amt0 = null;
     let st = `<span class="x-badge neutral">${I("clock")}Por facturar</span>`;
     let act = `<button class="x-btn primary sm">Facturar</button>`;
     if (variant === "states") {
@@ -122,7 +124,14 @@ function qrows(n = 12, variant = "") {
       if (i === 5) { st = `<span class="x-badge neutral">${I("question")}Sin verificar</span><span class="x-cell-note wide">No se pudo comprobar · espere o recargue</span>`; act = `<button class="x-btn primary sm" disabled>Facturar</button>`; }
     }
     if (variant === "pending") { st = `<span class="x-badge warn">${I("clock")}Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span>`; act = `<button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button>`; }
-    out += `<tr${variant === "sel" && i === 0 ? ' class="sel"' : ""}><td><b>#${id}</b></td><td><span class="clip">${c}</span><span class="x-cell-note">${d}</span></td><td>${p}<span class="x-cell-note">${sp}</span></td><td class="num">${cop(AMTS[i % AMTS.length])}</td><td>${PAY[i % PAY.length]}</td><td>${18 - (i % 3)}/10 <span class="mut">${9 + (i % 8)}:${(i * 7) % 60 < 10 ? "0" : ""}${(i * 7) % 60}</span></td><td>${st}</td><td class="actions">${act}</td></tr>`;
+    if (variant === "zerocur" || variant === "zeromix") {
+      if (i < 3) {
+        amt0 = 0;
+        if (variant === "zerocur") { act = `<button class="x-btn primary sm" disabled title="Total $ 0 · nada que facturar">Facturar</button>`; st += `<span class="x-cell-note wide">Total $ 0 · nada que facturar</span>`; }
+        else { st = `<span class="x-badge neutral">${I("ban")}Sin cobro</span><span class="x-cell-note wide">Total $ 0 · nada que facturar</span>`; act = `<button class="x-btn primary sm" disabled title="Total $ 0 · nada que facturar">Facturar</button>`; }
+      }
+    }
+    out += `<tr${variant === "sel" && i === 0 ? ' class="sel"' : ""}><td><b>#${id}</b></td><td><span class="clip">${c}</span><span class="x-cell-note">${d}</span></td><td>${p}<span class="x-cell-note">${sp}</span></td><td class="num">${cop(amt0 ?? AMTS[i % AMTS.length])}</td><td>${amt0 === 0 ? "—" : PAY[i % PAY.length]}</td><td>${18 - (i % 3)}/10 <span class="mut">${9 + (i % 8)}:${(i * 7) % 60 < 10 ? "0" : ""}${(i * 7) % 60}</span></td><td>${st}</td><td class="actions">${act}</td></tr>`;
   }
   return out;
 }
@@ -301,7 +310,7 @@ function expand(s, shots = "../") {
     .replace(/\{\{MODE:([a-z]+)\}\}/g, (_, m) => MODE[m])
     .replace(/\{\{I:([a-z-]+)(?::([a-z0-9 -]+))?\}\}/g, (_, n, c) => I(n, c ? `ic ${c}` : "ic"))
     .replace(/\{\{NAV(?::([a-z]*))?(?::([a-z]*))?(?::([a-z]*))?(?::([^}]*))?\}\}/g, (_, a, r, m, u) => navBar(a || "home", r || "admin", m || "prod", u || undefined))
-    .replace(/\{\{TABS(?::([a-z]*))?(?::([0-9!]*))?(?::([a-z]*))?\}\}/g, (_, a, n, al) => tabs(a || "queue", n ?? "3", al !== "no"));
+    .replace(/\{\{TABS(?::([a-z]*))?(?::([0-9!]*))?(?::([a-z]*))?(?::([0-9]+))?\}\}/g, (_, a, n, al, q) => tabs(a || "queue", n ?? "3", al !== "no", q || "37"));
 }
 
 const bodies = new Set(readdirSync(SRC).filter((f) => f.endsWith(".body.html")).map((f) => f.replace(".body.html", "")));
