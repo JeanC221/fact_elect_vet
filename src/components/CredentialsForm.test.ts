@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CredentialsForm } from "@/components/CredentialsForm";
+import { CredentialsForm, TestResult } from "@/components/CredentialsForm";
 
 const render = (initialMode: "sandbox" | "production", configured = false) =>
   renderToStaticMarkup(
@@ -43,5 +43,13 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
 
   it("la confirmación del cambio de modo no se pinta hasta pedirla", () => {
     expect(render("sandbox")).not.toContain("alertdialog");
+  });
+
+  it("O4: tras una prueba verde avisa que no se guardó; con rechazo o sin respuesta, no", () => {
+    const aviso = "Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy";
+    expect(renderToStaticMarkup(createElement(TestResult, { outcome: "ok" }))).toContain(aviso);
+    expect(renderToStaticMarkup(createElement(TestResult, { outcome: "rejected" }))).not.toContain("Redeploy");
+    expect(renderToStaticMarkup(createElement(TestResult, { outcome: "unavailable" }))).not.toContain("Redeploy");
+    expect(render("production")).not.toContain("Redeploy");
   });
 });

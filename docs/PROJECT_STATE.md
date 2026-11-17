@@ -1700,6 +1700,28 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O7 ✅ (2026-11-17)
+- Cierre documental: pendientes manuales de Jean en `docs/CORTE_PRODUCCION.md` («Plan O — pendientes manuales») y estado por tarea al día. O1–O4 y O7 hechas; **O5/O6 no se ejecutan** hasta que la contadora responda P-O1 y Jean dé su «sí».
+
+### Plan O · O3 ✅ (2026-11-17)
+- Filtro propio «Sin cobro (N)» (opción A, aprobada por Jean con el mockup `17-sin-cobro.html`): las consultas finalizadas con total $ 0, sin nota crédito ni reversión, salen de «Listas para facturar» y van ahí. Detalle en `### Resolved — Plan O · O3`. Siguiente: O7 (Haiku).
+
+### Plan O · O4 ✅ (2026-11-17)
+- Tras «Probar conexión» verde, el formulario de credenciales avisa «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy». Detalle en `### Resolved — Plan O · O4`. Siguiente: O3 (👤 mockup) u O7.
+
+### Plan O · O2 ✅ (2026-11-17)
+- Total $ 0 con motivo visible: el cajón dice «Total $ 0 · nada que facturar» en «Para emitir falta» (sin «Cuadra») y la fila lo explica en su tooltip. Detalle en `### Resolved — Plan O · O2`. Siguiente: O3 (Sonnet; 👤 mockup antes de la UI) u O4.
+
+### Plan O · O1 ✅ (2026-11-17)
+- Filas `pending` con un solo motivo («Sin finalizar en Provet»); el cajón sigue bloqueado por D4. Detalle en `### Resolved — Plan O · O1`.
+
+### Hallazgos de operación — primer uso en producción (2026-11-16)
+- **Plan armado:** `docs/PLAN_OPERACION_PRODUCCION.md` (O0–O7, aprobado por Jean el 2026-11-16; preguntas P-O1…P-O3 para la contadora; O5/O6 en espera).
+- **Avisos engañosos en consultas «Sin finalizar en Provet» (pendiente, tarea de UI):** la app **no lee las líneas** de facturas Draft/Open a propósito (`src/app/api/consultations/route.ts:227-232`, medido 2026-10-14: 42 borradores = 11.668 de 14.893 filas, 429 en `/invoicerow/`). Por eso toda fila `pending` muestra `items: []`, «Líneas: $0», «Los totales de Provet no cuadran» y «Falta el producto de respaldo». Evidencia: respuesta de `/api/consultations` de la #17162 (`provetStatus: "pending"`, `finalizedAt: null`, `items: []`, `total: 214900`, `itemsTotal: 0`). Al finalizarse en Provet, la app lee las líneas y los avisos desaparecen solos. **No** configurar el código de respaldo por estas consultas. Arreglo pendiente: en filas `pending`, mostrar solo «Sin finalizar en Provet» (sin «Líneas», sin «no cuadran», sin motivo de respaldo).
+- **Total $ 0 sin explicación en el cajón (pendiente, UI):** con total $ 0 el botón queda apagado por D24 («Total $ 0 · nada que facturar», `emissionEligibility.ts:110`) pero el panel muestra «Cuadra» sin mensaje visible. Debe decirlo junto al botón.
+- **Llaves de Siigo:** `/settings/credentials` **no guarda** nada (solo prueba). Las llaves reales viven en Vercel Producción (`SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID=factElectVet`, `SIIGO_API_BASE_URL`) y requieren Redeploy. Sin ellas el banner «No se pudo leer Siigo» persiste aunque la prueba del formulario salga verde.
+- **Código de respaldo (`fallbackItemCode`):** vacío en producción. Solo se usa en facturas **finalizadas** sin líneas (una línea «Línea de respaldo» por el total de Provet). Definirlo con la contadora; sin urgencia.
+
 ### Plan D — «Facturar directo» desde la cola (2026-11-16)
 - **D0 ✅** (2026-11-16): plan `docs/PLAN_FACTURAR_DIRECTO.md` aprobado por Jean y registrado en el índice; `docs/AUDIT_REPORT.md` §22.9 marca E.3 y E.5–E.9 como sustituidas. Siguiente: D1 (Opus, `/code-review high`).
 - **D1 ✅** (2026-11-16): `rowEmitReadiness` (`src/mappers/quickEmitReadiness.ts`) envuelve `directEmissionBlockers`; `withPaymentMode` compartida por cajón y directo (V-3: en crédito una fila completa queda lista; en contado sigue D23). Sin cambio visible. Siguiente: D2 (Opus, `/code-review high`).
@@ -3249,6 +3271,37 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O3: «Sin cobro» fuera de «Listas para facturar» (2026-11-17)
+- **Qué:** `isZeroTotalClosed` (`queueZeroTotal.ts`, nuevo): `closed` + `total === 0` + sin `hasCreditNote` + sin `fullyReversed`. Filtro nuevo `zero` «Sin cobro (N)» entre «Sin finalizar» y «Falta mapear»; solo se muestra con N > 0 (o seleccionado), con línea explicativa y vacío propio. Fuera de corte y «ya facturada a mano en Siigo» siguen en sus filtros. Total negativo no se esconde. Sin cambios en servidor ni en la regla de emisión (D24 sigue bloqueando).
+- **Decisión de estructura:** para cumplir «delta ≤ 0» en `ConsultationQueue.tsx`, la lógica de filtros (tipo, opciones, `filterByQueueFilter`, `countByQueueFilter`, `isUnmappedBillable`, `isOutsideCutoff`) se movió tal cual a `src/mappers/queueFilters.ts` (nuevo) y el componente la re-exporta (los imports de `ConsultationQueue.test.ts` no cambian).
+- **Tests:** `queueZeroTotal.test.ts` (nuevo, 8: tabla de verdad + «closed + zero = lo que era Listas»). RED confirmado antes (módulos inexistentes). `ConsultationQueue.test.ts`: 4 `toEqual` de contadores ganan `zero: 0`; resto sin editar.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 224 archivos ✔ (11 saltados), 5736 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `ConsultationQueue.tsx` 544 → 507 (−37). Nuevos: `queueFilters.ts` 67 · `queueZeroTotal.ts` 11.
+- **Evidence gate:** no aplica (no es guard de emisión: solo reubica una fila entre filtros de la cola).
+- **No medido:** si los $ 0 reales son solo el control de cortesía (código 504) o hay otros; no lo sé. La fila sigue mostrando su badge de siempre («Por facturar» + nota de O2), no «Sin cobro» como en el mockup (`QueueCells.tsx` no está en el alcance de O3).
+
+### Resolved — Plan O · O4: aviso tras prueba de credenciales (2026-11-17)
+- **Qué:** `TestResult` (exportado) agrega, solo en el resultado `ok`, el texto «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.» (H-5). `rejected`/`unavailable` y el resto del formulario sin cambio; no se loguean llaves.
+- **Tests:** `CredentialsForm.test.ts` +1 (aviso solo con `ok`; ausente en `rejected`, `unavailable` y render inicial). RED confirmado antes (`TestResult` no existía).
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5728 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l`:** `CredentialsForm.tsx` 240 → 240 (delta 0, regla de §1.3).
+- **Evidence gate:** no aplica (sin guard; solo texto).
+
+### Resolved — Plan O · O2: total $ 0 con motivo visible (2026-11-17)
+- **Qué:** en el cajón, una consulta con D24 por total $ 0 (`values.paidAmount <= 0`) muestra «Total $ 0 · nada que facturar» como primera razón de «Para emitir falta» y oculta la franja «Total/Pagado/Cuadra» (y su globo). `reviewTitle` (tooltip de la fila) dice lo mismo para filas con `total <= 0` no revertidas; en modo directo la nota de la fila ya traía D24. Sin cambio de regla: D24 sigue bloqueando; total > 0 idéntico; botón apagado.
+- **Tests:** nuevo `components/zeroTotalRows.test.ts` (9; RED confirmado antes: 3 fallos + 1 coincidente). `TODAY_CELLS` de `QueueRowActions.test.ts` (total 1000) intacto.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5727 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 596 → 595 · `QueueRowActions.tsx` 125 → 126 (archivo sin tope de delta en §1.3 para O2; ya bajo 150).
+- **Evidence gate:** no aplica (sin guard nuevo; solo texto sobre un bloqueo existente).
+
+### Resolved — Plan O · O1: filas `pending` con un solo motivo (2026-11-17)
+- **Qué:** una fila `pending` (venta abierta en Provet, sin líneas a propósito, H-1/H-2) ya no muestra «Líneas: $0», «no cuadran», motivo de respaldo ni «+N». `QuickEditDetail.provetPending` (solo presente si `pending`; el detalle `closed` queda idéntico) apaga D11/D13/D14 en `emissionBlockers`; el cajón conserva el bloqueo con D4 «Sin finalizar en Provet» en la regla compartida. `QueueCells` oculta «Líneas: $0»; el cajón oculta alerta de totales, aviso de respaldo, casilla del neto, nota de descuadre y franja «Total/Pagado/Cuadra».
+- **Tests:** nuevos `emissionEligibility.pending.test.ts` y `components/pendingRows.test.ts` (RED confirmado antes: 4+2 fallos). `emissionEligibility.test.ts` sin editar.
+- **`/code-review high`:** 1 hallazgo (el cajón de una fila `pending` quedaba sin ningún bloqueo al quitar D11/D13/D14 → podía emitirse). Corregido (D4 en la regla compartida) con test.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 5718 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `emissionEligibility.ts` 149 → 150 · `QuickEditDrawer.tsx` 597 → 596 · `consultationQueue.ts` 599 → 599 · `QueueCells.tsx` 94 → 94 · `QueueRowActions.tsx` 125 (sin cambio: su nota sale de los bloqueadores).
+- **Evidence gate (§2):** 1 documentado (`route.ts:227`, no se inventa defensa) · 2 `status` de Provet ya decide · 3 medido en #17162 · 4 si fallara, la fila sigue bloqueada por D4; nada nuevo se habilita.
 
 ### Resolved — Plan D · D3b: interruptor de Ajustes para «Facturar directo» (2026-11-16)
 - **Qué:** `docs/sql/SQL_D_emision_directa.sql` (nuevo): `catalog_mapping.direct_emission_enabled boolean NOT NULL DEFAULT false`, aditiva e idempotente. `catalogMappingSchema.directEmissionEnabled: z.boolean().optional()` (ausente = apagado; serializa igual que hoy) y `reconcileMapping` lo conserva. `GET /api/catalog-mapping` lo devuelve (`false` sin fila; NULL o no booleano ⇒ 503, nunca «encendido»). `PUT` (solo admin, como hoy): `COALESCE($11::boolean, …)` ⇒ un mapeo sin el campo conserva el valor; la pre-imagen `previousDirectEmissionEnabled` alimenta la auditoría (`config.catalog_mapping` con `directEmissionFrom`/`directEmissionTo`; actor por `withAudit`). `POST /api/invoices`: la misma consulta de `readCatalogMapping` trae la columna; solo `true` literal enciende (no booleano ⇒ `console.error` y apagado). Justo después de esa lectura y antes del claim, de la autenticación de Siigo y de F.8: `origin: "direct"` apagado ⇒ 409 `direct_emission_disabled` (mismo código y texto de E.2, una sola función `directEmissionDisabled()`). La comprobación de E.2 (`DIRECT_EMISSION_ENABLED`) no cambia y sigue primero. El cajón (`origin` ausente o `drawer`) no la lee.

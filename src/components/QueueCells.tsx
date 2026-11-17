@@ -18,7 +18,7 @@ export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQue
         {formatCOP(row.total)}
         {/* C-11: the disagreement is shown where the number is, not
             as a separate badge, so the two amounts sit side by side. */}
-        {row.totalMismatch && (
+        {row.totalMismatch && row.provetStatus !== "pending" && (
           <div
             className={`${note} text-xs font-medium text-status-rejected-text`}
             title={`La factura de Provet dice ${formatCOP(row.totalMismatch.expectedTotal)} y sus líneas suman ${formatCOP(row.totalMismatch.itemsTotal)}.`}

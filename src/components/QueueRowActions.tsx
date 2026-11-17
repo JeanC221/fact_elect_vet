@@ -38,6 +38,7 @@ export function reviewTitle(row: ConsultationQueueRow): string | undefined {
   if (!row.queueState) return UNVERIFIED_ROW_TITLE;
   if (!canBillState(row.queueState.state)) return row.queueState.message ?? "Esta consulta no se puede facturar en este momento.";
   if (row.queueState.state === "EN_EDICION") return "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona.";
+  if (row.total <= 0 && !row.fullyReversed) return "Total $ 0 · nada que facturar. Puede abrir el panel para revisarla."; // O2
   if (row.totalMismatch) return "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir.";
   if (row.hasCreditNote) return "Esta consulta tiene una nota crédito real de Provet asociada. Revise y confirme el neto en el panel antes de emitir.";
   if (row.fullyReversed) return "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar.";

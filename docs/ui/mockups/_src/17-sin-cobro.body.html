@@ -1,0 +1,77 @@
+<div class="pg-intro">
+  <h1>O3 · Consultas con total $ 0 («Sin cobro»)</h1>
+  <p>Hoy las consultas finalizadas con total $ 0 (controles de cortesía) no se pueden facturar, pero siguen dentro de «Por facturar»: inflan el contador y distraen. Dos formas de sacarlas. Es la pregunta P-O3 del plan.</p>
+  <p class="muted">Responda: «Opción A» u «Opción B» (o «A con cambios: …»). Los números de ejemplo son ficticios: 37 por facturar hoy = 34 con cobro + 3 sin cobro.</p>
+</div>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">S-01</span><h2>Hoy</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Las 3 consultas de $ 0 salen mezcladas en «Por facturar (37)», con el botón apagado.</li><li>Hay que leer fila por fila para saber que no hay nada que hacer.</li></ul></div>
+    <div><b>Por qué</b><ul><li>La regla D24 las bloquea («Total $ 0 · nada que facturar»), pero el filtro y el contador no la conocen.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Ninguna: es el estado actual.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9:zerocur}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">S-02</span><h2>«Por facturar» sin las de $ 0</h2><span class="pg-ab">Opción A y B</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>El contador baja a 34 y la lista solo trae lo que se puede facturar.</li><li>Las 3 de $ 0 salen de aquí. A dónde van depende de la opción (S-03 y S-04).</li></ul></div>
+    <div><b>Por qué</b><ul><li>«Por facturar» debe significar «puedo pulsar Facturar».</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mapper nuevo <code>queueZeroTotal.ts</code>: total 0 sin nota crédito ni reversión ⇒ «sin cobro». Total &gt; 0 o con nota crédito/reversión: como hoy.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">34 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–15</b> de <b>34</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">S-03</span><h2>Filtro propio «Sin cobro (3)»</h2><span class="pg-ab">Opción A · recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Un cuarto filtro «Sin cobro (N)», entre «Sin finalizar» y «Todas». Aparece solo en esta opción.</li><li>Una línea explica qué son y que no se facturan. Las filas dicen «Sin cobro · Total $ 0 · nada que facturar».</li><li>Los contadores suman igual: 34 + 13 + 3 = 50 = «Todas».</li></ul></div>
+    <div><b>Por qué</b><ul><li>Recepción puede revisarlas: un control de cortesía sin registrar bien, o un cobro que se olvidó de cargar en Provet, aparece aquí y no se pierde.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ConsultationQueue.tsx</code> (un botón más) y <code>queueZeroTotal.ts</code>. Sin cambios en servidor.</li><li>Cuesta un botón más en la barra de filtros.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">3 sin cobro · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Por facturar (34)</button><button>Sin finalizar en Provet (13)</button><button aria-pressed="true">Sin cobro (3)</button><button>Todas (50)</button></div><span class="t13 mut row gap4">{{I:info}} Finalizadas en Provet con total $ 0 (por ejemplo, controles de cortesía). No se facturan. Si alguna debía cobrarse, corríjala en Provet.</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:3:zeromix}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–3</b> de <b>3</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">S-04</span><h2>Solo ocultarlas, sin filtro nuevo</h2><span class="pg-ab">Opción B</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Salen de «Por facturar» (34) y no tienen filtro propio. Aparecen solo en «Todas (50)», marcadas «Sin cobro».</li><li>Junto a los filtros, un enlace «3 sin cobro ocultas · ver en Todas» (como «3 ya facturadas hoy»).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Barra de filtros igual que hoy; solo cambia un enlace.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Igual que A, sin el botón nuevo; el enlace activa «Todas».</li><li>Costo: para revisarlas hay que recorrer «Todas», que mezcla todo (50 filas, con las ya facturadas).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">50 en total · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Por facturar (34)</button><button>Sin finalizar en Provet (13)</button><button aria-pressed="true">Todas (50)</button></div><span class="grow"></span><a href="#" class="t13 mark" style="color:var(--blue)">3 sin cobro ocultas · ver en Todas</a></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9:zeromix}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–15</b> de <b>50</b>}}
+    </section></main>
+  </template>
+</section>

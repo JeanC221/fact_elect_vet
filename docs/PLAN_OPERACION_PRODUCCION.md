@@ -1,0 +1,76 @@
+# Plan O — Ajustes del primer uso en producción
+
+- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean el 2026-11-16**, con los defaults de «Preguntas abiertas» (P-O1…P-O3 se confirman con la contadora; mientras tanto O5 y O6 **no se ejecutan**). Ejecución: `/subtarea O<n>` (prefijo `O` = *Operación*, ya registrado en la skill).
+- **Origen:** lo que Jean vio el 2026-11-16 al usar la app con datos reales. Evidencia: respuestas de `/api/consultations` de dos consultas (#17162 pendiente; una finalizada con total $ 0) y capturas del catálogo y del mapeo.
+- Etiquetas: **[CÓDIGO]** leído en el repo · **[MEDIDO]** visto por Jean en producción · **No lo sé**.
+
+## 0. Hallazgos
+
+| # | Hallazgo | Fuente |
+| :--- | :--- | :--- |
+| H-1 | La app **no lee las líneas** de facturas Draft/Open a propósito (42 borradores = 11.668 de 14.893 filas; 429 en `/invoicerow/`). Toda fila `pending` trae `items: []`, «Líneas: $0» y «totales no cuadran» aunque Provet sí tenga ítems. Al finalizarse, las líneas se leen. No es un fallo de datos | [CÓDIGO] `src/app/api/consultations/route.ts:227-232` · [MEDIDO] #17162 `provetStatus: "pending"`, `items: []`, `total: 214900` |
+| H-2 | Esos avisos asustan sin razón: en filas `pending` el único motivo real es «Sin finalizar en Provet» | [CÓDIGO] `QueueCells.tsx:27`, `QueueRowActions.tsx:41`, `QuickEditDrawer.tsx:405,436`, `emissionEligibility.ts:99,107` |
+| H-3 | Una consulta **finalizada** con total $ 0 (control de cortesía «CONTROL Y CORTE DE PUNTOS», código 504 → Siigo 28107, lista $ 15.000) queda bloqueada por D24 («Total $ 0 · nada que facturar») pero el panel dice «Cuadra» sin mensaje visible | [CÓDIGO] `emissionEligibility.ts:110` · [MEDIDO] |
+| H-4 | Esas consultas **no se pueden facturar y no salen** de «Listas para facturar»: inflan el contador (38) y distraen | [MEDIDO] |
+| H-5 | `/settings/credentials` **no guarda** las llaves de Siigo; solo prueba. Las llaves reales van en Vercel Producción y requieren Redeploy. La prueba verde del formulario no cambia el banner «No se pudo leer Siigo» | [CÓDIGO] `CredentialsForm.tsx:108` · [MEDIDO] |
+| H-6 | `fallbackItemCode` vacío en producción. Solo aplica a facturas **finalizadas** sin líneas (una «Línea de respaldo» por el total de Provet) | [CÓDIGO] `payloadLineBinding.ts:85`, `emissionEligibility.ts:99` |
+| H-7 | Si Siigo/DIAN aceptan una factura de total $ 0 | **No lo sé** (el código admite líneas de obsequio con `price: 0` + `tax_base`, no una factura entera en cero) |
+
+## 1. Tareas
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Criterio de aceptación |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **O0** | Registrar el plan y los hallazgos | `docs/PLAN_OPERACION_PRODUCCION.md`, `docs/README.md`, `docs/PROJECT_STATE.md` | Haiku | No | ✅ (este commit) |
+| **O1** | Filas `pending`: solo «Sin finalizar en Provet». Sin «Líneas: $0», sin «no cuadran», sin motivo de respaldo ni «+N» por D11/D14. En el cajón de una fila `pending`, sin las alertas de líneas | `src/mappers/emissionEligibility.ts` (≤ 150, hoy 149), `src/components/QueueCells.tsx`, `QueueRowActions.tsx`, `QuickEditDrawer.tsx` (delta ≤ 0, hoy 597) + tests | Sonnet | **Sí** (toca la regla de emisión: debe seguir bloqueando igual) | `pending` ⇒ un solo motivo; filas `closed` idénticas a hoy; `emissionEligibility.test.ts` verde sin editar; test nuevo por D4 + ausencia de D11/D13/D14 en `pending` |
+| **O2** | Total $ 0 con motivo visible: junto al botón y en «Para emitir falta» dice «Total $ 0 · nada que facturar»; la fila gris lo explica; no dice «Cuadra» como si todo estuviera bien | `QuickEditDrawer.tsx` (delta ≤ 0), `QueueRowActions.tsx` + tests | Sonnet | No | Texto visible con total $ 0; sin cambio en filas con total > 0; el botón sigue apagado |
+| **O3** | «Sin cobro» fuera de «Listas para facturar»: consultas `closed` con total $ 0 (sin nota crédito ni reversión) salen del contador y del filtro «Listas» y van a un filtro propio «Sin cobro (N)» | `src/mappers/queueZeroTotal.ts` (nuevo, < 150) + test; `ConsultationQueue.tsx` (delta ≤ 0, hoy 544: la lógica va en el archivo nuevo); `docs/ui/mockups/` | Sonnet | No | 👤 mockup aprobado antes de tocar la UI; tabla de verdad: total 0 ⇒ «Sin cobro»; total 0 con `fullyReversed`/`hasCreditNote` ⇒ como hoy; total > 0 ⇒ «Listas»; contadores suman igual que hoy |
+| **O4** | Formulario de credenciales: tras una prueba **verde**, aviso «Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy» | `src/components/CredentialsForm.tsx` + test | Sonnet | No | Texto solo tras éxito; sin cambio en el resto; no loguea llaves |
+| **O5** | Medir si Siigo **sandbox** acepta una factura de total $ 0 (con línea de obsequio) | `scripts/medir-factura-cero.ts` (nuevo, solo sandbox) | Sonnet | No | 👤 «sí» de Jean y respuesta de la contadora (P-O1) antes. Resultado en `docs/apis/EVIDENCIA_APIS.md` (clase A′: solo cuenta lo medido en datos reales) |
+| **O6** | **Solo si** P-O1 = «sí, se necesita documento» y O5 acepta: habilitar emisión con total $ 0 | `emissionEligibility.ts`, `provetToSiigo.ts` + tests | **Opus** | **Sí** (evidence gate §2) | Evidence gate respondido; payload de contado intacto (`provetToSiigo.contado.golden.test.ts` sin editar) |
+| **O7** | Cierre documental y lista de pendientes manuales | `docs/PROJECT_STATE.md`, `docs/CORTE_PRODUCCION.md`, este plan | Haiku | No | Estado por tarea al día |
+
+**Orden:** `O0 → O1 → O2 → O3` (O3 espera mockup) `→ O4 → O7`. `O5 → O6` solo con P-O1 «sí». O1 y O4 no dependen de nada y pueden ir primero.
+
+## 2. Evidence gate (solo O1 y O6: tocan la ruta de emisión)
+
+| Pregunta | O1 | O6 |
+| :--- | :--- | :--- |
+| 1. ¿Documentado? | Sí: el código documenta que no se leen líneas de `pending` (`route.ts:227`). No se inventa defensa, se quitan avisos | Pendiente: Siigo (`developers.siigo.com`) sobre facturas en cero y obsequios |
+| 2. ¿Endpoint nativo? | `status` de Provet ya decide `pending`/`closed` | Líneas de obsequio (`price: 0` + `tax_base`) ya existen en `provetToSiigo.ts` |
+| 3. ¿Posible en los datos de la clínica? | Sí: medido en #17162 | Sí: control de cortesía medido; **No lo sé** cuántos |
+| 4. Radio de daño | Si la regla fallara, una fila `pending` perdería avisos pero **sigue bloqueada** por D4. Nada nuevo se habilita | Alto: sale a la DIAN un documento en cero que no se anula desde la app |
+
+## 3. Pendientes manuales de Jean (sin tarea de código)
+
+1. **Llaves de Siigo en Vercel Producción:** `SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID=factElectVet`, `SIIGO_API_BASE_URL=https://api.siigo.com`; borrar `SIIGO_BASE_URL` si existe; **Redeploy**. Se comprueba en Ajustes → Conexiones (no en el formulario).
+2. **Código de respaldo** en Ajustes → Mapeo: producto genérico que elija la contadora (H-6). Sin urgencia.
+3. **`DIRECT_EMISSION_ENABLED=true`** y encender «Facturar directo» según la lista de activación de `docs/PLAN_FACTURAR_DIRECTO.md` §12.
+
+## 4. Preguntas abiertas para Jean (se preguntan a la contadora)
+
+| # | Pregunta | Default propuesto |
+| :--- | :--- | :--- |
+| P-O1 | ¿La clínica necesita un documento fiscal por un control gratis (total $ 0), o basta con no facturarlo? | No hace falta: se ejecutan O1–O4 y O7; O5/O6 no se hacen |
+| P-O2 | ¿Qué producto genérico de Siigo se usa como código de respaldo, y con qué nombre/IVA? | Lo define la contadora; sin urgencia |
+| P-O3 | ¿«Sin cobro» como filtro propio (O3) o solo ocultarlas? | Filtro propio, para que recepción pueda revisarlas. **Resuelta 2026-11-17: Jean eligió A (filtro propio)** |
+
+## 5. Modelos
+
+| Modelo | Tareas | Por qué |
+| :--- | :--- | :--- |
+| **Opus** + `/code-review high` | O6 | Habilitaría un documento fiscal en cero: ruta de emisión |
+| **Sonnet** (O1 con `/code-review high`) | O1, O2, O3, O4, O5 | UI y textos; O1 toca la regla pero solo reduce avisos |
+| **Haiku** | O0, O7 | Solo documentación |
+
+## Estado de ejecución
+
+| # | Modelo | `/code-review high` | Estado | Fecha | Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| O0 | Haiku | No | ✅ | 2026-11-16 | este commit |
+| O1 | Sonnet | Sí | ✅ | 2026-11-17 | 9ab9468 |
+| O2 | Sonnet | No | ✅ | 2026-11-17 | este commit |
+| O3 | Sonnet | No | ✅ | 2026-11-17 | este commit |
+| O4 | Sonnet | No | ✅ | 2026-11-17 | este commit |
+| O5 | Sonnet | No | | | |
+| O6 | Opus | Sí | | | |
+| O7 | Haiku | No | ✅ | 2026-11-17 | este commit |

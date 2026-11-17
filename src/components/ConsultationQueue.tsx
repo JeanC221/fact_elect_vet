@@ -21,6 +21,7 @@ import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { displayName } from "@/mappers/displayName";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { NO_UNMAPPED, QUEUE_FILTER_OPTIONS, countByQueueFilter, filterByQueueFilter, isOutsideCutoff, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -54,61 +55,7 @@ interface ConsultationQueueProps {
   connectionIssue?: boolean;
 }
 
-/** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
-export type QueueFilter = "closed" | "pending" | "unmapped" | "siigo" | "outside" | "all";
-export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
-  { id: "closed", label: "Listas para facturar" },
-  { id: "pending", label: "Sin finalizar en Provet" },
-  { id: "unmapped", label: "Falta mapear" },
-  { id: "siigo", label: "Ya facturadas en Siigo" },
-  { id: "outside", label: "Anterior al inicio de la app" },
-  { id: "all", label: "Todas" },
-];
-
-/** F.4 (§19.2-A): finalizada en Provet antes de la fecha de inicio de la app (o sin fecha de finalización): no se factura aquí. */
-export function isOutsideCutoff(row: ConsultationQueueRow): boolean {
-  return row.queueState?.state === "FUERA_DE_CORTE";
-}
-
-/** Hand-made in Siigo Nube (F.7 `one`): out of «Por facturar», listed here so reception can see why a sale has no button. */
-function isInSiigoFilter(row: ConsultationQueueRow): boolean {
-  return !isOutsideCutoff(row) && row.provetStatus === "closed" && isExternallyInvoiced(row);
-}
-
-/** «Por facturar» no cuenta las filas fuera del corte; «Todas» no oculta nada. */
-export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueFilter, unmapped: ReadonlyMap<string, number> = NO_UNMAPPED): ConsultationQueueRow[] {
-  switch (filter) {
-    case "unmapped": return rows.filter((r) => isUnmappedBillable(r, unmapped));
-    case "all": return rows;
-    case "siigo": return rows.filter(isInSiigoFilter);
-    case "outside": return rows.filter(isOutsideCutoff);
-    case "closed": return rows.filter((r) => r.provetStatus === "closed" && !isOutsideCutoff(r) && !isExternallyInvoiced(r));
-    case "pending": return rows.filter((r) => r.provetStatus === "pending");
-  }
-}
-
-const NO_UNMAPPED: ReadonlyMap<string, number> = new Map();
-
-/** Closed in Provet, inside the cutoff, not hand-made in Siigo, and with lines Siigo has no product for. Still counted in «Por facturar». */
-export function isUnmappedBillable(row: ConsultationQueueRow, unmapped: ReadonlyMap<string, number>): boolean {
-  return unmapped.has(row.id) && row.provetStatus === "closed" && !isOutsideCutoff(row) && !isExternallyInvoiced(row);
-}
-
-/** Counts over ALL rows (not the search), so every segment shows how many rows it holds and none disappears silently. */
-export function countByQueueFilter(rows: ConsultationQueueRow[], unmapped: ReadonlyMap<string, number> = NO_UNMAPPED): Record<QueueFilter, number> {
-  let closed = 0;
-  let unmappedCount = 0;
-  let pending = 0;
-  let outside = 0;
-  let siigo = 0;
-  for (const r of rows) {
-    if (isUnmappedBillable(r, unmapped)) unmappedCount++;
-    if (isOutsideCutoff(r)) outside++;
-    else if (r.provetStatus === "closed") { if (isExternallyInvoiced(r)) siigo++; else closed++; }
-    else if (r.provetStatus === "pending") pending++;
-  }
-  return { closed, pending, unmapped: unmappedCount, siigo, outside, all: rows.length };
-}
+export { QUEUE_FILTER_OPTIONS, countByQueueFilter, filterByQueueFilter, isOutsideCutoff, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
 
 export { UNVERIFIED_ROW_TITLE } from "./QueueRowActions";
 
@@ -187,7 +134,7 @@ export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet" }
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
   const n = counts[filter];
-  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
+  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "zero" ? `${n} sin cobro` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
   const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
   return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
 }
@@ -236,6 +183,16 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
       <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin finalizar en Provet">
         <span className="flex flex-col gap-1">
           <span>Las ventas abiertas en Provet aparecen aquí hasta que las finalicen.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
+  if (filter === "zero") {
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin cobro">
+        <span className="flex flex-col gap-1">
+          <span>Aquí aparecen las consultas finalizadas en Provet con total $ 0: no se facturan.</span>
           <span className="text-xs">{auto}</span>
         </span>
       </EmptyState>
@@ -386,12 +343,18 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           label="Filtrar la cola"
           value={queueFilter}
           onChange={(id) => { setQueueFilter(id); setPage(1); }}
-          options={QUEUE_FILTER_OPTIONS.filter((opt) => (opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside") && (opt.id !== "siigo" || counts.siigo > 0 || queueFilter === "siigo") && (opt.id !== "unmapped" || counts.unmapped > 0 || queueFilter === "unmapped")).map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
+          options={QUEUE_FILTER_OPTIONS.filter((opt) => (opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside") && (opt.id !== "siigo" || counts.siigo > 0 || queueFilter === "siigo") && (opt.id !== "zero" || counts.zero > 0 || queueFilter === "zero") && (opt.id !== "unmapped" || counts.unmapped > 0 || queueFilter === "unmapped")).map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
         />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas para facturar».
+          </span>
+        )}
+        {queueFilter === "zero" && (
+          <span className="flex items-center gap-1.5 text-[13px] text-muted">
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Finalizadas en Provet con total $ 0 (p. ej. controles de cortesía). No se facturan. Si alguna debía cobrarse, corríjala en Provet.
           </span>
         )}
         {queueFilter === "siigo" && (
