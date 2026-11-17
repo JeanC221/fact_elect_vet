@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O7 ✅ (2026-11-17)
+- Cierre documental: pendientes manuales de Jean en `docs/CORTE_PRODUCCION.md` («Plan O — pendientes manuales») y estado por tarea al día. O1–O4 y O7 hechas; **O5/O6 no se ejecutan** hasta que la contadora responda P-O1 y Jean dé su «sí».
+
 ### Plan O · O3 ✅ (2026-11-17)
 - Filtro propio «Sin cobro (N)» (opción A, aprobada por Jean con el mockup `17-sin-cobro.html`): las consultas finalizadas con total $ 0, sin nota crédito ni reversión, salen de «Listas para facturar» y van ahí. Detalle en `### Resolved — Plan O · O3`. Siguiente: O7 (Haiku).
 

@@ -52,7 +52,7 @@
 | :--- | :--- | :--- |
 | P-O1 | ¿La clínica necesita un documento fiscal por un control gratis (total $ 0), o basta con no facturarlo? | No hace falta: se ejecutan O1–O4 y O7; O5/O6 no se hacen |
 | P-O2 | ¿Qué producto genérico de Siigo se usa como código de respaldo, y con qué nombre/IVA? | Lo define la contadora; sin urgencia |
-| P-O3 | ¿«Sin cobro» como filtro propio (O3) o solo ocultarlas? | Filtro propio, para que recepción pueda revisarlas |
+| P-O3 | ¿«Sin cobro» como filtro propio (O3) o solo ocultarlas? | Filtro propio, para que recepción pueda revisarlas. **Resuelta 2026-11-17: Jean eligió A (filtro propio)** |
 
 ## 5. Modelos
 
@@ -73,4 +73,4 @@
 | O4 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O5 | Sonnet | No | | | |
 | O6 | Opus | Sí | | | |
-| O7 | Haiku | No | | | |
+| O7 | Haiku | No | ✅ | 2026-11-17 | este commit |

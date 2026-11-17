@@ -228,3 +228,15 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | C-17 | | | |
 | C-18 | | | |
 | C-19 | | | |
+
+## Plan O — pendientes manuales tras el primer uso (2026-11-17)
+
+Código de O1–O4 listo en la rama (ver `docs/PLAN_OPERACION_PRODUCCION.md`, «Estado de ejecución»). Lo que falta es de 👤 Jean y no tiene tarea de código:
+
+| # | Quién | Qué | Cómo se comprueba |
+| :--- | :--- | :--- | :--- |
+| O-m1 | 👤 Jean | Llaves de Siigo en **Vercel Producción**: `SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID=factElectVet`, `SIIGO_API_BASE_URL=https://api.siigo.com`; borrar `SIIGO_BASE_URL` si existe; **Redeploy**. El formulario de Credenciales no las guarda (H-5) | Ajustes → Conexiones en verde (no el formulario) |
+| O-m2 | 👤 Jean + contadora | Código de respaldo (producto genérico de Siigo) en Ajustes → Mapeo (H-6, P-O2). Sin urgencia | Una finalizada sin líneas ya no pide «producto de respaldo» |
+| O-m3 | 👤 Jean | `DIRECT_EMISSION_ENABLED=true` y encender «Facturar directo» según la lista de `docs/PLAN_FACTURAR_DIRECTO.md` §12 | Botón «Facturar» directo en la cola |
+| O-m4 | 👤 Jean → contadora | P-O1: ¿hace falta un documento fiscal por un control gratis ($ 0)? Si «no»: O5 y O6 **no se hacen**. P-O3 ya resuelta: filtro «Sin cobro» (opción A) | Respuesta anotada en el plan |
+
