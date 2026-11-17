@@ -87,3 +87,13 @@ export function classifyQueueFailure(f: QueueFailure): QueueConnectionNotice {
   // 401/403/otros 4xx: su texto es de otra microtarea (14.7); se conserva el del servidor.
   return { ...base, kind: "other", code: "provet_refresh_failed", message: f.serverMessage ?? FALLBACK_MESSAGE, retryable: false };
 }
+
+/** ¿Es un aviso de conexión de la cola (trae `kind`) y no un error de emisión o un vacío diagnosticado? */
+export function isConnectionNotice(e: TranslatedError | QueueConnectionNotice | null): e is QueueConnectionNotice {
+  return e !== null && "kind" in e;
+}
+
+/** Al empezar un reintento el aviso de conexión se conserva: limpiarlo dejaba «ya está facturado» mientras Provet respondía. */
+export function keepConnectionNotice<T extends TranslatedError | QueueConnectionNotice | null>(prev: T): T | null {
+  return isConnectionNotice(prev) ? prev : null;
+}

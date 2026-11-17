@@ -92,4 +92,4 @@
 | O7 | Haiku | No | ✅ | 2026-11-17 | este commit |
 | O8 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O9 | Sonnet | No | ✅ | 2026-11-17 | este commit |
-| O10 | Sonnet | No | ✅ | 2026-11-17 | este commit |
+| O10 | Sonnet | No | ✅ | 2026-11-17 | 312bc4a |

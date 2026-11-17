@@ -489,3 +489,14 @@ describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
     expect(html([row("C1", pending)])).not.toContain("Otras");
   });
 });
+
+describe("ConsultationQueue — vacío con fallo de conexión (429 en producción 2026-11-17)", () => {
+  it("con connectionIssue y sin filas NO dice «ya está facturado»", () => {
+    const m = html([], { connectionIssue: true, isInitialLoading: false });
+    expect(m).toContain("No se pudo traer la lista de consultas");
+    expect(m).not.toContain("ya está facturado");
+  });
+  it("sin connectionIssue el vacío «Todo facturado» sigue igual", () => {
+    expect(html([], { isInitialLoading: false })).toContain("ya está facturado");
+  });
+});
