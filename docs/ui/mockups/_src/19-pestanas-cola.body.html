@@ -1,0 +1,91 @@
+<div class="pg-intro">
+  <h1>O10 · Filtros de la cola: cuatro fijos y «Otras ▾»</h1>
+  <p>Con los datos reales se ven siete filtros a la vez. Tres son consultas del tipo «¿por qué esta fila no tiene botón?» y no se usan a diario: «Sin cobro», «Ya facturadas en Siigo» y «Anterior al inicio de la app». Propuesta: dejar cuatro filtros fijos y meter esas tres en un menú «Otras (N) ▾». <b>No cambia ninguna regla ni dato</b>: solo dónde se dibujan los filtros.</p>
+  <p class="muted">Responda por ID: «P-02 sí», «P-03 cambia X». Números ficticios: 34 + 13 + 3 + 4 + 6 = 60 = «Todas». «Falta mapear» es un subconjunto de «Listas para facturar» (sigue contando allí).</p>
+</div>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">P-01</span><h2>Hoy: siete filtros en la barra</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Con «Falta mapear», «Sin cobro», «Ya facturadas» y «Anterior» con filas, la barra llega a siete botones. Bajo ~1280 px puede pasar a dos líneas.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Ninguna: estado actual.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">34 por facturar · últimos 5 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Sin cobro (3)</button><button>Falta mapear (5)</button><button>Ya facturadas en Siigo (4)</button><button>Anterior al inicio de la app (6)</button><button>Todas (60)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–15</b> de <b>34</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">P-02</span><h2>Cuatro fijos y «Otras (13) ▾»</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Quedan en la barra: <b>Listas para facturar</b>, <b>Sin finalizar en Provet</b>, <b>Falta mapear</b> (bloquea facturar, debe verse sin abrir nada) y <b>Todas</b>.</li><li>«Otras (13)» suma las tres del menú, así que el total sigue a la vista: 3 + 4 + 6.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Lo diario queda a un clic; lo que solo explica por qué una fila no tiene botón queda a dos.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mapper nuevo para las opciones y el menú; <code>ConsultationQueue.tsx</code> con delta ≤ 0 (hoy 507). Los filtros (<code>queueFilters.ts</code>) y sus contadores no cambian.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">34 por facturar · últimos 5 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Falta mapear (5)</button><button>Todas (60)</button><span class="x-more"><button class="mark" aria-haspopup="menu" aria-expanded="false">Otras (13){{I:chev-d}}</button></span></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–15</b> de <b>34</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">P-03</span><h2>El menú abierto</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Tres opciones con su contador y una línea que dice para qué sirve cada una. Solo salen las que tienen filas (como hoy).</li><li>Teclado: Enter abre, flechas mueven, Esc cierra y devuelve el foco al botón. Se cierra al hacer clic fuera.</li></ul></div>
+    <div><b>Por qué</b><ul><li>La línea explicativa evita tener que adivinar qué es «Anterior al inicio de la app».</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mismo patrón del menú «⋯ Más acciones» del Historial (T16): <code>role="menu"</code>, sin librerías nuevas.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">34 por facturar · últimos 5 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" style="overflow:visible"><button aria-pressed="true" style="border-radius:5px 0 0 5px">Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Falta mapear (5)</button><button>Todas (60)</button><span class="x-more"><button aria-haspopup="menu" aria-expanded="true" style="border-radius:0 5px 5px 0">Otras (13){{I:chev-d}}</button><div class="x-menu" role="menu"><button role="menuitem">Ya facturadas en Siigo<span class="n">4</span><small>La clínica ya las facturó a mano en Siigo Nube.</small></button><button role="menuitem">Anterior al inicio de la app<span class="n">6</span><small>Finalizadas antes de la fecha de inicio; se facturan en Siigo.</small></button><button role="menuitem">Sin cobro<span class="n">3</span><small>Total $ 0 (por ejemplo, controles de cortesía). No se facturan.</small></button></div></span></div></div>
+      <div class="x-tablewrap" style="opacity:.55"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:6}}</tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">P-04</span><h2>Una opción elegida desde el menú</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>El botón toma el nombre de la opción elegida («Anterior al inicio de la app (6)») y queda seleccionado; así se sabe qué se está viendo. Las otras dos siguen en el menú.</li><li>La línea explicativa de la opción aparece junto a la barra, igual que hoy.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mismo estado de filtro de hoy: solo cambia la etiqueta del botón.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">6 anteriores al inicio · últimos 5 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Falta mapear (5)</button><button>Todas (60)</button><span class="x-more"><button aria-pressed="true" aria-haspopup="menu" aria-expanded="false">Anterior al inicio de la app (6){{I:chev-d}}</button></span></div><span class="t13 mut row gap4">{{I:info}} Finalizadas en Provet antes de la fecha de inicio de la app. Se facturan en Siigo Nube; aquí no se emiten.</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:6}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–6</b> de <b>6</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">P-05</span><h2>Cuando las tres están en cero</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>«Otras» desaparece de la barra (como hoy desaparecen esas pestañas con 0), salvo que sea la elegida. Con una sola opción con filas, el menú trae solo esa.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Con el corte puesto y pasados cinco días, «Anterior» se vacía sola y la barra queda en los cuatro filtros.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3:yes:34}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">34 por facturar · últimos 5 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Falta mapear (5)</button><button>Todas (47)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:9}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–15</b> de <b>34</b>}}
+    </section></main>
+  </template>
+</section>

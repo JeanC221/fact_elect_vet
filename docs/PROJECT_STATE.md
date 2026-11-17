@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O10 (mockup, 2026-11-17)
+- Mockup `docs/ui/mockups/19-pestanas-cola.html` (P-01…P-05) para agrupar los filtros de la cola: cuatro fijos y «Otras (N) ▾» con Ya facturadas en Siigo, Anterior al inicio y Sin cobro. **Pendiente del visto bueno de Jean**; no se tocó código. Las demás páginas del mockup se regeneraron solo por el enlace nuevo del menú.
+
 ### Plan O · O9 ✅ (2026-11-17)
 - Filtro «Recibos por hacer (N)» en el Historial (mockup `18-recibos.html` R-03/R-04, aprobado): tabla con factura, cliente, paciente, abonar, forma real, emitida y por fila «Abrir Siigo Nube ↗» + «Recibo hecho»; línea con la suma («$… por abonar en N facturas»). Desaparece con 0 salvo seleccionado. Detalle en `### Resolved — Plan O · O9`. Siguiente: O5/O6 siguen en espera de P-O1; el plan O queda sin tareas de código pendientes.
 
