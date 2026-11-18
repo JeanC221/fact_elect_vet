@@ -62,6 +62,7 @@ Todas con la rama y los gates de `.claude/CLAUDE.md`. «Δ ≤ 0» = el archivo,
 | :--- | :--- | :--- |
 | P-NC1 | Una NC de una consulta facturada a mano en Siigo: ¿se muestra en la pestaña con «Hacer en Siigo Nube» (conserva el aviso de vencida) o se oculta? | Se muestra, con el aviso de vencida: la obligación con la DIAN sigue siendo de la clínica |
 | P-NC2 | ¿Se limitan los motivos del cajón a 1, 3 y 4 (NC7) mientras no se resuelva la contradicción de 5/6/7? | No. El default sugerido del cajón ya es 1 y los comerciales (5, 6) son raros |
+| **P-NC2 — decisión de Jean (2026-11-18)** | | **Se deja pendiente hasta la primera NC parcial real** (con el contador, motivo 1 primero). NC7 no se hace; NC6 va por su rama por defecto. Mientras tanto, recepción no emite NC parcial y cualquier descuento comercial (5, 6) se hace en Siigo Nube |
 | P-NC3 | NC5 escribe en el sandbox compartido de Siigo: ¿cuántas corridas se autorizan? | Una por pregunta, cada una con su «sí» de Jean |
 
 ## 5. Modelos
