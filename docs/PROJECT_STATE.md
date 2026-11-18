@@ -1700,6 +1700,12 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Esqueletos en todas las listas que cargan (2026-11-18)
+- **Ya tenían esqueleto:** cola de consultas, historial, notas crédito, catálogo (`TableSkeleton`) y estado del sistema.
+- **Solo giro + texto, ahora esqueleto:** Emisiones bloqueadas (y su sección de notas crédito parciales bloqueadas, que no mostraba nada al cargar), Estado DIAN, Facturas revertidas en Provet, Reparar historial, Auditoría y Pendientes antiguos. Componente nuevo `src/components/ui/PanelSkeleton.tsx` (4 tests nuevos entre él y `AdminPanels.test.ts`): barras del mismo estilo que `TableSkeleton`, `aria-busy`, y el texto de la espera sigue visible (algunas búsquedas tardan un minuto).
+- **No se tocó (no son listas):** fecha de inicio, modo de emisión y estado de guardado del catálogo.
+- **Gates:** `tsc` limpio · `vitest` 238 archivos / 5873 pasan · `next build` OK. `wc -l` de los seis paneles: −1 cada uno (Δ ≤ 0).
+
 ### Cola · esqueleto mientras llega el veredicto del servidor (2026-11-18)
 - **Síntoma (Jean):** al volver del catálogo al menú se veía unos segundos la cola «vieja» y luego la cola con la fecha de corte aplicada.
 - **Causa:** `readQueueCache()` repone las filas de `sessionStorage` sin `queueState` (a propósito: un estado guardado no habla por el servidor). Sin veredicto no se aplica `FUERA_DE_CORTE`, y las filas anteriores al inicio aparecían en «Por facturar» hasta que la consulta viva respondía. No es la regla aplicándose tarde: es que la regla vive en el servidor.

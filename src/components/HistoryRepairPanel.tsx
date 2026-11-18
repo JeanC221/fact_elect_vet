@@ -1,5 +1,6 @@
 "use client";
 
+import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, OctagonX, Search } from "lucide-react";
 import {
@@ -118,9 +119,7 @@ export function HistoryRepairPanel() {
       )}
 
       {isLoading && orphans === null && !failure && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Buscando…
-        </div>
+        <PanelSkeleton rows={4} label="Buscando…" />
       )}
 
       {!isLoading && orphans === null && !failure && (

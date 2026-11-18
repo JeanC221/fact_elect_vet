@@ -1,5 +1,6 @@
 "use client";
 
+import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, CircleHelp, Clock, Info, Loader2, Lock, OctagonX, RefreshCw, ScanSearch } from "lucide-react";
 import {
@@ -309,9 +310,7 @@ export function InvoiceClaimsPanel() {
       {loadProblem && <LoadProblemAlert problem={loadProblem} />}
 
       {isLoading && claims === null && !loadProblem && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Consultando…
-        </div>
+        <PanelSkeleton rows={4} label="Consultando…" />
       )}
 
       {claims !== null && claims.length === 0 && (
@@ -467,6 +466,7 @@ function CreditNoteClaimsSection({ reloadToken, authAlreadyShown }: { reloadToke
       </div>
       {banner && <BannerAlert banner={banner} />}
       {problem && !(authAlreadyShown && problem.kind !== "error") && <LoadProblemAlert problem={problem} />}
+      {claims === null && !problem && <PanelSkeleton rows={2} label="Consultando notas crédito bloqueadas…" />}
       {claims !== null && claims.length === 0 && (
         <Alert tone="ok" icon={<CheckCircle2 className={alertIcon} aria-hidden="true" />} title="No hay notas crédito parciales bloqueadas." />
       )}

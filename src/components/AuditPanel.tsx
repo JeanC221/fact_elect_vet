@@ -1,5 +1,6 @@
 "use client";
 
+import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useState } from "react";
 import { CheckCircle2, HelpCircle, List, Loader2, OctagonX, Search } from "lucide-react";
 import {
@@ -137,9 +138,7 @@ export function AuditPanel() {
       )}
 
       {events === null && !failure && isLoading && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Buscando…
-        </div>
+        <PanelSkeleton rows={6} label="Buscando…" />
       )}
 
       {events && events.length === 0 && (
