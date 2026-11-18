@@ -1702,7 +1702,7 @@ Siigo/Provet reales.
 
 ### Plan NC · NC8 ✅ (2026-11-18)
 - **H-5:** `src/services/browserDownload.ts` (nuevo, 14 líneas): `saveBlob(blob, nombre)` agrega el enlace al DOM, hace clic, lo quita y **difiere** `URL.revokeObjectURL` (`REVOKE_DELAY_MS` = 10 s). `handleDownload` en `src/app/page.tsx` solo llama a `saveBlob` (sin lógica nueva; mensajes y errores intactos).
-- **Tests:** `browserDownload.test.ts` (2): orden append→click→remove sin revoke en el mismo turno; revoke solo tras el reloj falso. RED confirmado (módulo inexistente) → GREEN. Entorno `node` con `document` simulado: el repo no tiene jsdom.
+- **Tests:** `browserDownload.test.ts` (2): orden append→click→remove sin revoke en el mismo turno; revoke solo tras el reloj falso. RED confirmado (módulo inexistente) → GREEN. Con `jsdom` (devDependency nueva, `^31.0.1`) vía `@vitest-environment jsdom`.
 - **Gates:** `tsc` limpio · `vitest` 235 archivos / 5858 pruebas pasan, 166 omitidas · `next build` OK.
 - **`wc -l`:** `page.tsx` 649 → 645 (src/app fuera del límite); `browserDownload.ts` 14.
 
