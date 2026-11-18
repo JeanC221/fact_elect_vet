@@ -155,7 +155,7 @@ describe("changePasswordAction — success", () => {
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
     expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: SESSION_COOKIE_NAME, value: "new-token", httpOnly: true }));
     expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_role", value: "user" }));
-    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana%20P%C3%A9rez" }));
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana Pérez" }));
     expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(changeStaffPassword.mock.invocationCallOrder[0]);
     expect(cookieSet.mock.invocationCallOrder[2]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
 

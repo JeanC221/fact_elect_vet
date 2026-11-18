@@ -190,7 +190,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
     await submit();
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
     expect(cookieSet).toHaveBeenCalledTimes(3);
-    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana%20P%C3%A9rez", httpOnly: false }));
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana Pérez", httpOnly: false }));
     expect(release.mock.invocationCallOrder[0]).toBeLessThan(cookieSet.mock.invocationCallOrder[0]);
     expect(cookieSet.mock.invocationCallOrder[2]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
   });
