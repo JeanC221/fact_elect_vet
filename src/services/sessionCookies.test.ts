@@ -90,9 +90,9 @@ describe("role cookie (client-readable, UI display only)", () => {
 
   it("ida y vuelta con el Set-Cookie real de Next: el navegador lee el nombre tal cual (acentos incluidos)", () => {
     const res = NextResponse.next();
-    res.cookies.set(createNameCookie("Recepción Ñandú"));
+    res.cookies.set(createNameCookie("María Ñandú"));
     const header = res.headers.get("set-cookie") ?? "";
     const sent = header.split(";")[0]; // «vet_name=…» como lo guarda el navegador
-    expect(readSessionLabel(`${sent}; vet_role=user`)).toEqual({ name: "Recepción Ñandú", role: "Recepción" });
+    expect(readSessionLabel(`${sent}; vet_role=user`)).toEqual({ name: "María Ñandú", role: "Recepción" });
   });
 });

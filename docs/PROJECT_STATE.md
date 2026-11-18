@@ -3311,6 +3311,7 @@ already over. Both are queued for a splitting session.
 - **`wc -l`:** nuevos `sessionLabel.ts` 28, `SessionUserBadge.tsx` 15; `sessionCookies.ts` 80 → 101. `NavBar.tsx` 159 → 167 (ya incumplía el límite de 150 antes; no se reinterpreta la regla).
 - **Evidence gate:** no hay guard nuevo: solo presentación, nada fiscal ni de autorización la lee. Radio de daño: si la cookie falta o está dañada, no se pinta el indicador; la sesión y la facturación no cambian. No impide ni detecta una cuenta abierta en varios equipos.
 - **Corrección 2026-11-18 (PR siguiente):** la primera versión codificaba el valor y Next lo codificaba otra vez, y la barra mostraba «Recepci%C3%B3n». Los tests miraban el descriptor, no el `Set-Cookie`; ahora hay un test de ida y vuelta con `NextResponse`. Las sesiones iniciadas con la versión errónea se corrigen al volver a entrar.
+- **Cuentas de puesto (2026-11-18):** si el nombre ya empieza con el rol («Recepción 1», «Administración»), la barra muestra solo el nombre y el muñeco, sin repetir «· Recepción» (`readSessionLabel`, sin acentos ni mayúsculas). Un nombre de persona sigue llevando el rol.
 - **Abierto:** la sesión sigue sin límite por cuenta; un nombre cambiado en `staff_users` se ve distinto hasta el próximo ingreso de esa persona.
 
 ### Resolved — Plan O · O12: tipo de documento sugerido por la forma del número (2026-11-18)
