@@ -1700,6 +1700,12 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC8 ✅ (2026-11-18)
+- **H-5:** `src/services/browserDownload.ts` (nuevo, 14 líneas): `saveBlob(blob, nombre)` agrega el enlace al DOM, hace clic, lo quita y **difiere** `URL.revokeObjectURL` (`REVOKE_DELAY_MS` = 10 s). `handleDownload` en `src/app/page.tsx` solo llama a `saveBlob` (sin lógica nueva; mensajes y errores intactos).
+- **Tests:** `browserDownload.test.ts` (2): orden append→click→remove sin revoke en el mismo turno; revoke solo tras el reloj falso. RED confirmado (módulo inexistente) → GREEN. Entorno `node` con `document` simulado: el repo no tiene jsdom.
+- **Gates:** `tsc` limpio · `vitest` 235 archivos / 5858 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `page.tsx` 649 → 645 (src/app fuera del límite); `browserDownload.ts` 14.
+
 ### Plan NC · Mediciones de NC y decisiones de Jean (2026-11-18)
 - **NC5 ⏸** (sin acceso al sandbox; no se prueba en producción: la NC se timbra y no se borra). Script `probar-nc-parcial-sandbox.ts` listo. **NC6** por su rama por defecto («primera NC parcial real con el contador»). **NC7 no se hace.**
 - **P-NC2 decidida:** motivos 5/6 pendientes hasta la primera NC parcial real; sin NC parcial desde la app hasta entonces; descuentos comerciales y NC parciales, si hace falta, en Siigo Nube.

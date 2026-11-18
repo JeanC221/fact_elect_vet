@@ -85,6 +85,6 @@ Todas con la rama y los gates de `.claude/CLAUDE.md`. «Δ ≤ 0» = el archivo,
 | NC5 | Sonnet | No | ⏸ script listo; sin acceso al sandbox, no medible (§1.22 queda PENDIENTE; las NC reales no se prueban en producción) | 2026-11-18 | ver `git log` |
 | NC6 | Opus | Sí | | | |
 | NC7 | Sonnet | Sí | | | (solo con P-NC2 «sí») |
-| NC8 | Haiku | No | | | |
+| NC8 | Haiku | No | ✅ (hecha con Sonnet, modelo superior) | 2026-11-18 | ver `git log` |
 | NC9 | Sonnet | No | | | |
 | NC10 | Sonnet | No | | | |
