@@ -719,6 +719,17 @@ Medido por Jean con `scripts/medir-frecuencia-nc.ts --dias=365` (solo lectura, v
 Lectura: 66 NC frente a 12.881 facturas ordinarias (≈ 0,5 %), ≈ 5 al mes; **las parciales son la mayoría (39 de 66, ≈ 59 %), ≈ 3 al mes**, y las totales ≈ 2 al mes. «Sin dato»: 0 (4 originales leídas fuera de la ventana). Limitaciones: total/parcial es aproximación por importe, no por líneas (`partialCreditNote.ts`); son NC creadas en Provet, no necesariamente emitidas en Siigo; **el motivo DIAN (1, 3, 4, 5, 6) no se midió: No lo sé**.
 
 
+### 1.24 OBSERVADO (clase A/B) — Motivos de las NC existentes en Siigo producción (2026-11-18)
+
+Medido por Jean con `scripts/medir-motivos-nc-siigo.ts --dias=365` (solo lectura, 1 página, 44 NC, sin tope ni 429; `created_start=2025-11-18`).
+
+- **El listado `GET /v1/credit-notes` SÍ trae `reason`** (44 de 44). Campos del listado: `customer, date, document, id, invoice, invoice_data, items, mail, metadata, name, number, observations, payments, reason, seller, stamp, total`.
+- **Motivos usados en 12 meses: solo 1 (23 NC) y 2 (21 NC).** Ninguna con 3, 4, 5, 6 ni 7.
+- Por mes: de 1 a 7 NC, siempre solo motivos 1 y 2 (detalle en la salida de Jean; no se copia aquí).
+
+Lectura: 44 NC en Siigo frente a 66 en Provet (§1.23): ≈ 22 NC de Provet no tienen NC en Siigo en esa ventana (no investigado: pueden ser NC sin emitir, de otra ventana de fechas, o de facturas anteriores). Las NC de Siigo las hizo el contador a mano: la app nunca ha emitido una. **Los motivos 5, 6 y 7 no se usaron nunca**: la contradicción de §1.8 (¿6 y 7, o 5 y 6?) no afecta la práctica de la clínica. Lo que **sigue sin saberse**: si Siigo acepta `items.taxed_price` en una NC (el listado devuelve lo guardado, no prueba qué acepta el `POST`).
+
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal
