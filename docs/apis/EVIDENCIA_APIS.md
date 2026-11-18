@@ -727,7 +727,9 @@ Medido por Jean con `scripts/medir-motivos-nc-siigo.ts --dias=365` (solo lectura
 - **Motivos usados en 12 meses: solo 1 (23 NC) y 2 (21 NC).** Ninguna con 3, 4, 5, 6 ni 7.
 - Por mes: de 1 a 7 NC, siempre solo motivos 1 y 2 (detalle en la salida de Jean; no se copia aquí).
 
-Lectura: 44 NC en Siigo frente a 66 en Provet (§1.23): ≈ 22 NC de Provet no tienen NC en Siigo en esa ventana (no investigado: pueden ser NC sin emitir, de otra ventana de fechas, o de facturas anteriores). Las NC de Siigo las hizo el contador a mano: la app nunca ha emitido una. **Los motivos 5, 6 y 7 no se usaron nunca**: la contradicción de §1.8 (¿6 y 7, o 5 y 6?) no afecta la práctica de la clínica. Lo que **sigue sin saberse**: si Siigo acepta `items.taxed_price` en una NC (el listado devuelve lo guardado, no prueba qué acepta el `POST`).
+Lectura: 44 NC en Siigo frente a 66 en Provet (§1.23): ≈ 22 NC de Provet no tienen NC en Siigo en esa ventana (no investigado: pueden ser NC sin emitir, de otra ventana de fechas, o de facturas anteriores). Las NC de Siigo las hizo el contador a mano: la app nunca ha emitido una. **Cruce Provet ↔ Siigo (2026-11-18, `scripts/cruzar-nc-provet-siigo.ts`, heurística: mismo importe al centavo y fecha a ≤ 15 días): NO CONCLUYENTE.** 24 pares; 42 NC de Provet y 20 de Siigo sin par. Que 20 de las 44 NC de Siigo tampoco tengan par prueba que la heurística falla: hay NC de Provet con ids consecutivos y misma fecha (p. ej. 3 a 5 el mismo día) que parecen una sola devolución partida en varias NC, frente a una NC de Siigo por el total. «Sin par» **no** significa «sin emitir ante la DIAN». Una NC de Siigo tiene numeración `NC-1-1` (2026-08-19) distinta de la serie `NC-2-*`: no investigado. Sin lista de ids en este documento.
+
+**Los motivos 5, 6 y 7 no se usaron nunca**: la contradicción de §1.8 (¿6 y 7, o 5 y 6?) no afecta la práctica de la clínica. Lo que **sigue sin saberse**: si Siigo acepta `items.taxed_price` en una NC (el listado devuelve lo guardado, no prueba qué acepta el `POST`).
 
 
 ## 2. Provet Cloud
