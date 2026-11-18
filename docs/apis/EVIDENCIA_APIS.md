@@ -695,19 +695,28 @@ Sin corrida todavía. `scripts/probar-nc-parcial-sandbox.ts` está listo y proba
 Aviso: el sandbox no timbra y Siigo exige la factura enviada a la DIAN (`invalid_document`); si ese error tapa la validación de campos el resultado es «no concluyente» y se anota así.
 
 
-### 1.23 OBSERVADO (clase B, validez: la clínica en 2026) — Frecuencia de notas crédito en Provet producción (2026-11-18)
+### 1.23 OBSERVADO (clase B, validez: la clínica en 2025-11 a 2026-11) — Frecuencia de notas crédito en Provet producción (2026-11-18)
 
-Medido por Jean con `scripts/medir-frecuencia-nc.ts` (solo lectura, 60 páginas de `/invoice/`, `invoice_date__gte=2026-08-20`). Se alcanzó el tope de páginas: **agosto está incompleto** (cobertura real ≈ 3 meses).
+Medido por Jean con `scripts/medir-frecuencia-nc.ts --dias=365` (solo lectura, ventanas mensuales, 267 páginas de `/invoice/`, 12.947 documentos, sin tope alcanzado, sin 429). Sustituye la primera corrida (90 días, truncada), cuyo 5/8 no era representativo.
 
-| Mes | Facturas | NC total | NC parcial | NC sin dato |
-| :--- | ---: | ---: | ---: | ---: |
-| 2026-08 (parcial) | 457 | 0 | 1 | 1 |
-| 2026-09 | 1041 | 1 | 0 | 2 |
-| 2026-10 | 1155 | 2 | 1 | 0 |
-| 2026-11 (hasta el 18) | 339 | 0 | 0 | 0 |
-| **Total** | 2992 | 3 | 2 | 3 |
+| Mes | Facturas | NC total | NC parcial |
+| :--- | ---: | ---: | ---: |
+| 2025-11 (desde el 18) | 427 | 3 | 5 |
+| 2025-12 | 1258 | 3 | 7 |
+| 2026-01 | 1104 | 4 | 4 |
+| 2026-02 | 1010 | 1 | 2 |
+| 2026-03 | 1150 | 2 | 3 |
+| 2026-04 | 1050 | 3 | 1 |
+| 2026-05 | 980 | 1 | 2 |
+| 2026-06 | 989 | 3 | 3 |
+| 2026-07 | 1133 | 0 | 2 |
+| 2026-08 | 1152 | 4 | 6 |
+| 2026-09 | 1004 | 1 | 2 |
+| 2026-10 | 1022 | 2 | 1 |
+| 2026-11 (hasta el 18) | 602 | 0 | 1 |
+| **Total** | 12881 | **27** | **39** |
 
-Lectura: 8 NC frente a 2.992 facturas ordinarias (≈ 0,27 %), unas 2–3 al mes; 2 parciales en ≈ 3 meses. «Sin dato» = no se pudo comparar con la original (causa no investigada: **No lo sé**). Total/parcial es aproximación por importe, no por líneas. Incluye NC creadas en Provet, no necesariamente emitidas en Siigo.
+Lectura: 66 NC frente a 12.881 facturas ordinarias (≈ 0,5 %), ≈ 5 al mes; **las parciales son la mayoría (39 de 66, ≈ 59 %), ≈ 3 al mes**, y las totales ≈ 2 al mes. «Sin dato»: 0 (4 originales leídas fuera de la ventana). Limitaciones: total/parcial es aproximación por importe, no por líneas (`partialCreditNote.ts`); son NC creadas en Provet, no necesariamente emitidas en Siigo; **el motivo DIAN (1, 3, 4, 5, 6) no se midió: No lo sé**.
 
 
 ## 2. Provet Cloud
