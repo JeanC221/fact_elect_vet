@@ -683,6 +683,18 @@ Medido por Jean con `scripts/medir-enlace-siigo.ts` (solo lectura, 3 peticiones,
 Consecuencia: la app **no puede armar** el enlace directo a una factura de Siigo Nube. No hay campo del que derivarlo. El enlace de reporte `#/reports/3000/5394?…` lleva números propios de la cuenta y tampoco se hardcodea. Para O8: «Copiar número» y un enlace a la entrada de Siigo Nube (`https://siigonube.siigo.com/`, URL pública del producto, no un ID de cuenta). `public_url` abre la factura pública, no la pantalla del recibo.
 
 
+### 1.22 PENDIENTE (clase A) — Sonda NC parcial en sandbox: `taxed_price` y `reason: 7` (Plan NC · NC5, 2026-11-18)
+
+Sin corrida todavía. `scripts/probar-nc-parcial-sandbox.ts` está listo y probado en sus guardas; cada corrida contra el sandbox requiere el «sí» de Jean (P-NC3).
+
+| Pregunta | Resultado |
+| :--- | :--- |
+| a) ¿`POST /v1/credit-notes` acepta `items.taxed_price`? | **Sin medir** |
+| b) con `reason: 7`, ¿qué responde? | **Sin medir** |
+
+Aviso: el sandbox no timbra y Siigo exige la factura enviada a la DIAN (`invalid_document`); si ese error tapa la validación de campos el resultado es «no concluyente» y se anota así.
+
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC5 🟡 script listo, sin correr (2026-11-18)
+- `scripts/probar-nc-parcial-sandbox.ts` (nuevo, solo SANDBOX): pregunta **a** (¿`POST /v1/credit-notes` acepta `items.taxed_price`?) y **b** (¿qué responde `reason: 7`?), una petición de escritura por pregunta (cupo 2 = `/auth` + 1) y `--catalogos` (2, solo lectura). Guardas antes de la primera petición: `SIIGO_SANDBOX_MODE=true`, usuario `@siigoapi.com`, base exacta `https://api.siigo.com`, cupo en código, sin reintentos, clave nueva por POST, `stamp.send: true` (NC, Res. 000042) y `mail.send: false`. Cada pregunta cambia una sola cosa respecto a lo documentado. Veredicto literal: ACEPTÓ / RECHAZÓ NOMBRANDO EL CAMPO / NO CONCLUYENTE (el `invalid_document` de la DIAN tapa los campos en sandbox).
+- Tests: `src/test/probarNcParcialSandbox.test.ts` (21: guarda de destino, argumentos, payload a/b, flags, cupo, sin reintento ante 500, sin secretos, veredicto). Gates: `tsc` 0 errores · `vitest` 234 archivos / 5856 pasan (11 / 166 omitidos) · `next build` OK.
+- **NO está ✅:** el criterio exige el resultado literal en `EVIDENCIA_APIS.md` §1.22 y cada corrida requiere el «sí» de Jean (P-NC3). §1.22 queda `PENDIENTE`. Sin ejecutar nada contra Siigo.
+- `wc -l`: sin archivos de §1.3 tocados.
+- Falta (👤 Jean): «sí» por pregunta; FV de sandbox (GUID) y ids con `probar-t10-redondeo.ts --catalogos` y `--catalogos` de esta sonda. NC6 depende del resultado.
+
 ### Plan NC · NC4 ✅ (2026-11-18)
 - Ayuda de **Notas crédito** (H-1): «Falta la factura» ahora aclara «consulta posterior al inicio de la app»; paso nuevo «**Hacer en Siigo Nube**: la factura es anterior al inicio… No la emita aquí» (los pasos 4 y 5 viejos se fundieron: tope de 5). Término nuevo `hacer-en-siigo` en el glosario y en `terminos` de la pantalla. Mismo cambio en `docs/ayuda/TEXTOS.md` y `MANTENIMIENTO.md`.
 - **Aprobado por Jean (2026-11-18):** la pantalla `notas` y el término `hacer-en-siigo` pasan a `aprobado`; `pendientesDeRevision()` vuelve a `[]`.
