@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC3 ✅ (2026-11-18)
+- Pantalla de la cola de NC (H-1): el estado `outside_app` ya se pintaba correctamente por la presentación adelantada en NC1 (etiqueta «Hacer en Siigo Nube», tono neutro, mensaje bajo la insignia, y ningún botón: el panel solo ofrece «Ir a la cola» a `needs_invoice`). NC3 no cambia código de producción; añade el test de render que lo fija.
+- Test: `CreditNoteQueuePanel.test.ts` +1 (etiqueta, mensaje, aviso «vencida» conservado, sin «Falta la factura», sin «Ir a la cola»/«Ir a la factura»/«Emitir», sin botón en la tabla aunque se pasen `onGoToQueue` y `onGoToInvoice`). Sin RED posible (el código ya existía); validado por mutación: tratar `outside_app` como `needs_invoice` en el botón lo hace fallar; revertida.
+- Gates: `tsc` 0 errores · `vitest` 233 archivos / 5833 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: `CreditNoteQueuePanel.tsx` 207 → 207; `creditNoteQueueView.ts` 133 → 133 (Δ 0).
+- Siguiente: NC4 (ayuda; sus textos entran `porRevisar`).
+
 ### Plan NC · NC2 ✅ (2026-11-18)
 - `GET /api/credit-note-queue` lee `readBillingStart()` y pasa `billingStart` a `buildCreditNoteQueue` (H-1): ahora `outside_app` sale de verdad. Inicio `null` ⇒ sin cambio. Lectura rota ⇒ el 503 existente `storage_unavailable` con mensaje en español que nombra la fecha de inicio (nunca se interpreta como «sin inicio»; el texto crudo del error queda en el log).
 - Contrato: el `z.enum` y la etiqueta ya estaban desde NC1; NC2 añade el test de contrato del esquema del cliente (`outside_app` aceptado, estado inventado ⇒ `null`; presentación neutra, sin acción).
