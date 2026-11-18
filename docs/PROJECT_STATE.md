@@ -1702,7 +1702,7 @@ Siigo/Provet reales.
 
 ### Plan NC · NC10 ✅ (2026-11-18)
 - **H-7:** `QueueEmpty` sale de `ConsultationQueue.tsx` a `src/components/QueueEmptyState.tsx` (nuevo, 106 líneas). Con «Por facturar» vacío y `counts.outside` > 0, el texto dice «No hay consultas finalizadas después del inicio de la app. N anteriores al inicio se facturan en Siigo Nube.» en lugar de «Todo lo finalizado en Provet ya está facturado» (que se mantiene con `outside` = 0). Los demás filtros, la búsqueda y el error de conexión, intactos.
-- **Texto pendiente del «sí» de Jean** (criterio del plan): si no lo aprueba, se revierte esa frase; la extracción no cambia.
+- **Texto aprobado por Jean** (2026-11-18, en sesión).
 - **Tests:** `QueueEmptyState.test.ts` (6); RED confirmado (módulo inexistente) → GREEN. Los de `ConsultationQueue.test.ts` sin editar.
 - **Gates:** `tsc` limpio · `vitest` 236 archivos / 5865 pruebas pasan, 166 omitidas · `next build` OK.
 - **`wc -l`:** `ConsultationQueue.tsx` 502 → 404 (Δ < 0); `QueueEmptyState.tsx` 106.
