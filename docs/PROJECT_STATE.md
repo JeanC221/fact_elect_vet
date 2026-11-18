@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O12 ✅ (2026-11-18)
+- El tipo de documento de una persona se sugiere por la forma del número (`identificationGuess.ts`): prefijo `PPT` ⇒ PPT, `PEP` ⇒ PEP, `dígitos-dígito` con DV que cuadra ⇒ NIT; lo demás, CC como antes. Solo sugerencia (el cajón la preselecciona; el esquema estricto no cambia) y el número pasa tal cual. Detalle en `### Resolved — Plan O · O12`.
+
 ### Cola: aviso de conexión (429) ya no se borra al reintentar ✅ (2026-11-17)
 - Causa (por código, **no medida en navegador**): `revalidate` hacía `setFetchError(null)` al empezar cada consulta; con `PROVET_SYNC_WINDOW_DAYS=15` la consulta tarda y, con la lista vacía, `connectionIssue` pasaba a falso y `QueueEmpty` mostraba «Todo lo finalizado en Provet ya está facturado». `fetchError` sí trae `kind` y la condición de page.tsx era correcta mientras el aviso existía.
 - Arreglo: `keepConnectionNotice`/`isConnectionNotice` (`queueConnectionNotice.ts`); el aviso se conserva al empezar el reintento y se limpia solo cuando llega una lista buena. Tests: `queueConnectionNotice.test.ts`, `ConsultationQueue.test.ts`. Sin cambios en emisión ni servidor. Gates verdes.
@@ -3296,6 +3299,15 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Plan O · O12: tipo de documento sugerido por la forma del número (2026-11-18)
+- **Por qué:** Provet no trae tipo de documento del cliente (solo `id_number` / `vat_number`; EVIDENCIA §1.x, medido en sandbox). `inferIdentification` proponía CC para toda persona y un `PPT5201128` salía «Documento del cliente inválido» (visto en producción 2026-11-18); `901496663-1` con el cliente como persona, igual.
+- **Qué:** `guessIdentificationType(número, "CC")` (`identificationGuess.ts`, nuevo): `^PPT\w+` ⇒ PPT, `^PEP\w+` ⇒ PEP, `\d{3,13}-\d` con DV válido (`parseNitInput`) ⇒ NIT; lo demás y todo lo que ya no es CC, sin tocar. `inferIdentification` la llama solo en la rama de persona. El número **no se modifica** (si Siigo/DIAN piden el PPT sin el prefijo, es un cambio de una línea). Código 48 del PPT: **confirmado** en el Anexo técnico de la factura electrónica de venta v1.9 (Res. DIAN 000165 de 2023, texto que aportó Jean, histórico de cambios, 13.2.1: «Se incluye el código 48 PPT (Permiso Protección Temporal)»). Campo del número (`cbc:CompanyID`, FAK21): 3..30 caracteres, «No se deben colocar 0 a la izquierda», «Los caracteres alfabéticos únicamente para adquirientes extranjeros o en el exterior»; NIT sin DV (el DV va en `@schemeID`). El anexo **no dice** si un PPT lleva o no el prefijo «PPT»; la tabla de tipos de documento vive en un Excel de la Caja de Herramientas DIAN, no en el texto. Ceros a la izquierda: la regla de validación de ese campo (FAK21, tipo «R» = rechazo, p. 376) solo rechaza si el ID **no viene informado** («ID de adquiriente no Informado»); lo de «no se deben colocar 0 a la izquierda» es una observación de la descripción del campo, no una regla de rechazo (revisado solo FAK21, no toda la tabla). La app no quita ceros (`cleanIdChars` solo limpia puntos, guiones y espacios); no se toca nada. Búsquedas web: sin hallazgos sobre rechazos por ceros.
+- **Tests:** `identificationGuess.test.ts` (nuevo, 20: formas, no-casos, lo sugerido pasa el esquema estricto) y 1 caso en `provetToQueue.test.ts`. RED confirmado antes.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 230 archivos ✔ (11 saltados), 5805 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l` antes → después:** `provetToQueue.ts` 277 → 271. Nuevo: `identificationGuess.ts` 26.
+- **Evidence gate:** no aplica (sugerencia, ningún guard nuevo: no bloquea ni habilita nada que el esquema estricto no decidiera ya). Radio de daño: un tipo mal sugerido se corrige en el cajón, como antes.
+- **Abierto:** confirmar con la contadora si el PPT va con o sin el prefijo «PPT»; medir en producción cuántos clientes caen en cada caso.
 
 ### Resolved — Plan O · O10: filtros de la cola agrupados (2026-11-17)
 - **Qué:** `queueFilterGroups.ts` (nuevo, puro: fijos, menú, «Otras (N)» = suma de las tres, nombre del botón si una está elegida, desaparece con 0 salvo seleccionada) y `QueueFilterBar.tsx` (nuevo: barra + menú `role="menu"`; Enter/Espacio abre, flechas mueven, Esc cierra y devuelve el foco, clic fuera cierra). `ConsultationQueue.tsx` solo cambia el bloque del `SegmentedControl` por `<QueueFilterBar>`. `SegmentedControl`: si el valor no está entre sus opciones (la vista elegida está en el menú) ninguna se marca, antes marcaba la primera. **Sin cambios en `queueFilters.ts`, contadores, reglas ni servidor.**
