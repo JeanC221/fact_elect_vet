@@ -683,6 +683,55 @@ Medido por Jean con `scripts/medir-enlace-siigo.ts` (solo lectura, 3 peticiones,
 Consecuencia: la app **no puede armar** el enlace directo a una factura de Siigo Nube. No hay campo del que derivarlo. El enlace de reporte `#/reports/3000/5394?…` lleva números propios de la cuenta y tampoco se hardcodea. Para O8: «Copiar número» y un enlace a la entrada de Siigo Nube (`https://siigonube.siigo.com/`, URL pública del producto, no un ID de cuenta). `public_url` abre la factura pública, no la pantalla del recibo.
 
 
+### 1.22 PENDIENTE (clase A) — Sonda NC parcial en sandbox: `taxed_price` y `reason: 7` (Plan NC · NC5, 2026-11-18)
+
+Sin corrida todavía. `scripts/probar-nc-parcial-sandbox.ts` está listo y probado en sus guardas; cada corrida contra el sandbox requiere el «sí» de Jean (P-NC3).
+
+| Pregunta | Resultado |
+| :--- | :--- |
+| a) ¿`POST /v1/credit-notes` acepta `items.taxed_price`? | **Sin medir** |
+| b) con `reason: 7`, ¿qué responde? | **Sin medir** |
+
+Aviso: el sandbox no timbra y Siigo exige la factura enviada a la DIAN (`invalid_document`); si ese error tapa la validación de campos el resultado es «no concluyente» y se anota así.
+
+
+### 1.23 OBSERVADO (clase B, validez: la clínica en 2025-11 a 2026-11) — Frecuencia de notas crédito en Provet producción (2026-11-18)
+
+Medido por Jean con `scripts/medir-frecuencia-nc.ts --dias=365` (solo lectura, ventanas mensuales, 267 páginas de `/invoice/`, 12.947 documentos, sin tope alcanzado, sin 429). Sustituye la primera corrida (90 días, truncada), cuyo 5/8 no era representativo.
+
+| Mes | Facturas | NC total | NC parcial |
+| :--- | ---: | ---: | ---: |
+| 2025-11 (desde el 18) | 427 | 3 | 5 |
+| 2025-12 | 1258 | 3 | 7 |
+| 2026-01 | 1104 | 4 | 4 |
+| 2026-02 | 1010 | 1 | 2 |
+| 2026-03 | 1150 | 2 | 3 |
+| 2026-04 | 1050 | 3 | 1 |
+| 2026-05 | 980 | 1 | 2 |
+| 2026-06 | 989 | 3 | 3 |
+| 2026-07 | 1133 | 0 | 2 |
+| 2026-08 | 1152 | 4 | 6 |
+| 2026-09 | 1004 | 1 | 2 |
+| 2026-10 | 1022 | 2 | 1 |
+| 2026-11 (hasta el 18) | 602 | 0 | 1 |
+| **Total** | 12881 | **27** | **39** |
+
+Lectura: 66 NC frente a 12.881 facturas ordinarias (≈ 0,5 %), ≈ 5 al mes; **las parciales son la mayoría (39 de 66, ≈ 59 %), ≈ 3 al mes**, y las totales ≈ 2 al mes. «Sin dato»: 0 (4 originales leídas fuera de la ventana). Limitaciones: total/parcial es aproximación por importe, no por líneas (`partialCreditNote.ts`); son NC creadas en Provet, no necesariamente emitidas en Siigo; **el motivo DIAN (1, 3, 4, 5, 6) no se midió: No lo sé**.
+
+
+### 1.24 OBSERVADO (clase A/B) — Motivos de las NC existentes en Siigo producción (2026-11-18)
+
+Medido por Jean con `scripts/medir-motivos-nc-siigo.ts --dias=365` (solo lectura, 1 página, 44 NC, sin tope ni 429; `created_start=2025-11-18`).
+
+- **El listado `GET /v1/credit-notes` SÍ trae `reason`** (44 de 44). Campos del listado: `customer, date, document, id, invoice, invoice_data, items, mail, metadata, name, number, observations, payments, reason, seller, stamp, total`.
+- **Motivos usados en 12 meses: solo 1 (23 NC) y 2 (21 NC).** Ninguna con 3, 4, 5, 6 ni 7.
+- Por mes: de 1 a 7 NC, siempre solo motivos 1 y 2 (detalle en la salida de Jean; no se copia aquí).
+
+Lectura: 44 NC en Siigo frente a 66 en Provet (§1.23): ≈ 22 NC de Provet no tienen NC en Siigo en esa ventana (no investigado: pueden ser NC sin emitir, de otra ventana de fechas, o de facturas anteriores). Las NC de Siigo las hizo el contador a mano: la app nunca ha emitido una. **Cruce Provet ↔ Siigo (2026-11-18, `scripts/cruzar-nc-provet-siigo.ts`, heurística: mismo importe al centavo y fecha a ≤ 15 días): NO CONCLUYENTE.** 24 pares; 42 NC de Provet y 20 de Siigo sin par. Que 20 de las 44 NC de Siigo tampoco tengan par prueba que la heurística falla: hay NC de Provet con ids consecutivos y misma fecha (p. ej. 3 a 5 el mismo día) que parecen una sola devolución partida en varias NC, frente a una NC de Siigo por el total. «Sin par» **no** significa «sin emitir ante la DIAN». Una NC de Siigo tiene numeración `NC-1-1` (2026-08-19) distinta de la serie `NC-2-*`: no investigado. Sin lista de ids en este documento.
+
+**Los motivos 5, 6 y 7 no se usaron nunca**: la contradicción de §1.8 (¿6 y 7, o 5 y 6?) no afecta la práctica de la clínica. Lo que **sigue sin saberse**: si Siigo acepta `items.taxed_price` en una NC (el listado devuelve lo guardado, no prueba qué acepta el `POST`).
+
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

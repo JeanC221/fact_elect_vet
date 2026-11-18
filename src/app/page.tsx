@@ -41,6 +41,7 @@ import {
   type TranslatedError,
   type QuickAction,
 } from "@/services/errorTranslator";
+import { saveBlob } from "@/services/browserDownload";
 import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/apiClient";
 import { annulmentToastTone, dianCheckToastTone } from "@/components/toastTones";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
@@ -398,12 +399,7 @@ export default function HomePage() {
         throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? `Error al descargar el ${format.toUpperCase()}.`, res.status);
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${isCreditNote ? "nota-credito" : "factura"}-${readableName}.${format}`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `${isCreditNote ? "nota-credito" : "factura"}-${readableName}.${format}`);
       showToast(`${format.toUpperCase()} de la ${isCreditNote ? "nota crédito" : "factura"} ${readableName} descargado con éxito.`, "ok");
     } catch {
       // M-33: the translator's «No se pudo emitir la factura…» is about emitting, not downloading: say what failed.

@@ -1700,6 +1700,72 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC10 ✅ (2026-11-18)
+- **H-7:** `QueueEmpty` sale de `ConsultationQueue.tsx` a `src/components/QueueEmptyState.tsx` (nuevo, 106 líneas). Con «Por facturar» vacío y `counts.outside` > 0, el texto dice «No hay consultas finalizadas después del inicio de la app. N anteriores al inicio se facturan en Siigo Nube.» en lugar de «Todo lo finalizado en Provet ya está facturado» (que se mantiene con `outside` = 0). Los demás filtros, la búsqueda y el error de conexión, intactos.
+- **Texto aprobado por Jean** (2026-11-18, en sesión).
+- **Tests:** `QueueEmptyState.test.ts` (6); RED confirmado (módulo inexistente) → GREEN. Los de `ConsultationQueue.test.ts` sin editar.
+- **Gates:** `tsc` limpio · `vitest` 236 archivos / 5865 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `ConsultationQueue.tsx` 502 → 404 (Δ < 0); `QueueEmptyState.tsx` 106.
+
+### Plan NC · NC9 ✅ (2026-11-18)
+- **H-6:** `SIIGO_DOWNLOAD_TIMEOUT_MS` 30 s → 45 s en `src/services/siigoApi.ts` (relaja un límite; ningún guard nuevo). La ruta de descarga sigue usando `min(timeout, restante)` con presupuesto de 55 s y `maxDuration` 60, así que el total no pasa de 55 s.
+- **Tests:** `maxDuration.test.ts` (+1): la constante es 45 000 y ≤ `DOWNLOAD_BUDGET_MS`; RED confirmado (era 30 000). `[format]/route.test.ts`: el tope pinado en 30 000 pasa a 45 000 (razón en el comentario) y se agrega `timeoutMs ≤ remainingMs()`.
+- **Gates:** `tsc` limpio · `vitest` 235 archivos / 5859 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `siigoApi.ts` 380 → 380 (Δ 0).
+
+### Plan NC · NC8 ✅ (2026-11-18)
+- **H-5:** `src/services/browserDownload.ts` (nuevo, 14 líneas): `saveBlob(blob, nombre)` agrega el enlace al DOM, hace clic, lo quita y **difiere** `URL.revokeObjectURL` (`REVOKE_DELAY_MS` = 10 s). `handleDownload` en `src/app/page.tsx` solo llama a `saveBlob` (sin lógica nueva; mensajes y errores intactos).
+- **Tests:** `browserDownload.test.ts` (2): orden append→click→remove sin revoke en el mismo turno; revoke solo tras el reloj falso. RED confirmado (módulo inexistente) → GREEN. Con `jsdom` (devDependency nueva, `^31.0.1`) vía `@vitest-environment jsdom`.
+- **Gates:** `tsc` limpio · `vitest` 235 archivos / 5858 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `page.tsx` 649 → 645 (src/app fuera del límite); `browserDownload.ts` 14.
+
+### Plan NC · Mediciones de NC y decisiones de Jean (2026-11-18)
+- **NC5 ⏸** (sin acceso al sandbox; no se prueba en producción: la NC se timbra y no se borra). Script `probar-nc-parcial-sandbox.ts` listo. **NC6** por su rama por defecto («primera NC parcial real con el contador»). **NC7 no se hace.**
+- **P-NC2 decidida:** motivos 5/6 pendientes hasta la primera NC parcial real; sin NC parcial desde la app hasta entonces; descuentos comerciales y NC parciales, si hace falta, en Siigo Nube.
+- **Frecuencia (EVIDENCIA §1.23, Provet, 12 meses, `medir-frecuencia-nc.ts`):** 66 NC / 12.881 facturas (≈ 0,5 %), ≈ 5 al mes; 27 totales, **39 parciales (≈ 3 al mes)**. Total/parcial por importe.
+- **Motivos (§1.24, Siigo, `medir-motivos-nc-siigo.ts`):** 44 NC en 12 meses, solo motivo **1 (23)** y **2 (21)**; nunca 3–7. H-3 no afecta la práctica.
+- **Cruce Provet↔Siigo (`cruzar-nc-provet-siigo.ts`): no concluyente** (24 pares; la heurística por importe falla, hay devoluciones partidas en varias NC de Provet). No se sabe si hay NC sin emitir ante la DIAN: tema para el contador.
+- **Abierto:** H-2 (`taxed_price` en NC parcial, solo se cierra con una NC real). **Pendientes de código independientes:** NC8, NC9, NC10.
+- Scripts nuevos (solo lectura, sin salida en git): `medir-frecuencia-nc.ts`, `medir-motivos-nc-siigo.ts`, `cruzar-nc-provet-siigo.ts`.
+
+### Plan NC · NC5 ⏸ script listo, sin correr: sin acceso al sandbox (2026-11-18)
+- `scripts/probar-nc-parcial-sandbox.ts` (nuevo, solo SANDBOX): pregunta **a** (¿`POST /v1/credit-notes` acepta `items.taxed_price`?) y **b** (¿qué responde `reason: 7`?), una petición de escritura por pregunta (cupo 2 = `/auth` + 1) y `--catalogos` (2, solo lectura). Guardas antes de la primera petición: `SIIGO_SANDBOX_MODE=true`, usuario `@siigoapi.com`, base exacta `https://api.siigo.com`, cupo en código, sin reintentos, clave nueva por POST, `stamp.send: true` (NC, Res. 000042) y `mail.send: false`. Cada pregunta cambia una sola cosa respecto a lo documentado. Veredicto literal: ACEPTÓ / RECHAZÓ NOMBRANDO EL CAMPO / NO CONCLUYENTE (el `invalid_document` de la DIAN tapa los campos en sandbox).
+- Tests: `src/test/probarNcParcialSandbox.test.ts` (21: guarda de destino, argumentos, payload a/b, flags, cupo, sin reintento ante 500, sin secretos, veredicto). Gates: `tsc` 0 errores · `vitest` 234 archivos / 5856 pasan (11 / 166 omitidos) · `next build` OK.
+- **NO está ✅:** el criterio exige el resultado literal en `EVIDENCIA_APIS.md` §1.22 y cada corrida requiere el «sí» de Jean (P-NC3). §1.22 queda `PENDIENTE`. Sin ejecutar nada contra Siigo.
+- `wc -l`: sin archivos de §1.3 tocados.
+- **Decisión de Jean (2026-11-18):** no tiene acceso al sandbox y no se prueba en producción (la NC se timbra ante la DIAN y no se borra). NC5 queda ⏸; NC6 irá por su rama por defecto («primera NC parcial real con el contador presente»). Si recupera el sandbox: «sí» por pregunta; FV de sandbox (GUID) y ids con `probar-t10-redondeo.ts --catalogos` y `--catalogos` de esta sonda. NC6 depende del resultado.
+
+### Plan NC · NC4 ✅ (2026-11-18)
+- Ayuda de **Notas crédito** (H-1): «Falta la factura» ahora aclara «consulta posterior al inicio de la app»; paso nuevo «**Hacer en Siigo Nube**: la factura es anterior al inicio… No la emita aquí» (los pasos 4 y 5 viejos se fundieron: tope de 5). Término nuevo `hacer-en-siigo` en el glosario y en `terminos` de la pantalla. Mismo cambio en `docs/ayuda/TEXTOS.md` y `MANTENIMIENTO.md`.
+- **Aprobado por Jean (2026-11-18):** la pantalla `notas` y el término `hacer-en-siigo` pasan a `aprobado`; `pendientesDeRevision()` vuelve a `[]`.
+- Tests: `ayuda.test.ts` +1 (RED→GREEN) y la lista de `pendientesDeRevision()` vuelve a `[]` tras la aprobación. Gates: `tsc` 0 errores · `vitest` 233 archivos / 5834 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: sin archivos de §1.3 tocados (`ayuda.ts` 411 → 414, fuera del límite de 150: `src/content` no está en su alcance).
+- Siguiente: NC5 (script de medición sandbox).
+
+### Plan NC · NC3 ✅ (2026-11-18)
+- Pantalla de la cola de NC (H-1): el estado `outside_app` ya se pintaba correctamente por la presentación adelantada en NC1 (etiqueta «Hacer en Siigo Nube», tono neutro, mensaje bajo la insignia, y ningún botón: el panel solo ofrece «Ir a la cola» a `needs_invoice`). NC3 no cambia código de producción; añade el test de render que lo fija.
+- Test: `CreditNoteQueuePanel.test.ts` +1 (etiqueta, mensaje, aviso «vencida» conservado, sin «Falta la factura», sin «Ir a la cola»/«Ir a la factura»/«Emitir», sin botón en la tabla aunque se pasen `onGoToQueue` y `onGoToInvoice`). Sin RED posible (el código ya existía); validado por mutación: tratar `outside_app` como `needs_invoice` en el botón lo hace fallar; revertida.
+- Gates: `tsc` 0 errores · `vitest` 233 archivos / 5833 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: `CreditNoteQueuePanel.tsx` 207 → 207; `creditNoteQueueView.ts` 133 → 133 (Δ 0).
+- Siguiente: NC4 (ayuda; sus textos entran `porRevisar`).
+
+### Plan NC · NC2 ✅ (2026-11-18)
+- `GET /api/credit-note-queue` lee `readBillingStart()` y pasa `billingStart` a `buildCreditNoteQueue` (H-1): ahora `outside_app` sale de verdad. Inicio `null` ⇒ sin cambio. Lectura rota ⇒ el 503 existente `storage_unavailable` con mensaje en español que nombra la fecha de inicio (nunca se interpreta como «sin inicio»; el texto crudo del error queda en el log).
+- Contrato: el `z.enum` y la etiqueta ya estaban desde NC1; NC2 añade el test de contrato del esquema del cliente (`outside_app` aceptado, estado inventado ⇒ `null`; presentación neutra, sin acción).
+- Tests RED→GREEN: `route.test.ts` +4 (outside_app, sin inicio, con claim sigue `ready`, lectura rota ⇒ 503) y `creditNoteQueueView.test.ts` +2. Gates: `tsc` 0 errores · `vitest` 233 archivos / 5832 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: `creditNoteQueueView.ts` 133 → 133 (sin cambio); `route.ts` 106 (src/app, fuera del límite).
+- NC1 + NC2 ya van juntos: el estado queda activo. Siguiente: NC3.
+
+### Plan NC · NC1 ✅ (2026-11-18)
+- Nuevo estado `outside_app` en la cola de notas crédito (H-1): sin `invoice_claims` y con todas las facturas ordinarias de la consulta **finalizadas (status 3) antes de `billing_start_at`** ⇒ «La factura de la consulta #X es anterior al inicio de la app… Haga la nota crédito allí.» Fail closed: inicio `null`/ausente, fecha ilegible o solo-fecha, borrador, o cualquier factura posterior ⇒ `needs_invoice` como hoy. Conserva el aviso de vencida.
+- Archivos: `creditNoteOutsideApp.ts` (34, nuevo) + test; `creditNoteBusinessDays.ts` (25, nuevo; `businessDaysElapsed` extraído, re-exportado); `creditNoteQueue.ts` 253 → 237 (Δ < 0); `creditNoteQueueView.ts` 132 → 133 (solo `z.enum` y etiqueta «Hacer en Siigo Nube», adelantado de NC2/NC3 porque `tsc` lo exige).
+- Inerte hasta NC2: la ruta aún no pasa `billingStart`. No mergear NC1 sin NC2.
+- Evidence gate: (1) documentado: `billingCutoff.ts`/AUDIT §19; (2) campo nativo `invoice_date`; (3) posible: facturación a mano previa (Fase F); (4) radio bajo: solo cambia texto y quita un botón que no podía emitir.
+- Gates: `tsc` limpio · `vitest` 5826 pasan, 166 omitidos (233 archivos) · `next build` OK. `/code-review high`: 7 hallazgos; corregidos 2 (reuso de `ordinary`, prueba de frontera), el resto omitidos o sin cambio.
+
+### Plan NC · NC0 ✅ (2026-11-18)
+- Revisión de lectura de notas crédito, anulación y descargas: sin errores que emitan mal; siete hallazgos (H-1…H-7) y diez tareas en `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md`, **pendiente de aprobación de Jean** (prefijo `NC`, registrado en la skill `subtarea`). Lo más relevante: la cola de NC no conoce la fecha de inicio (H-1) y la NC parcial usa `taxed_price` sin verificar contra Siigo (H-2). Nada de código tocado.
+
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.
 

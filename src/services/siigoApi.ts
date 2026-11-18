@@ -310,7 +310,7 @@ export type SiigoDocumentKind = "invoice" | "credit_note" | "partial_credit_note
 export type SiigoFileFormat = "pdf" | "xml";
 
 /** Budget of one download: covers the request AND reading the body. */
-export const SIIGO_DOWNLOAD_TIMEOUT_MS = 30_000;
+export const SIIGO_DOWNLOAD_TIMEOUT_MS = 45_000;
 
 const MIME: Record<SiigoFileFormat, string> = { pdf: "application/pdf", xml: "application/xml" };
 

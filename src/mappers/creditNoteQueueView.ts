@@ -24,7 +24,7 @@ const lineSchema = z.object({
 const itemSchema = z.object({
   provetCreditNoteId: z.string().min(1),
   consultationId: z.string().min(1),
-  state: z.enum(["ready", "needs_invoice", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown", "rejected"]),
+  state: z.enum(["ready", "needs_invoice", "outside_app", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown", "rejected"]),
   message: z.string(),
   siigoInvoiceId: z.string().nullable(),
   totalCents: z.number().int().nullable(),
@@ -57,6 +57,7 @@ export interface StatePresentation {
 const STATES: Record<CreditNoteQueueState, StatePresentation> = {
   ready: { label: "Lista para emitir", tone: "ok", actionable: true },
   needs_invoice: { label: "Falta la factura", tone: "warning", actionable: false },
+  outside_app: { label: "Hacer en Siigo Nube", tone: "neutral", actionable: false },
   invoice_blocked: { label: "Factura bloqueada", tone: "warning", actionable: false },
   full_reversal: { label: "Es devolución total", tone: "warning", actionable: false },
   invalid: { label: "Revisar en Provet", tone: "danger", actionable: false },

@@ -1,5 +1,7 @@
 import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
+import { businessDaysElapsed } from "@/mappers/creditNoteBusinessDays";
+import { isInvoicedBeforeAppStart, OUTSIDE_APP_MESSAGE } from "@/mappers/creditNoteOutsideApp";
 import {
   analyzeProvetCreditNote,
   findFullReversal,
@@ -29,6 +31,7 @@ import {
 export type CreditNoteQueueState =
   | "ready"
   | "needs_invoice"
+  | "outside_app"
   | "invoice_blocked"
   | "full_reversal"
   | "invalid"
@@ -80,33 +83,13 @@ export interface CreditNoteQueueInput {
   now: Date;
   /** Start of `PROVET_SYNC_WINDOW_DAYS`, for the pre-app-history filter only. */
   windowStart: Date;
+  /** `app_settings.billing_start_at`. `null`/absent ⇒ no `outside_app` (NC1). */
+  billingStart?: Date | null;
   /** Business days after which a pending credit note turns `overdue`. */
   alertBusinessDays: number;
 }
 
-const COLOMBIA_OFFSET_MS = 5 * 60 * 60 * 1000; // UTC-5, no DST
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Whole Bogotá calendar day index (days since epoch) of an instant. */
-const bogotaDay = (d: Date): number => Math.floor((d.getTime() - COLOMBIA_OFFSET_MS) / DAY_MS);
-
-/**
- * Mon–Fri days strictly after `from`'s Bogotá day, up to and including
- * `to`'s. Colombian public holidays are NOT excluded, on purpose: counting a
- * holiday as a business day can only make the alert fire EARLIER, never later
- * — the safe direction for an alert against silent over-declaration.
- */
-export function businessDaysElapsed(from: Date, to: Date): number {
-  const start = bogotaDay(from);
-  const end = bogotaDay(to);
-  let count = 0;
-  for (let day = start + 1; day <= end; day++) {
-    // Day 0 (1970-01-01) was a Thursday → (day + 4) % 7: 0 = Sunday, 6 = Saturday.
-    const weekday = (day + 4) % 7;
-    if (weekday !== 0 && weekday !== 6) count++;
-  }
-  return count;
-}
+export { businessDaysElapsed };
 
 /**
  * The credit note's date. `invoice_date` is Provet's accounting date
@@ -213,7 +196,8 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (!invoiceClaim) {
-      push("needs_invoice", `Facture primero la consulta #${consultationId}.`);
+      if (isInvoicedBeforeAppStart(ordinary, input.billingStart)) push("outside_app", OUTSIDE_APP_MESSAGE(consultationId));
+      else push("needs_invoice", `Facture primero la consulta #${consultationId}.`);
       continue;
     }
     if (invoiceClaim.status !== "emitted") {

@@ -53,6 +53,21 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Ir a la cola");
   });
 
+  it("NC3 · anterior al inicio: «Hacer en Siigo Nube», tono neutro, mensaje y ningún botón", () => {
+    const msg = "La factura de la consulta #47741 es anterior al inicio de la app (se facturó en Siigo Nube). Haga la nota crédito allí.";
+    const out = item("7741", { state: "outside_app", message: msg, siigoInvoiceId: null, alert: "overdue", businessDaysPending: 5 });
+    const m = html({ data: data([out]), onGoToQueue: () => {}, onGoToInvoice: () => {} });
+    expect(creditNoteBadgeTone(out)).toBe("neutral");
+    expect(m).toContain("Hacer en Siigo Nube");
+    expect(m).toContain(msg);
+    expect(m).toContain("1 vencida");
+    expect(m).not.toContain("Falta la factura");
+    expect(m).not.toContain("Ir a la cola");
+    expect(m).not.toContain("Ir a la factura");
+    expect(m).not.toContain("Emitir nota crédito");
+    expect(m.slice(m.indexOf("<tbody"))).not.toContain("<button");
+  });
+
   it("sin cliente conocido muestra «—», no un hueco", () => {
     expect(html({ data: data([item("5")]) })).toContain("text-muted\">—</span>");
   });

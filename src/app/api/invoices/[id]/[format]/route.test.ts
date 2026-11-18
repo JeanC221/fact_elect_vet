@@ -190,6 +190,9 @@ describe("GET /api/invoices/[id]/[format] — kind resolved from the database", 
     const deadline = vi.mocked(getSiigoAccessToken).mock.calls[0][1];
     expect(deadline?.remainingMs()).toBeGreaterThan(50_000);
     const timeoutMs = vi.mocked(fetchDocumentFile).mock.calls[0][5] as number;
-    expect(timeoutMs).toBeLessThanOrEqual(30_000);
+    // NC9 (H-6): per-download timeout raised 30 s -> 45 s (a PDF took 19.4 s once).
+    // Still min(timeout, remaining budget), so it never exceeds the 55 s route budget.
+    expect(timeoutMs).toBeLessThanOrEqual(45_000);
+    expect(timeoutMs).toBeLessThanOrEqual(deadline!.remainingMs());
   });
 });

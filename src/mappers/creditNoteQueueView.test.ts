@@ -30,6 +30,20 @@ const item = (over: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => (
   ...over,
 });
 
+describe("NC2 — outside_app en el esquema del cliente", () => {
+  const raw = (state: string) => ({
+    items: [{ ...item({ state: state as never, siigoInvoiceId: null, totalCents: null, lines: [] }) }],
+    meta: { alertBusinessDays: 3, overdue: 0 },
+  });
+  it("acepta outside_app y rechaza un estado desconocido", () => {
+    expect(parseCreditNoteQueueResponse(raw("outside_app"))?.items[0].state).toBe("outside_app");
+    expect(parseCreditNoteQueueResponse(raw("inventado"))).toBeNull();
+  });
+  it("lo presenta neutro y sin acción", () => {
+    expect(creditNoteStatePresentation("outside_app")).toEqual({ label: "Hacer en Siigo Nube", tone: "neutral", actionable: false });
+  });
+});
+
 describe("parseCreditNoteQueueResponse", () => {
   it("accepts the route's shape", () => {
     const parsed = parseCreditNoteQueueResponse({ items: [item()], meta: { alertBusinessDays: 3, overdue: 0 } });
