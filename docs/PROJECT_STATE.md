@@ -1700,6 +1700,15 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · Mediciones de NC y decisiones de Jean (2026-11-18)
+- **NC5 ⏸** (sin acceso al sandbox; no se prueba en producción: la NC se timbra y no se borra). Script `probar-nc-parcial-sandbox.ts` listo. **NC6** por su rama por defecto («primera NC parcial real con el contador»). **NC7 no se hace.**
+- **P-NC2 decidida:** motivos 5/6 pendientes hasta la primera NC parcial real; sin NC parcial desde la app hasta entonces; descuentos comerciales y NC parciales, si hace falta, en Siigo Nube.
+- **Frecuencia (EVIDENCIA §1.23, Provet, 12 meses, `medir-frecuencia-nc.ts`):** 66 NC / 12.881 facturas (≈ 0,5 %), ≈ 5 al mes; 27 totales, **39 parciales (≈ 3 al mes)**. Total/parcial por importe.
+- **Motivos (§1.24, Siigo, `medir-motivos-nc-siigo.ts`):** 44 NC en 12 meses, solo motivo **1 (23)** y **2 (21)**; nunca 3–7. H-3 no afecta la práctica.
+- **Cruce Provet↔Siigo (`cruzar-nc-provet-siigo.ts`): no concluyente** (24 pares; la heurística por importe falla, hay devoluciones partidas en varias NC de Provet). No se sabe si hay NC sin emitir ante la DIAN: tema para el contador.
+- **Abierto:** H-2 (`taxed_price` en NC parcial, solo se cierra con una NC real). **Pendientes de código independientes:** NC8, NC9, NC10.
+- Scripts nuevos (solo lectura, sin salida en git): `medir-frecuencia-nc.ts`, `medir-motivos-nc-siigo.ts`, `cruzar-nc-provet-siigo.ts`.
+
 ### Plan NC · NC5 ⏸ script listo, sin correr: sin acceso al sandbox (2026-11-18)
 - `scripts/probar-nc-parcial-sandbox.ts` (nuevo, solo SANDBOX): pregunta **a** (¿`POST /v1/credit-notes` acepta `items.taxed_price`?) y **b** (¿qué responde `reason: 7`?), una petición de escritura por pregunta (cupo 2 = `/auth` + 1) y `--catalogos` (2, solo lectura). Guardas antes de la primera petición: `SIIGO_SANDBOX_MODE=true`, usuario `@siigoapi.com`, base exacta `https://api.siigo.com`, cupo en código, sin reintentos, clave nueva por POST, `stamp.send: true` (NC, Res. 000042) y `mail.send: false`. Cada pregunta cambia una sola cosa respecto a lo documentado. Veredicto literal: ACEPTÓ / RECHAZÓ NOMBRANDO EL CAMPO / NO CONCLUYENTE (el `invalid_document` de la DIAN tapa los campos en sandbox).
 - Tests: `src/test/probarNcParcialSandbox.test.ts` (21: guarda de destino, argumentos, payload a/b, flags, cupo, sin reintento ante 500, sin secretos, veredicto). Gates: `tsc` 0 errores · `vitest` 234 archivos / 5856 pasan (11 / 166 omitidos) · `next build` OK.
