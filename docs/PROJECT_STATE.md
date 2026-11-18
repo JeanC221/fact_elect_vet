@@ -1700,6 +1700,12 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC9 ✅ (2026-11-18)
+- **H-6:** `SIIGO_DOWNLOAD_TIMEOUT_MS` 30 s → 45 s en `src/services/siigoApi.ts` (relaja un límite; ningún guard nuevo). La ruta de descarga sigue usando `min(timeout, restante)` con presupuesto de 55 s y `maxDuration` 60, así que el total no pasa de 55 s.
+- **Tests:** `maxDuration.test.ts` (+1): la constante es 45 000 y ≤ `DOWNLOAD_BUDGET_MS`; RED confirmado (era 30 000). `[format]/route.test.ts`: el tope pinado en 30 000 pasa a 45 000 (razón en el comentario) y se agrega `timeoutMs ≤ remainingMs()`.
+- **Gates:** `tsc` limpio · `vitest` 235 archivos / 5859 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `siigoApi.ts` 380 → 380 (Δ 0).
+
 ### Plan NC · NC8 ✅ (2026-11-18)
 - **H-5:** `src/services/browserDownload.ts` (nuevo, 14 líneas): `saveBlob(blob, nombre)` agrega el enlace al DOM, hace clic, lo quita y **difiere** `URL.revokeObjectURL` (`REVOKE_DELAY_MS` = 10 s). `handleDownload` en `src/app/page.tsx` solo llama a `saveBlob` (sin lógica nueva; mensajes y errores intactos).
 - **Tests:** `browserDownload.test.ts` (2): orden append→click→remove sin revoke en el mismo turno; revoke solo tras el reloj falso. RED confirmado (módulo inexistente) → GREEN. Con `jsdom` (devDependency nueva, `^31.0.1`) vía `@vitest-environment jsdom`.

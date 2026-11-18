@@ -44,6 +44,16 @@ describe("document download route maxDuration", () => {
     expect(mod.maxDuration).toBe(60);
     expect(mod.DOWNLOAD_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
   });
+
+  // NC9 (H-6): a PDF took 19.4 s in one measured run, so 30 s left little margin.
+  // The route uses min(timeout, remaining budget), so a larger per-request
+  // timeout can never push the total past DOWNLOAD_BUDGET_MS.
+  it("NC9 — the per-download timeout is 45 s and never exceeds the route budget", async () => {
+    const mod = await import("./invoices/[id]/[format]/route");
+    const { SIIGO_DOWNLOAD_TIMEOUT_MS } = await import("@/services/siigoApi");
+    expect(SIIGO_DOWNLOAD_TIMEOUT_MS).toBe(45_000);
+    expect(SIIGO_DOWNLOAD_TIMEOUT_MS).toBeLessThanOrEqual(mod.DOWNLOAD_BUDGET_MS);
+  });
 });
 
 describe("light queue-state route maxDuration", () => {
