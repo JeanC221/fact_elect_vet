@@ -90,7 +90,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 ---
 
-## Notas crédito ⚑ *(NC4, 2026-11-18: por revisar, espera el «sí» de Jean)*
+## Notas crédito ⚑ *(NC4, aprobado por Jean 2026-11-18)*
 **Para qué sirve:** aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.
 
 **Cómo se usa**
@@ -273,7 +273,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Sincronizar catálogos** | Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**. |
 | **Emisiones bloqueadas** ⚑ | Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura. |
 | **Puesto** | Cada computador que usa la app a la vez. |
-| **Hacer en Siigo Nube** ⚑ *(NC4, por revisar)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí. |
+| **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí. |
 
 ---
 

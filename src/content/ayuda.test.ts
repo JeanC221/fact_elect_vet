@@ -148,9 +148,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: solo NC4, 2026-11-18)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; NC4 aprobado el 2026-11-18)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:notas", "termino:hacer-en-siigo"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("Plan NC · NC4: «Falta la factura» y «Hacer en Siigo Nube» se explican por separado", () => {

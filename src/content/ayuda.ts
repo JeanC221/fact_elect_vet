@@ -171,8 +171,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "notas",
     audiencia: "recepcion",
     titulo: "Notas crédito",
-    // NC4 (2026-11-18): textos nuevos, esperan el «sí» de Jean.
-    estado: "porRevisar",
+    // NC4: textos nuevos, aprobados por Jean el 2026-11-18.
+    estado: "aprobado",
     fiscal: true,
     paraQue: "Aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.",
     pasos: [
@@ -359,8 +359,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
   { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
-  // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Pendiente del «sí» de Jean.
-  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "porRevisar", fiscal: true },
+  // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Aprobado por Jean el 2026-11-18.
+  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 
 // ── Consulta (todo lo que la interfaz muestra pasa por aquí: los «porRevisar» nunca salen) ──────────────────────
