@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC1 ✅ (2026-11-18)
+- Nuevo estado `outside_app` en la cola de notas crédito (H-1): sin `invoice_claims` y con todas las facturas ordinarias de la consulta **finalizadas (status 3) antes de `billing_start_at`** ⇒ «La factura de la consulta #X es anterior al inicio de la app… Haga la nota crédito allí.» Fail closed: inicio `null`/ausente, fecha ilegible o solo-fecha, borrador, o cualquier factura posterior ⇒ `needs_invoice` como hoy. Conserva el aviso de vencida.
+- Archivos: `creditNoteOutsideApp.ts` (34, nuevo) + test; `creditNoteBusinessDays.ts` (25, nuevo; `businessDaysElapsed` extraído, re-exportado); `creditNoteQueue.ts` 253 → 237 (Δ < 0); `creditNoteQueueView.ts` 132 → 133 (solo `z.enum` y etiqueta «Hacer en Siigo Nube», adelantado de NC2/NC3 porque `tsc` lo exige).
+- Inerte hasta NC2: la ruta aún no pasa `billingStart`. No mergear NC1 sin NC2.
+- Evidence gate: (1) documentado: `billingCutoff.ts`/AUDIT §19; (2) campo nativo `invoice_date`; (3) posible: facturación a mano previa (Fase F); (4) radio bajo: solo cambia texto y quita un botón que no podía emitir.
+- Gates: `tsc` limpio · `vitest` 5826 pasan, 166 omitidos (233 archivos) · `next build` OK. `/code-review high`: 7 hallazgos; corregidos 2 (reuso de `ordinary`, prueba de frontera), el resto omitidos o sin cambio.
+
 ### Plan NC · NC0 ✅ (2026-11-18)
 - Revisión de lectura de notas crédito, anulación y descargas: sin errores que emitan mal; siete hallazgos (H-1…H-7) y diez tareas en `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md`, **pendiente de aprobación de Jean** (prefijo `NC`, registrado en la skill `subtarea`). Lo más relevante: la cola de NC no conoce la fecha de inicio (H-1) y la NC parcial usa `taxed_price` sin verificar contra Siigo (H-2). Nada de código tocado.
 

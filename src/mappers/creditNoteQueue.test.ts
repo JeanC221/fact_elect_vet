@@ -94,6 +94,33 @@ describe("buildCreditNoteQueue — states", () => {
     expect(item.siigoInvoiceId).toBeNull();
   });
 
+  describe("NC1 — outside_app (invoice made by hand before the app's start)", () => {
+    const START = new Date("2026-09-10T00:00:00Z");
+    const before = inv({ ...ORIGINAL, invoice_date: "2026-09-05T10:00:00-05:00" });
+    const after = inv({ ...ORIGINAL, invoice_date: "2026-09-12T10:00:00-05:00" });
+    const run = (o: Partial<CreditNoteQueueInput>) => only(input({ invoiceClaims: [], ...o }));
+
+    it("no claim + finalized invoice before the start → outside_app, overdue notice kept", () => {
+      const item = run({ invoices: [before, nc(-100)], billingStart: START });
+      expect(item.state).toBe("outside_app");
+      expect(item.message).toBe("La factura de la consulta #7 es anterior al inicio de la app (se facturó en Siigo Nube). Haga la nota crédito allí.");
+      expect(item.siigoInvoiceId).toBeNull();
+      expect(item.lines).toEqual([]);
+      expect(item.alert).toBe("pending");
+      expect(run({ invoices: [before, nc(-100)], billingStart: START, now: new Date("2026-09-30T17:00:00Z") }).alert).toBe("overdue");
+    });
+    it("after the start, unreadable date, null/absent start → needs_invoice as today", () => {
+      expect(run({ invoices: [after, nc(-100)], billingStart: START }).state).toBe("needs_invoice");
+      expect(run({ invoices: [inv({ ...ORIGINAL, invoice_date: "2026-09-05" }), nc(-100)], billingStart: START }).state).toBe("needs_invoice");
+      expect(run({ invoices: [before, nc(-100)], billingStart: null }).state).toBe("needs_invoice");
+      expect(run({ invoices: [before, nc(-100)] }).state).toBe("needs_invoice");
+    });
+    it("with an invoice_claims row → as today, even if Provet's date is before the start", () => {
+      const claimed = { invoiceClaims: [{ consultationId: "7", status: "emitted", invoiceId: "GUID-50" }] };
+      expect(run({ invoices: [before, nc(-100)], billingStart: START, ...claimed }).state).toBe("ready");
+    });
+  });
+
   it("§8.2: FULL reversal and no invoice emitted → excluded (no sale, nothing to emit)", () => {
     expect(buildCreditNoteQueue(input({ invoiceClaims: [], invoices: [ORIGINAL, nc(-300)], rows: FULL_ROWS }))).toEqual([]);
   });

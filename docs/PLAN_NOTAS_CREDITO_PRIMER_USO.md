@@ -1,6 +1,6 @@
 # Plan NC — Notas crédito, anulación y descargas: hallazgos de la revisión previa al primer uso
 
-- **Fecha:** 2026-11-18. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente de aprobación de Jean** (hasta que esta línea diga «aprobado por Jean» no se ejecuta ninguna tarea). Ejecución: `/subtarea NC<n>`. Prefijo `NC` = *Notas Crédito*; no confundir con los `N*` de las auditorías antiguas.
+- **Fecha:** 2026-11-18. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean** (2026-11-18; defaults de §4). Ejecución: `/subtarea NC<n>`. Prefijo `NC` = *Notas Crédito*; no confundir con los `N*` de las auditorías antiguas.
 - **Origen:** revisión de lectura del código de anulación total, nota crédito parcial, bloqueos, cola de notas crédito, descargas y consulta DIAN (2026-11-18, sin ejecutar nada contra Siigo ni Provet). Ningún hallazgo emite un documento mal: dos son de operación y contrato, el resto menores.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **[MEDIDO]** visto en una corrida real, con su fuente · **No lo sé**.
 
@@ -77,7 +77,7 @@ Todas con la rama y los gates de `.claude/CLAUDE.md`. «Δ ≤ 0» = el archivo,
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | NC0 | Haiku | No | ✅ | 2026-11-18 | este commit |
-| NC1 | Sonnet | Sí | | | |
+| NC1 | Sonnet | Sí | ✅ | 2026-11-18 | ver `git log` |
 | NC2 | Sonnet | No | | | |
 | NC3 | Sonnet | No | | | |
 | NC4 | Sonnet | No | | | |
