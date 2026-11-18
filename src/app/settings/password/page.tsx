@@ -14,7 +14,7 @@ import { sessionUserId } from "@/services/sessionToken";
 import { clientIpKey } from "@/services/clientIp";
 import { writeAuditEvent } from "@/services/auditLog";
 import { schedule } from "@/services/withAudit";
-import { SESSION_COOKIE_NAME, createRoleCookie, createSessionCookie } from "@/services/sessionCookies";
+import { SESSION_COOKIE_NAME, createNameCookie, createRoleCookie, createSessionCookie } from "@/services/sessionCookies";
 
 /** The session of the request, or `null`. A `staff_users` failure propagates (→ `error.tsx`). */
 async function currentSession() {
@@ -75,6 +75,7 @@ export default async function PasswordPage() {
     // reissue it so THIS session goes on. redirect() stays outside the try.
     (await cookies()).set(createSessionCookie(result.token));
     (await cookies()).set(createRoleCookie(result.admin));
+    (await cookies()).set(createNameCookie(result.displayName));
     const vercelId = (await headers()).get("x-vercel-id");
     schedule(() => writeAuditEvent({ ...describePasswordChanged(result.admin, result.userId), vercel_id: vercelId }));
     // L-10: señal para el aviso «Contraseña cambiada» en el Inicio.

@@ -14,6 +14,7 @@ import { recordLoginFailure, writeAuditEvent } from "@/services/auditLog";
 import { schedule } from "@/services/withAudit";
 import {
   SESSION_COOKIE_NAME,
+  createNameCookie,
   createRoleCookie,
   createSessionCookie,
 } from "@/services/sessionCookies";
@@ -56,11 +57,13 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     let sessionToken: string;
     let isAdmin: boolean;
     let userId: string;
+    let displayName: string;
     try {
       const result = await authenticate(parsed.data.email, parsed.data.password);
       sessionToken = result.token;
       isAdmin = result.admin;
       userId = result.userId;
+      displayName = result.displayName;
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_credentials") {
         // The reservation already counts this failure.
@@ -78,6 +81,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     // redirect() throws NEXT_REDIRECT — must stay outside the try/catch above.
     (await cookies()).set(createSessionCookie(sessionToken));
     (await cookies()).set(createRoleCookie(isAdmin));
+    (await cookies()).set(createNameCookie(displayName));
     // Only once the session exists; after() still runs when redirect() throws.
     const vercelId = (await headers()).get("x-vercel-id");
     schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));

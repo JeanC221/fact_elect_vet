@@ -25,6 +25,9 @@
  */
 export const SESSION_COOKIE_NAME = "vet_session";
 export const ROLE_COOKIE_NAME = "vet_role";
+/** Nombre de la persona, solo para mostrarlo en la barra (legible por el navegador, como `vet_role`). */
+export const NAME_COOKIE_NAME = "vet_name";
+const NAME_MAX_CHARS = 60;
 export const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8h — see A-3 note above
 
 /** Cookie descriptor for a freshly issued session token (secure flags applied). */
@@ -77,4 +80,22 @@ export function clearRoleCookie() {
     path: "/",
     maxAge: 0,
   };
+}
+
+/** Client-readable name cookie (UI display only — never an authorization input). */
+export function createNameCookie(displayName: string) {
+  return {
+    name: NAME_COOKIE_NAME,
+    value: encodeURIComponent(displayName.trim().slice(0, NAME_MAX_CHARS)),
+    httpOnly: false,
+    sameSite: "strict" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  };
+}
+
+/** Cookie descriptor that expires the name cookie immediately on logout. */
+export function clearNameCookie() {
+  return { ...createNameCookie(""), value: "", maxAge: 0 };
 }
