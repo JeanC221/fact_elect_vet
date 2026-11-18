@@ -10,7 +10,8 @@ Regla: la ayuda se edita **en el mismo PR** que el cambio de la app que la desac
 | Nombre de un botón o estado (p. ej. «Facturar», «Por facturar», «Ver motivo y qué hacer») | Los `**…**` que lo citan en `pasos`/`fallas`/`globo` y el `termino` del glosario | Sí (negrita y nombre de glosario deben existir literal en `src/`) |
 | Un estado nuevo de la cola (`QueueStateBadge.tsx`, `queueState.ts`) | Glosario (+ `terminos` de «cola») | No: revisar a mano |
 | Un estado nuevo del Historial/DIAN (`StatusBadge.tsx`, `mappers/dianStatus.ts`) | Glosario (+ `terminos` de «historial») | No |
-| Un estado nuevo de notas crédito (`creditNoteQueueView.ts`) | Pantalla «notas» (`fallas`) y glosario | No |
+| Un estado nuevo de notas crédito (`creditNoteQueueView.ts`) | Pantalla «notas» (`pasos`/`fallas`) y glosario. Hoy: «Falta la factura» y «Hacer en Siigo Nube» (`outside_app`) | Parcial (negritas y nombre del glosario) |
+| Regla de `outside_app` (`creditNoteOutsideApp.ts`: factura anterior al inicio) | Pantalla «notas» (paso 3 y 4) y glosario «Hacer en Siigo Nube» | No |
 | Pasos de emitir (`QuickEditDrawer.tsx`: campos, «Para emitir falta:», atajos) | Pantalla «facturar» | Parcial (negritas) |
 | Plazo de 3 días hábiles (`CREDIT_NOTE_ALERT_BUSINESS_DAYS`, `creditNoteQueue.ts`) | Glosario «Vencida» | No |
 | Tiempos de reintento/consulta a la DIAN (5 min…72 h), 30 min de «sin confirmar», 1 h en «Esperando respuesta» | Pantallas «cola» e «historial» (`fallas`) | No |

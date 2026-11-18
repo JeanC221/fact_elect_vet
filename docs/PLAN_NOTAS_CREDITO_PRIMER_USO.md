@@ -80,7 +80,7 @@ Todas con la rama y los gates de `.claude/CLAUDE.md`. «Δ ≤ 0» = el archivo,
 | NC1 | Sonnet | Sí | ✅ | 2026-11-18 | ver `git log` |
 | NC2 | Sonnet | No | ✅ | 2026-11-18 | ver `git log` |
 | NC3 | Sonnet | No | ✅ | 2026-11-18 | ver `git log` |
-| NC4 | Sonnet | No | | | |
+| NC4 | Sonnet | No | ✅ (textos `porRevisar`) | 2026-11-18 | ver `git log` |
 | NC5 | Sonnet | No | | | |
 | NC6 | Opus | Sí | | | |
 | NC7 | Sonnet | Sí | | | (solo con P-NC2 «sí») |

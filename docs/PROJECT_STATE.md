@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC4 ✅ (2026-11-18)
+- Ayuda de **Notas crédito** (H-1): «Falta la factura» ahora aclara «consulta posterior al inicio de la app»; paso nuevo «**Hacer en Siigo Nube**: la factura es anterior al inicio… No la emita aquí» (los pasos 4 y 5 viejos se fundieron: tope de 5). Término nuevo `hacer-en-siigo` en el glosario y en `terminos` de la pantalla. Mismo cambio en `docs/ayuda/TEXTOS.md` y `MANTENIMIENTO.md`.
+- **Pendiente de Jean:** la pantalla `notas` y el término `hacer-en-siigo` entran `porRevisar` (la pantalla completa se oculta, «Texto en revisión», hasta el «sí»). Pasan a `aprobado` solo con su «sí».
+- Tests: `ayuda.test.ts` +1 (RED→GREEN) y la lista de `pendientesDeRevision()` ahora es `["pantalla:notas","termino:hacer-en-siigo"]`. Gates: `tsc` 0 errores · `vitest` 233 archivos / 5834 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: sin archivos de §1.3 tocados (`ayuda.ts` 411 → 414, fuera del límite de 150: `src/content` no está en su alcance).
+- Siguiente: NC5 (script de medición sandbox).
+
 ### Plan NC · NC3 ✅ (2026-11-18)
 - Pantalla de la cola de NC (H-1): el estado `outside_app` ya se pintaba correctamente por la presentación adelantada en NC1 (etiqueta «Hacer en Siigo Nube», tono neutro, mensaje bajo la insignia, y ningún botón: el panel solo ofrece «Ir a la cola» a `needs_invoice`). NC3 no cambia código de producción; añade el test de render que lo fija.
 - Test: `CreditNoteQueuePanel.test.ts` +1 (etiqueta, mensaje, aviso «vencida» conservado, sin «Falta la factura», sin «Ir a la cola»/«Ir a la factura»/«Emitir», sin botón en la tabla aunque se pasen `onGoToQueue` y `onGoToInvoice`). Sin RED posible (el código ya existía); validado por mutación: tratar `outside_app` como `needs_invoice` en el botón lo hace fallar; revertida.

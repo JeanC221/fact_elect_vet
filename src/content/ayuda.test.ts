@@ -148,9 +148,19 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; D7 aprobado el 2026-11-16)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: solo NC4, 2026-11-18)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:notas", "termino:hacer-en-siigo"]);
+  });
+
+  it("Plan NC · NC4: «Falta la factura» y «Hacer en Siigo Nube» se explican por separado", () => {
+    const notas = PANTALLAS.find((p) => p.id === "notas")!;
+    const texto = [...notas.pasos, ...notas.fallas].join(" ");
+    expect(texto).toMatch(/\*\*Falta la factura\*\*.*posterior/);
+    expect(texto).toMatch(/\*\*Hacer en Siigo Nube\*\*.*anterior al inicio.*No la emita aquí/);
+    expect(notas.terminos).toContain("hacer-en-siigo");
+    expect(terminoPorId("hacer-en-siigo")?.termino).toBe("Hacer en Siigo Nube");
+    expect(CODIGO).toContain("Hacer en Siigo Nube");
   });
 
   it("Plan D · D7: los globos nuevos están aprobados y salen en la cola", () => {

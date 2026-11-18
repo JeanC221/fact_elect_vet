@@ -171,22 +171,23 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "notas",
     audiencia: "recepcion",
     titulo: "Notas crédito",
-    estado: "aprobado",
+    // NC4 (2026-11-18): textos nuevos, esperan el «sí» de Jean.
+    estado: "porRevisar",
     fiscal: true,
     paraQue: "Aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.",
     pasos: [
       "Pulse **Actualizar**. La lista no se actualiza sola.",
       "Empiece por las que dicen **Vencida**.",
-      "Si dice **Falta la factura**, pulse **Ir a la cola** y facture primero.",
-      "Pulse **Emitir nota crédito**.",
-      "Revise el motivo y confirme.",
+      "Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.",
+      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el contador. No la emita aquí.",
+      "En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.",
     ],
     fallas: [
       "Dice **Es devolución total**: anule la factura desde el **Historial**.",
       "Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise a administración.",
       "Dice **Rechazada por la DIAN**: avise a administración.",
     ],
-    terminos: ["nota-credito", "vencida"],
+    terminos: ["nota-credito", "vencida", "hacer-en-siigo"],
   },
   {
     id: "entrar",
@@ -358,6 +359,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
   { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
+  // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Pendiente del «sí» de Jean.
+  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "porRevisar", fiscal: true },
 ];
 
 // ── Consulta (todo lo que la interfaz muestra pasa por aquí: los «porRevisar» nunca salen) ──────────────────────
