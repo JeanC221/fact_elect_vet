@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
+import { readBillingStart } from "@/services/billingStartStore";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { alertBusinessDays, buildCreditNoteQueue, creditNoteConsultationToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { extractId } from "@/mappers/provetToQueue";
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   let invoiceClaims: InvoiceClaimLookup[];
   let creditNoteClaims: CreditNoteClaimLookup[];
+  let billingStart: Date | null;
   try {
     const result = await getPool().query<{ consultation_id: string; status: string; invoice_id: string | null }>(
       "SELECT consultation_id, status, invoice_id FROM invoice_claims",
@@ -51,8 +53,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       lastError: c.lastError,
       siigoCreditNoteId: c.siigoCreditNoteId,
     }));
+    // NC2 — an unreadable start throws (→ 503 below): never read as "no start saved".
+    const { billingStartAt } = await readBillingStart();
+    billingStart = billingStartAt === null ? null : new Date(billingStartAt);
   } catch (err) {
-    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos para armar la cola de notas crédito. Reintente.");
+    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos (notas crédito o fecha de inicio de la app) para armar la cola de notas crédito. Reintente.");
   }
 
   try {
@@ -87,6 +92,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       creditNoteClaims,
       now,
       windowStart,
+      billingStart,
       alertBusinessDays: threshold,
     });
     return NextResponse.json({

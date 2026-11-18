@@ -78,7 +78,7 @@ Todas con la rama y los gates de `.claude/CLAUDE.md`. «Δ ≤ 0» = el archivo,
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | NC0 | Haiku | No | ✅ | 2026-11-18 | este commit |
 | NC1 | Sonnet | Sí | ✅ | 2026-11-18 | ver `git log` |
-| NC2 | Sonnet | No | | | |
+| NC2 | Sonnet | No | ✅ | 2026-11-18 | ver `git log` |
 | NC3 | Sonnet | No | | | |
 | NC4 | Sonnet | No | | | |
 | NC5 | Sonnet | No | | | |

@@ -12,7 +12,13 @@ vi.mock("@/services/creditNoteClaims", async () => {
   return { ...actual, listCreditNoteClaims: vi.fn() };
 });
 
+vi.mock("@/services/billingStartStore", async () => {
+  const actual = await vi.importActual<typeof import("@/services/billingStartStore")>("@/services/billingStartStore");
+  return { ...actual, readBillingStart: vi.fn() };
+});
+
 import { GET } from "./route";
+import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
 import { alertBusinessDays } from "@/mappers/creditNoteQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
@@ -92,6 +98,7 @@ beforeEach(() => {
   process.env.PROVET_BASE_URL = B;
   queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: "7", status: "emitted", invoice_id: "GUID-50" }] });
   vi.mocked(listCreditNoteClaims).mockResolvedValue([]);
+  vi.mocked(readBillingStart).mockResolvedValue({ billingStartAt: null, updatedAt: "2026-01-01T00:00:00.000Z", updatedByName: null });
   vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
 });
 afterEach(() => {
@@ -184,6 +191,46 @@ describe("GET /api/credit-note-queue", () => {
     const res = await get();
     expect(res.status).toBe(502);
     expect((await res.json()).error.code).toBe("request_failed");
+  });
+});
+
+describe("GET /api/credit-note-queue — NC2: fecha de inicio (outside_app)", () => {
+  // Invoice 50 finalized by hand before the start; the app holds no invoice_claims row for it.
+  const BEFORE = provetInvoiceRawSchema.parse({ ...ORIGINAL, invoice_date: "2026-09-05T10:00:00-05:00" });
+  const START = "2026-09-10T00:00:00.000Z";
+  const saved = (billingStartAt: string | null) => ({ billingStartAt, updatedAt: "2026-09-10T00:00:00.000Z", updatedByName: null });
+  const noClaims = () => queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+
+  it("invoice before the saved start and no claim → state outside_app", async () => {
+    noClaims();
+    vi.mocked(readBillingStart).mockResolvedValue(saved(START));
+    fakeTenant([BEFORE, NC]);
+    const json = await (await get()).json();
+    expect(json.items[0]).toMatchObject({ provetCreditNoteId: "60", state: "outside_app" });
+    expect(json.items[0].message).toContain("Haga la nota crédito allí");
+  });
+
+  it("no start saved → needs_invoice, as before", async () => {
+    noClaims();
+    fakeTenant([BEFORE, NC]);
+    expect((await (await get()).json()).items[0].state).toBe("needs_invoice");
+  });
+
+  it("an invoice_claims row for the consultation keeps it ready even before the start", async () => {
+    vi.mocked(readBillingStart).mockResolvedValue(saved(START));
+    fakeTenant([BEFORE, NC]);
+    expect((await (await get()).json()).items[0].state).toBe("ready");
+  });
+
+  it("unreadable start → 503 in Spanish, never read as «no start»", async () => {
+    vi.mocked(readBillingStart).mockRejectedValue(new BillingStartStoreError("query_failed", "x", { cause: new Error("connection terminated") }));
+    fakeTenant([BEFORE, NC]);
+    const res = await get();
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe("storage_unavailable");
+    expect(body.error.message).toMatch(/fecha de inicio/);
+    expect(JSON.stringify(body)).not.toContain("connection terminated");
   });
 });
 

@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC2 ✅ (2026-11-18)
+- `GET /api/credit-note-queue` lee `readBillingStart()` y pasa `billingStart` a `buildCreditNoteQueue` (H-1): ahora `outside_app` sale de verdad. Inicio `null` ⇒ sin cambio. Lectura rota ⇒ el 503 existente `storage_unavailable` con mensaje en español que nombra la fecha de inicio (nunca se interpreta como «sin inicio»; el texto crudo del error queda en el log).
+- Contrato: el `z.enum` y la etiqueta ya estaban desde NC1; NC2 añade el test de contrato del esquema del cliente (`outside_app` aceptado, estado inventado ⇒ `null`; presentación neutra, sin acción).
+- Tests RED→GREEN: `route.test.ts` +4 (outside_app, sin inicio, con claim sigue `ready`, lectura rota ⇒ 503) y `creditNoteQueueView.test.ts` +2. Gates: `tsc` 0 errores · `vitest` 233 archivos / 5832 pasan (11 / 166 omitidos) · `next build` OK.
+- `wc -l`: `creditNoteQueueView.ts` 133 → 133 (sin cambio); `route.ts` 106 (src/app, fuera del límite).
+- NC1 + NC2 ya van juntos: el estado queda activo. Siguiente: NC3.
+
 ### Plan NC · NC1 ✅ (2026-11-18)
 - Nuevo estado `outside_app` en la cola de notas crédito (H-1): sin `invoice_claims` y con todas las facturas ordinarias de la consulta **finalizadas (status 3) antes de `billing_start_at`** ⇒ «La factura de la consulta #X es anterior al inicio de la app… Haga la nota crédito allí.» Fail closed: inicio `null`/ausente, fecha ilegible o solo-fecha, borrador, o cualquier factura posterior ⇒ `needs_invoice` como hoy. Conserva el aviso de vencida.
 - Archivos: `creditNoteOutsideApp.ts` (34, nuevo) + test; `creditNoteBusinessDays.ts` (25, nuevo; `businessDaysElapsed` extraído, re-exportado); `creditNoteQueue.ts` 253 → 237 (Δ < 0); `creditNoteQueueView.ts` 132 → 133 (solo `z.enum` y etiqueta «Hacer en Siigo Nube», adelantado de NC2/NC3 porque `tsc` lo exige).
