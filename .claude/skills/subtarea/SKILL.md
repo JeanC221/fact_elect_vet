@@ -1,7 +1,7 @@
 ---
 name: subtarea
-description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
-argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9
+description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
+argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10
 ---
 
 # /subtarea $ARGUMENTS
@@ -16,6 +16,7 @@ está en el repo.
 | `T0`…`T11` | `docs/PLAN_A2_FACTURA_CREDITO.md` (aprobado 2026-11-12) | `### Resolved — P4/A2` | hallazgos §0.2 · tamaños §1.3 · tests §7 · evidence gate §3.4 · orden §12 · docs §11 |
 | `D0`…`D8`, `D3b`, `D5b` | `docs/PLAN_FACTURAR_DIRECTO.md` | `### Resolved — Plan D` | hallazgos §0.1 · tamaños §1.3 · no tocar §1.4 · tests §8 · evidence gate §10 · orden §12 · gates §13 |
 | `O0`…`O9` | `docs/PLAN_OPERACION_PRODUCCION.md` | `### Resolved — Plan O` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (O1, O6) · pendientes manuales §3 · preguntas §4 |
+| `NC0`…`NC10` | `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md` | `### Resolved — Plan NC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (NC1, NC6) · pendientes manuales §3 · preguntas §4 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **los dos** planes, di
 cuál es la siguiente tarea pendiente de cada uno y detente.

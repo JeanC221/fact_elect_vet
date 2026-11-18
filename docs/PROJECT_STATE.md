@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC0 ✅ (2026-11-18)
+- Revisión de lectura de notas crédito, anulación y descargas: sin errores que emitan mal; siete hallazgos (H-1…H-7) y diez tareas en `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md`, **pendiente de aprobación de Jean** (prefijo `NC`, registrado en la skill `subtarea`). Lo más relevante: la cola de NC no conoce la fecha de inicio (H-1) y la NC parcial usa `taxed_price` sin verificar contra Siigo (H-2). Nada de código tocado.
+
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.
 
