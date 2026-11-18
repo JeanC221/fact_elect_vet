@@ -1,5 +1,6 @@
 "use client";
 
+import { awaitingLiveVerdict } from "@/mappers/queueAwaitingVerdict";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
@@ -226,6 +227,7 @@ export default function HomePage() {
   // nothing: `rows` keep the previous list until the answer lands (so the button opens the same data it would
   // open one second earlier), and emission is guarded on the server (claim, Provet total, finalized invoice).
   const disableActions = isInitialLoading || isSubmitting;
+  const awaitingVerdict = awaitingLiveVerdict({ status: queueStateStatus, isRefreshing, rowCount: rows.length });
   // Invoice emission is gated on options.gate.canEmit, which requires the server
   // to have confirmed the mode in this session (or a cached `production`, whose
   // failure mode is a loud Siigo rejection rather than an unstamped invoice).
@@ -617,7 +619,7 @@ export default function HomePage() {
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={isConnectionNotice(queueFetchError) ? lastOkAt : null} connectionIssue={isConnectionNotice(queueFetchError)} />
+          <ConsultationQueue rows={awaitingVerdict ? [] : queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading || awaitingVerdict} disableActions={disableActions || awaitingVerdict} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={isConnectionNotice(queueFetchError) ? lastOkAt : null} connectionIssue={isConnectionNotice(queueFetchError)} />
         )}
         {tab === "creditNotes" && (
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />

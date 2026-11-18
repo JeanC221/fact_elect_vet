@@ -1700,6 +1700,12 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Cola · esqueleto mientras llega el veredicto del servidor (2026-11-18)
+- **Síntoma (Jean):** al volver del catálogo al menú se veía unos segundos la cola «vieja» y luego la cola con la fecha de corte aplicada.
+- **Causa:** `readQueueCache()` repone las filas de `sessionStorage` sin `queueState` (a propósito: un estado guardado no habla por el servidor). Sin veredicto no se aplica `FUERA_DE_CORTE`, y las filas anteriores al inicio aparecían en «Por facturar» hasta que la consulta viva respondía. No es la regla aplicándose tarde: es que la regla vive en el servidor.
+- **Arreglo:** `awaitingLiveVerdict` (`src/mappers/queueAwaitingVerdict.ts`, 4 tests): con filas guardadas, sin veredicto y consulta en vuelo, `page.tsx` muestra el esqueleto y desactiva acciones. Con error de red (sin consulta en vuelo) siguen las filas guardadas con su aviso.
+- **Gates:** `tsc` limpio · `vitest` 237 archivos / 5869 pasan · `next build` OK.
+
 ### Plan NC · NC10 ✅ (2026-11-18)
 - **H-7:** `QueueEmpty` sale de `ConsultationQueue.tsx` a `src/components/QueueEmptyState.tsx` (nuevo, 106 líneas). Con «Por facturar» vacío y `counts.outside` > 0, el texto dice «No hay consultas finalizadas después del inicio de la app. N anteriores al inicio se facturan en Siigo Nube.» en lugar de «Todo lo finalizado en Provet ya está facturado» (que se mantiene con `outside` = 0). Los demás filtros, la búsqueda y el error de conexión, intactos.
 - **Texto aprobado por Jean** (2026-11-18, en sesión).
