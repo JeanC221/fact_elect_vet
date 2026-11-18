@@ -142,6 +142,15 @@ describe("buildQueueFromProvet", () => {
     expect(buildQueueFromProvet([con()], [cli({ customer_type: "0" })], [], [])[0].identificationType).toBe("CC");
   });
 
+  it("Plan O · O12: Provet no trae tipo de documento; un PPT, un PEP o un NIT con guion de una persona se sugiere por la forma del número", () => {
+    const sug = (id_number: string) => buildQueueFromProvet([con()], [cli({ customer_type: "0", id_number })], [], [])[0];
+    expect(sug("PPT5201128")).toMatchObject({ identificationType: "PPT", identificationNumber: "PPT5201128" });
+    expect(sug("PEP987654").identificationType).toBe("PEP");
+    expect(sug("901496663-1").identificationType).toBe("NIT");
+    expect(sug("1234567890").identificationType).toBe("CC");
+    expect(sug("").identificationType).toBe("CC");
+  });
+
   it("uses organization_name for juridical clients", () => {
     const row = buildQueueFromProvet([con({ client: "CL-1" })], [cli({ organization_name: "Vet S.A.S." })], [], [])[0];
     expect(row.clientName).toBe("Vet S.A.S.");

@@ -94,4 +94,4 @@
 | O8 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O9 | Sonnet | No | ✅ | 2026-11-17 | este commit |
 | O10 | Sonnet | No | ✅ | 2026-11-17 | 312bc4a |
-| O12 | Sonnet | No | | | pendiente: confirmar reglas con la contadora |
+| O12 | Sonnet | No | ✅ | 2026-11-18 | este commit (queda abierto: si el PPT va con o sin prefijo) |

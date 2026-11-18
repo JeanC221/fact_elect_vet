@@ -1,11 +1,5 @@
-import type {
-  ProvetConsultationRaw,
-  ProvetClientRaw,
-  ProvetPatientRaw,
-  ProvetInvoiceRaw,
-  ProvetPhoneNumberRaw,
-  ProvetInvoiceRowRaw,
-} from "@/schemas/provetApi";
+import { guessIdentificationType } from "@/mappers/identificationGuess";
+import type { ProvetConsultationRaw, ProvetClientRaw, ProvetPatientRaw, ProvetInvoiceRaw, ProvetPhoneNumberRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 import type { ConsultationQueueRow, ProvetStatus, QueueCustomer, QuickEditItem } from "@/mappers/consultationQueue";
 import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
@@ -84,7 +78,7 @@ function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCust
     return { type: "NIT", number: nit };
   }
   const personal = c.id_number?.trim() || c.vat_number?.trim() || "";
-  return { type: "CC", number: personal };
+  return { type: guessIdentificationType(personal, "CC"), number: personal }; // O12: Provet has no type; correct the CC guess by the number's shape
 }
 
 export function buildQueueFromProvet(
