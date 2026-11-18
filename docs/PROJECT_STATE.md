@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan O · O12 planeada (2026-11-18)
+- Tipo de documento sugerido por la forma del número. Provet no trae tipo de documento del cliente (solo `id_number`/`vat_number`); la app propone CC o NIT y un PPT/PEP/pasaporte sale «Documento del cliente inválido» hasta cambiar el tipo en «Revisar y facturar» (visto en producción: `PPT5201128`). Plan en `docs/PLAN_OPERACION_PRODUCCION.md` (fila O12). **Sin código.** Antes: confirmar con la contadora si el PPT va con o sin prefijo.
+
 ### Cola: aviso de conexión (429) ya no se borra al reintentar ✅ (2026-11-17)
 - Causa (por código, **no medida en navegador**): `revalidate` hacía `setFetchError(null)` al empezar cada consulta; con `PROVET_SYNC_WINDOW_DAYS=15` la consulta tarda y, con la lista vacía, `connectionIssue` pasaba a falso y `QueueEmpty` mostraba «Todo lo finalizado en Provet ya está facturado». `fetchError` sí trae `kind` y la condición de page.tsx era correcta mientras el aviso existía.
 - Arreglo: `keepConnectionNotice`/`isConnectionNotice` (`queueConnectionNotice.ts`); el aviso se conserva al empezar el reintento y se limpia solo cuando llega una lista buena. Tests: `queueConnectionNotice.test.ts`, `ConsultationQueue.test.ts`. Sin cambios en emisión ni servidor. Gates verdes.
