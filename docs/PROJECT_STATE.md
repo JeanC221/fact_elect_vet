@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
+- La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.
+
 ### Plan O · O12 ✅ (2026-11-18)
 - El tipo de documento de una persona se sugiere por la forma del número (`identificationGuess.ts`): prefijo `PPT` ⇒ PPT, `PEP` ⇒ PEP, `dígitos-dígito` con DV que cuadra ⇒ NIT; lo demás, CC como antes. Solo sugerencia (el cajón la preselecciona; el esquema estricto no cambia) y el número pasa tal cual. Detalle en `### Resolved — Plan O · O12`.
 
@@ -3299,6 +3302,15 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (antes → después):** `ConsultationQueue.tsx` 575 → 544 (−31, regla de §1.3: delta ≤ 0). Nuevo: `QueueRowActions.tsx` 125. Sin tocar: `QueueCells.tsx` 94, `QuickEditDrawer.tsx` 594, `emissionEligibility.ts` 149.
 - **No medido:** «sin desborde a 1366 px» y la calibración de `NOTE_MAX_CHARS` (72) necesitan navegador; no se corrió la app en esta sesión. Lo mide D6 con Playwright. Esc y clic fuera de la celda también son de D6 (DOM).
 - **Pendiente:** ninguno de D5. Siguiente: D5b (Sonnet).
+
+### Resolved — Barra: quién tiene la sesión (2026-11-18)
+- **Por qué:** la misma cuenta puede estar abierta en varios computadores (sesión sin estado, `DISENO_A3_REVOCACION.md`: no hay store de sesiones, a propósito) y la única forma de saber con qué cuenta estaba una pantalla era entrar a «Mi perfil». Decisión de Jean (2026-11-18): indicador visible en la barra.
+- **Qué:** `AuthResult.displayName` (login y cambio de contraseña); cookie `vet_name` (`createNameCookie`/`clearNameCookie`, URI-encoded, ≤ 60 caracteres, no HttpOnly, TTL de la sesión) puesta en `login/page.tsx` y `settings/password/page.tsx`, borrada en `logoutAction`; `readSessionLabel` (mapper puro) y `SessionUserBadge` en `NavBar`.
+- **Tests:** `sessionLabel.test.ts` (4), `SessionUserBadge.test.ts` (2), `sessionCookies.test.ts` (+3), y ajustados `actions.test.ts`, `login/page.test.ts`, `password/page.test.ts` (tres cookies en vez de dos). RED confirmado antes.
+- **Gates:** `tsc --noEmit` ✅ · `vitest run` 232 archivos ✔ (11 saltados), 5814 passed / 166 skipped ✅ · `next build` ✅.
+- **`wc -l`:** nuevos `sessionLabel.ts` 28, `SessionUserBadge.tsx` 15; `sessionCookies.ts` 80 → 101. `NavBar.tsx` 159 → 167 (ya incumplía el límite de 150 antes; no se reinterpreta la regla).
+- **Evidence gate:** no hay guard nuevo: solo presentación, nada fiscal ni de autorización la lee. Radio de daño: si la cookie falta o está dañada, no se pinta el indicador; la sesión y la facturación no cambian. No impide ni detecta una cuenta abierta en varios equipos.
+- **Abierto:** la sesión sigue sin límite por cuenta; un nombre cambiado en `staff_users` se ve distinto hasta el próximo ingreso de esa persona.
 
 ### Resolved — Plan O · O12: tipo de documento sugerido por la forma del número (2026-11-18)
 - **Por qué:** Provet no trae tipo de documento del cliente (solo `id_number` / `vat_number`; EVIDENCIA §1.x, medido en sandbox). `inferIdentification` proponía CC para toda persona y un `PPT5201128` salía «Documento del cliente inválido» (visto en producción 2026-11-18); `901496663-1` con el cliente como persona, igual.

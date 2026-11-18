@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  NAME_COOKIE_NAME,
   ROLE_COOKIE_NAME,
   SESSION_COOKIE_NAME,
+  clearNameCookie,
   clearRoleCookie,
   clearSessionCookie,
+  createNameCookie,
   createRoleCookie,
   createSessionCookie,
 } from "@/services/sessionCookies";
@@ -65,5 +68,21 @@ describe("role cookie (client-readable, UI display only)", () => {
     expect(cookie.value).toBe("");
     expect(cookie.maxAge).toBe(0);
     expect(cookie.httpOnly).toBe(false);
+  });
+
+  it("createNameCookie: legible por el navegador, codificada y con el TTL de la sesión", () => {
+    const c = createNameCookie("Ana Pérez");
+    expect(c.name).toBe(NAME_COOKIE_NAME);
+    expect(c.value).toBe("Ana%20P%C3%A9rez");
+    expect(c.httpOnly).toBe(false);
+    expect(c.maxAge).toBe(28800);
+  });
+
+  it("createNameCookie recorta nombres larguísimos (el valor va en cada petición)", () => {
+    expect(decodeURIComponent(createNameCookie("x".repeat(500)).value).length).toBe(60);
+  });
+
+  it("clearNameCookie expira ya", () => {
+    expect(clearNameCookie()).toMatchObject({ name: NAME_COOKIE_NAME, value: "", maxAge: 0, httpOnly: false });
   });
 });

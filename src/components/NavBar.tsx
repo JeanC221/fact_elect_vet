@@ -7,6 +7,8 @@ import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
 import { EmissionModeBadge, EmissionModeStrip, useEmissionModeTag } from "@/components/EmissionModeTag";
 import { buttonClasses } from "@/components/ui/Button";
+import { SessionUserBadge } from "@/components/SessionUserBadge";
+import { readSessionLabel, type SessionLabel } from "@/mappers/sessionLabel";
 
 interface NavItem {
   href: string;
@@ -47,10 +49,14 @@ export function NavBar() {
   const pathname = usePathname();
   const [isAdmin, setIsAdmin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sessionLabel, setSessionLabel] = useState<SessionLabel | null>(null);
   const menuId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => setIsAdmin(readIsAdmin()), []);
+  useEffect(() => {
+    setIsAdmin(readIsAdmin());
+    setSessionLabel(readSessionLabel(document.cookie));
+  }, []);
   const modeTag = useEmissionModeTag();
   const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
@@ -100,6 +106,7 @@ export function NavBar() {
         </div>
         <div className="flex items-center gap-3">
           {modeTag && <EmissionModeBadge tag={modeTag} compact />}
+          <SessionUserBadge label={sessionLabel} className="hidden max-w-[220px] md:inline-flex" />
           <form action={logoutAction} className="hidden lg:block">
             <button type="submit" className={`${buttonClasses({ variant: "secondary", size: "sm" })} whitespace-nowrap`}>
               <LogOut className="h-4 w-4" aria-hidden="true" /> Cerrar sesión
@@ -122,6 +129,7 @@ export function NavBar() {
             id={menuId}
             className="absolute right-3 top-[calc(100%+4px)] z-50 flex w-[280px] max-w-[calc(100%-1.5rem)] flex-col rounded-md border border-input-border bg-pure-white p-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] lg:hidden"
           >
+            <SessionUserBadge label={sessionLabel} className="px-3 py-2 text-sm" />
             <nav aria-label="Principal (menú)" className="flex flex-col">
               {items.map(({ href, label, icon: Icon, adminOnly }) => {
                 const active = pathname === href;

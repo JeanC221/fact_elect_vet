@@ -56,6 +56,8 @@ export interface AuthResult {
   admin: boolean;
   /** `staff_users.id` of the person. */
   userId: string;
+  /** `staff_users.display_name`: the bar shows who holds this session. */
+  displayName: string;
 }
 
 /** The two roles (`staff_users.role`). */
@@ -163,7 +165,7 @@ export async function authenticate(email: string, password: string): Promise<Aut
 
   const passwordHash = await rehashIfNeeded(person, password);
   const token = await signStaffSessionToken({ ...person, passwordHash });
-  return { token, admin: person.role === "admin", userId: person.id.toLowerCase() };
+  return { token, admin: person.role === "admin", userId: person.id.toLowerCase(), displayName: person.displayName };
 }
 
 /**
@@ -226,7 +228,7 @@ export async function changeStaffPassword(
     });
     if (!applied) throw new AuthError("session_changed");
     const token = await signStaffSessionToken({ ...user, passwordHash: newHash, mustChangePassword: false });
-    return { token, admin: user.role === "admin", userId: user.id.toLowerCase() };
+    return { token, admin: user.role === "admin", userId: user.id.toLowerCase(), displayName: user.displayName };
   } catch (err) {
     if (err instanceof StaffUserStoreError) {
       console.error("[auth] no se pudo leer o escribir staff_users al cambiar la contraseña", err.code);

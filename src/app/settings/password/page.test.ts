@@ -102,7 +102,7 @@ beforeEach(() => {
   verifySession.mockReset();
   verifySession.mockResolvedValue(PERSON);
   changeStaffPassword.mockReset();
-  changeStaffPassword.mockResolvedValue({ token: "new-token", admin: false, userId: ID });
+  changeStaffPassword.mockResolvedValue({ token: "new-token", admin: false, userId: ID, displayName: "Ana Pérez" });
   reserve.mockReset();
   reserve.mockResolvedValue({ allowed: true, reservation: RESERVATION });
   release.mockReset();
@@ -155,8 +155,9 @@ describe("changePasswordAction — success", () => {
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
     expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: SESSION_COOKIE_NAME, value: "new-token", httpOnly: true }));
     expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_role", value: "user" }));
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana%20P%C3%A9rez" }));
     expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(changeStaffPassword.mock.invocationCallOrder[0]);
-    expect(cookieSet.mock.invocationCallOrder[1]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
+    expect(cookieSet.mock.invocationCallOrder[2]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
 
     expect(query).not.toHaveBeenCalled();
     await runAfterTasks();

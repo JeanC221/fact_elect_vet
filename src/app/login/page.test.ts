@@ -127,7 +127,7 @@ function expectNoEmail(): void {
 describe("loginAction — auth.login (task 3.9)", () => {
   it("T8 (8.7): a person's login records their staff_users id as actor_user_id", async () => {
     const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
-    authenticate.mockResolvedValue({ token: "t", admin: false, userId: id });
+    authenticate.mockResolvedValue({ token: "t", admin: false, userId: id, displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Both writes after the answer: the event and last_login_at.
     expect(query).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("T8 (8.7): a failed last_login_at write is one log line, the login already answered", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false, userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4", displayName: "Ana Pérez" });
     query.mockResolvedValueOnce({ rowCount: 1 }).mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     await runAfterTasks();
@@ -159,7 +159,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
 
   it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and the person's last_login_at", async (admin, role) => {
     const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
-    authenticate.mockResolvedValue({ token: "t", admin, userId: id });
+    authenticate.mockResolvedValue({ token: "t", admin, userId: id, displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Nothing is written before the response is sent.
     expect(query).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("no auth.login when the session cookie cannot be set", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false });
+    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
     cookieSet.mockImplementationOnce(() => { throw new Error("cookie"); });
     await expect((await loginAction())(VALUES)).rejects.toThrow("cookie");
     await runAfterTasks();
@@ -186,12 +186,13 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("keeps the order of the login: rate-limit reset, then cookies, then redirect", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false });
+    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
     await submit();
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
-    expect(cookieSet).toHaveBeenCalledTimes(2);
+    expect(cookieSet).toHaveBeenCalledTimes(3);
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "Ana%20P%C3%A9rez", httpOnly: false }));
     expect(release.mock.invocationCallOrder[0]).toBeLessThan(cookieSet.mock.invocationCallOrder[0]);
-    expect(cookieSet.mock.invocationCallOrder[1]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
+    expect(cookieSet.mock.invocationCallOrder[2]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
   });
 });
 
@@ -289,7 +290,7 @@ describe("loginAction — the writer never changes the login (task 3.9)", () => 
 
   it.each(scenarios)("%s → every outcome answers the same", async (_label, breakWriter) => {
     const outcomes = async () => {
-      authenticate.mockResolvedValueOnce({ token: "t", admin: true });
+      authenticate.mockResolvedValueOnce({ token: "t", admin: true, displayName: "Ana Pérez" });
       const ok = await submit();
       authenticate.mockRejectedValueOnce(new AuthError("invalid_credentials"));
       const bad = await submit();
@@ -306,7 +307,7 @@ describe("loginAction — the writer never changes the login (task 3.9)", () => 
     const broken = outcomes();
     await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS + 5_000);
     expect(await broken).toEqual(baseline);
-    expect(cookieSet).toHaveBeenCalledTimes(4);
+    expect(cookieSet).toHaveBeenCalledTimes(6);
     // The broken writer was really exercised: auth.login and the aggregated failures.
     if (!afterMode.throws) expect(insertedParams().map((p) => p[0])).toEqual(["auth.login", "auth.login_failed"]);
   });
@@ -332,7 +333,7 @@ describe("loginAction — rate-limit reservation (task 8.5)", () => {
 
   it("storage down (fail-open, reservation null) → the login still works", async () => {
     reserve.mockResolvedValue({ allowed: true, reservation: null });
-    authenticate.mockResolvedValue({ token: "t", admin: false });
+    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     expect(release).toHaveBeenCalledWith(null, "success");
   });

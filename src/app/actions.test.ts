@@ -14,6 +14,7 @@ import { logoutAction } from "./actions";
 describe("logoutAction", () => {
   it("borra las cookies y va al login con el motivo «salida» (L-06: aviso «Cerró sesión»)", async () => {
     await expect(logoutAction()).rejects.toMatchObject({ digest: "NEXT_REDIRECT;/login?motivo=salida" });
-    expect(cookieSet).toHaveBeenCalledTimes(2);
+    expect(cookieSet).toHaveBeenCalledTimes(3);
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_name", value: "", maxAge: 0 }));
   });
 });
