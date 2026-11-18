@@ -4,15 +4,15 @@ import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { Fragment, useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { AlertTriangle, ArrowUpDown, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { AyudaGlobo } from "@/components/AyudaGlobo";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { QueueFilterBar } from "@/components/QueueFilterBar";
+import { QueueEmpty } from "@/components/QueueEmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
@@ -137,105 +137,6 @@ function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>,
   const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "zero" ? `${n} sin cobro` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
   const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
   return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
-}
-
-/** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
-function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, connectionIssue, onClearSearch }: { connectionIssue?: boolean; filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
-  if (search.trim()) {
-    return (
-      <EmptyState
-        icon={<Search />}
-        title={`Sin resultados para «${search.trim()}»`}
-        action={<Button variant="secondary" size="sm" onClick={onClearSearch}>Borrar búsqueda</Button>}
-      >
-        Revise el nombre o el número de consulta, o borre la búsqueda.
-      </EmptyState>
-    );
-  }
-  const auto = refreshSeconds ? `La lista se actualiza sola cada ${refreshSeconds} segundos.` : "La lista se actualiza sola.";
-  if (connectionIssue) {
-    return (
-      <EmptyState icon={<Info />} title="No se pudo traer la lista de consultas">
-        <span className="flex flex-col gap-1">
-          <span>No sabemos si hay consultas por facturar. Revise el aviso de arriba.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "closed") {
-    const waiting = counts.pending;
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas por facturar">
-        <span className="flex flex-col gap-1">
-          <span>
-            Todo lo finalizado en Provet ya está facturado.
-            {waiting > 0 && ` Hay ${waiting} ${waiting === 1 ? "consulta sin finalizar" : "consultas sin finalizar"} en Provet.`}
-          </span>
-          <span>Si esperaba ver consultas, avise a administración.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "pending") {
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin finalizar en Provet">
-        <span className="flex flex-col gap-1">
-          <span>Las ventas abiertas en Provet aparecen aquí hasta que las finalicen.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "zero") {
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin cobro">
-        <span className="flex flex-col gap-1">
-          <span>Aquí aparecen las consultas finalizadas en Provet con total $ 0: no se facturan.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "siigo") {
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas facturadas a mano en Siigo">
-        <span className="flex flex-col gap-1">
-          <span>Aquí aparecen las ventas que la app encontró ya facturadas en Siigo Nube: no se emiten otra vez.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "unmapped") {
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas con productos sin mapear">
-        <span className="flex flex-col gap-1">
-          <span>Aquí aparecen las consultas cuyos productos de Provet aún no tienen producto en Siigo. Administración los mapea en Ajustes.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  if (filter === "outside") {
-    return (
-      <EmptyState icon={<CheckCircle2 />} title="No hay consultas anteriores al inicio de la app">
-        <span className="flex flex-col gap-1">
-          <span>Aquí aparecen las ventas que Provet finalizó antes de la fecha de inicio de la app: se facturan en Siigo Nube.</span>
-          <span className="text-xs">{auto}</span>
-        </span>
-      </EmptyState>
-    );
-  }
-  return (
-    <EmptyState icon={<Info />} title="No hay consultas">
-      <span className="flex flex-col gap-1">
-        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise a administración.</span>
-        <span className="text-xs">{auto}</span>
-      </span>
-    </EmptyState>
-  );
 }
 
 export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoiceClick, direct, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {

@@ -1700,6 +1700,13 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan NC · NC10 ✅ (2026-11-18)
+- **H-7:** `QueueEmpty` sale de `ConsultationQueue.tsx` a `src/components/QueueEmptyState.tsx` (nuevo, 106 líneas). Con «Por facturar» vacío y `counts.outside` > 0, el texto dice «No hay consultas finalizadas después del inicio de la app. N anteriores al inicio se facturan en Siigo Nube.» en lugar de «Todo lo finalizado en Provet ya está facturado» (que se mantiene con `outside` = 0). Los demás filtros, la búsqueda y el error de conexión, intactos.
+- **Texto pendiente del «sí» de Jean** (criterio del plan): si no lo aprueba, se revierte esa frase; la extracción no cambia.
+- **Tests:** `QueueEmptyState.test.ts` (6); RED confirmado (módulo inexistente) → GREEN. Los de `ConsultationQueue.test.ts` sin editar.
+- **Gates:** `tsc` limpio · `vitest` 236 archivos / 5865 pruebas pasan, 166 omitidas · `next build` OK.
+- **`wc -l`:** `ConsultationQueue.tsx` 502 → 404 (Δ < 0); `QueueEmptyState.tsx` 106.
+
 ### Plan NC · NC9 ✅ (2026-11-18)
 - **H-6:** `SIIGO_DOWNLOAD_TIMEOUT_MS` 30 s → 45 s en `src/services/siigoApi.ts` (relaja un límite; ningún guard nuevo). La ruta de descarga sigue usando `min(timeout, restante)` con presupuesto de 55 s y `maxDuration` 60, así que el total no pasa de 55 s.
 - **Tests:** `maxDuration.test.ts` (+1): la constante es 45 000 y ≤ `DOWNLOAD_BUDGET_MS`; RED confirmado (era 30 000). `[format]/route.test.ts`: el tope pinado en 30 000 pasa a 45 000 (razón en el comentario) y se agrega `timeoutMs ≤ remainingMs()`.
