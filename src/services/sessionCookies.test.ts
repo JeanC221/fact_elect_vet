@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { NextResponse } from "next/server";
+import { readSessionLabel } from "@/mappers/sessionLabel";
 import {
   NAME_COOKIE_NAME,
   ROLE_COOKIE_NAME,
@@ -70,19 +72,27 @@ describe("role cookie (client-readable, UI display only)", () => {
     expect(cookie.httpOnly).toBe(false);
   });
 
-  it("createNameCookie: legible por el navegador, codificada y con el TTL de la sesión", () => {
+  it("createNameCookie: legible por el navegador, sin codificar (lo hace Next) y con el TTL de la sesión", () => {
     const c = createNameCookie("Ana Pérez");
     expect(c.name).toBe(NAME_COOKIE_NAME);
-    expect(c.value).toBe("Ana%20P%C3%A9rez");
+    expect(c.value).toBe("Ana Pérez"); // Next codifica al escribir: codificar aquí lo dejaría doble («%25C3»)
     expect(c.httpOnly).toBe(false);
     expect(c.maxAge).toBe(28800);
   });
 
   it("createNameCookie recorta nombres larguísimos (el valor va en cada petición)", () => {
-    expect(decodeURIComponent(createNameCookie("x".repeat(500)).value).length).toBe(60);
+    expect(createNameCookie("x".repeat(500)).value.length).toBe(60);
   });
 
   it("clearNameCookie expira ya", () => {
     expect(clearNameCookie()).toMatchObject({ name: NAME_COOKIE_NAME, value: "", maxAge: 0, httpOnly: false });
+  });
+
+  it("ida y vuelta con el Set-Cookie real de Next: el navegador lee el nombre tal cual (acentos incluidos)", () => {
+    const res = NextResponse.next();
+    res.cookies.set(createNameCookie("María Ñandú"));
+    const header = res.headers.get("set-cookie") ?? "";
+    const sent = header.split(";")[0]; // «vet_name=…» como lo guarda el navegador
+    expect(readSessionLabel(`${sent}; vet_role=user`)).toEqual({ name: "María Ñandú", role: "Recepción" });
   });
 });

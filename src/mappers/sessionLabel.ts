@@ -13,6 +13,9 @@ function cookieValue(cookies: string, name: string): string | null {
   return hit ? hit.slice(name.length + 1) : null;
 }
 
+const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const startsWithWord = (name: string, word: string) => plain(name).startsWith(plain(word));
+
 export function readSessionLabel(cookies: string): SessionLabel | null {
   const raw = cookieValue(cookies, "vet_name");
   if (!raw) return null;
@@ -23,6 +26,8 @@ export function readSessionLabel(cookies: string): SessionLabel | null {
     return null;
   }
   if (!name) return null;
-  const role = cookieValue(cookies, "vet_role");
-  return { name, role: role === "admin" ? "Administración" : role === "user" ? "Recepción" : null };
+  const cookieRole = cookieValue(cookies, "vet_role");
+  const role = cookieRole === "admin" ? "Administración" : cookieRole === "user" ? "Recepción" : null;
+  // Cuentas de puesto («Recepción 1»…): el nombre ya dice el rol, no se repite.
+  return { name, role: role && startsWithWord(name, role) ? null : role };
 }

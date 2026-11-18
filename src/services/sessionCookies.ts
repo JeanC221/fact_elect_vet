@@ -86,7 +86,8 @@ export function clearRoleCookie() {
 export function createNameCookie(displayName: string) {
   return {
     name: NAME_COOKIE_NAME,
-    value: encodeURIComponent(displayName.trim().slice(0, NAME_MAX_CHARS)),
+    // Sin codificar: `cookies().set` de Next ya aplica encodeURIComponent; hacerlo aquí lo dejaría doble.
+    value: displayName.trim().slice(0, NAME_MAX_CHARS),
     httpOnly: false,
     sameSite: "strict" as const,
     secure: process.env.NODE_ENV === "production",
