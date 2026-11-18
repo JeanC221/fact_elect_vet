@@ -1,7 +1,8 @@
 "use client";
 
+import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, RefreshCw } from "lucide-react";
 import {
   parseAnnulmentDetectorResponse,
   formatDetectedAge,
@@ -121,9 +122,7 @@ export function AnnulmentDetectorPanel() {
       )}
 
       {isLoading && candidates === null && !failure && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Consultando Provet…
-        </div>
+        <PanelSkeleton rows={4} label="Consultando Provet…" />
       )}
 
       {candidates !== null && candidates.length === 0 && (

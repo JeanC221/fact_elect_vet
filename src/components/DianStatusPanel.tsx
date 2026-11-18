@@ -1,5 +1,6 @@
 "use client";
 
+import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Loader2, OctagonX, RefreshCw } from "lucide-react";
 import { DianDocList as DocList } from "@/components/DianDocList";
@@ -80,9 +81,7 @@ export function DianStatusPanel() {
       </PanelPurpose>
 
       {isLoading && !data && !loadError && !sessionExpired && (
-        <div className="flex items-center gap-2 text-[13px] text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Consultando el historial…
-        </div>
+        <PanelSkeleton rows={5} label="Consultando el historial…" />
       )}
 
       {sessionExpired && <SessionExpiredAlert />}

@@ -67,6 +67,11 @@ describe("paneles en su primer pintado (AD-02, AD-03)", () => {
     expect(m).toContain("Consultando…");
     expect(m).not.toContain("No hay consultas bloqueadas");
   });
+  it("las listas que cargan usan esqueleto (no solo un giro con texto)", () => {
+    const m = renderToStaticMarkup(createElement(InvoiceClaimsPanel));
+    expect(m).toContain("data-skeleton-row");
+    expect(m).toContain("Consultando notas crédito bloqueadas…");
+  });
 });
 
 describe("paneles de 14.18b en su primer pintado (AD-07…AD-11)", () => {
