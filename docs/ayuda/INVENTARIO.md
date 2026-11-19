@@ -63,7 +63,7 @@ Estados de la columna «Estado» (precedencia en `queueState.ts`; textos en `Que
 | «Para emitir falta:» | Lista con enlaces a cada campo que falta |
 | «Emitir factura de $ X» | `POST /api/invoices` con llave de idempotencia; hasta 5 reintentos automáticos solo si Siigo está ocupado (1 s×2ⁿ). Éxito: «Factura N emitida» + «aceptada por la DIAN»; pendiente: «Factura enviada, esperando a la DIAN. No hay que hacer nada.» |
 | Atajos | Ctrl+Enter emite; Esc cierra (no mientras emite) |
-| Modo (pie) | «Producción · facturas reales» / «Pruebas · no van a la DIAN» / «Modo sin verificar». Sin confirmar el modo: **bloqueado** (salvo último modo conocido = Producción: deja con aviso) |
+| Modo (pie) | «Producción · facturas reales» / «Pruebas · sin DIAN» / «Modo sin verificar». Sin confirmar el modo: **bloqueado** (salvo último modo conocido = Producción: deja con aviso) |
 | Avisos que **bloquean** | Líneas sin producto en Siigo · falta tipo de documento o vendedor · totales de Provet no cuadran (pide casilla «Revisé las líneas…») · nota crédito parcial en la consulta (pide casilla) · «Provet cambió esta consulta» («Ya revisé los datos») · catálogo de Siigo sin confirmar · ya facturada / en curso / rechazada / revertida por completo |
 | Aviso suave de edición | «{nombre} tiene abierta esta consulta desde {hora}» + «La facturo yo». **Nunca bloquea**; el bloqueo real es el servidor |
 | Diálogo «Puede que ya esté facturada en Siigo Nube» | El servidor encontró facturas del mismo cliente y total. No se envió nada. «No emitir» o casilla «Revisé Siigo Nube…» + «Emitir de todos modos» |

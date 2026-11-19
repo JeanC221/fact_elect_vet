@@ -17,6 +17,12 @@ The interface must reflect professional medical software (Practice Management In
   - `Accepted` (DIAN Approved): Text `#0F5132`, BG `#D1E7DD`, Border `#BADACC`
   - `Draft` / `Pending`: Text `#664D03`, BG `#FFF3CD`, Border `#FFECB5`
   - `Rejected` (DIAN Error): Text `#842029`, BG `#F8D7DA`, Border `#F5C2C7`
+  - **Modo de emisión (Plan MD, mockup `docs/ui/mockups/23-modos.html`):** jerarquía por estado, siempre con texto además del color.
+    - Producción (lo normal): chip blanco con punto verde, sin franja.
+    - Pruebas: chip sólido `#B45309` (`--mode-test`, texto blanco 5,0:1), mayúsculas, ícono de frasco, «Pruebas · sin DIAN»; borde superior de 3 px en la barra y franja `#FDE9A6` / texto `#4A3200` (`--mode-test-soft`, `--mode-test-ink`) con etiqueta «PRUEBAS».
+    - Sin confirmar: chip rojo sólido, franja roja con «EMISIÓN BLOQUEADA» y botón **Recargar**.
+    - Credenciales: una tarjeta por modo («¿Llega a la DIAN?» Sí/No, «Modo actual», radio «Usar Pruebas» / «Usar Producción»); el diálogo de cambio muestra origen → destino y el peligro en bloque rojo.
+    - `data-mode` / `data-mode-strip` se conservan (pruebas y capturas).
 
 ---
 

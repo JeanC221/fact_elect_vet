@@ -70,4 +70,4 @@ No hay guarda de emisión ni dato de un vendor: **ningún guard nuevo**. Una sol
 | MD1 | Sonnet | No | ✅ mockup `23-modos.html` aprobado por Jean | 2026-11-19 | este commit |
 | MD2 | Sonnet | No | ✅ | 2026-11-19 | este commit |
 | MD3 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
-| MD4 | Sonnet | No | | | |
+| MD4 | Sonnet | No | ✅ | 2026-11-19 | este commit |

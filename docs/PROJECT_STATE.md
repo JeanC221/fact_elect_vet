@@ -942,6 +942,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔.
 - **`wc -l` antes → después:** `CredentialsForm.tsx` 240 → 179 · `EmissionModeCards.tsx` 94 (nuevo) · `ModeChangeSummary.tsx` 25 (nuevo).
 
+#### MD4 · cierre (2026-11-19)
+- **Qué:** verificación en Chromium real (Postgres 16 local con datos ficticios, `GET /api/emission-mode` interceptado; procedimiento de `docs/ui/captura/README.md`). Barra a 1366, 820 y 390 px en Producción, Pruebas y sin confirmar: `data-mode` correcto, Producción sin franja, Pruebas con franja y borde superior de 3 px `#B45309` (`box-shadow` inset), sin confirmar con «EMISIÓN BLOQUEADA» + **Recargar** (recarga la página); sin scroll horizontal ni errores de página. Credenciales (1366/820): dos radios «Usar Pruebas»/«Usar Producción», «Modo actual» una vez en el modo vigente; flechas cambian de radio con foco visible (contorno 2 px); cambio a Pruebas abre el diálogo (origen → destino, peligro en bloque rojo, textos intactos); **sin confirmar no hay `PUT`**, Escape cierra sin guardar, confirmar envía un solo `PUT`. A 390 px Credenciales sigue oculta con aviso «use un computador» (AJ4, por diseño).
+- **Cubre lo que MD3 dejó sin test unitario:** «sin confirmar no hay guardado» y el literal de la consecuencia, ahora verificados en navegador (no hay test automático).
+- **Docs:** `INVENTARIO.md` (nombre «Pruebas · sin DIAN»), `UI_UX_DESIGN_SPEC.md` §1 (tokens y jerarquía). `README.md` no cita el chip. La ayuda no cambia (H-5).
+- **Observación (no bloquea):** a 390 px el chip dice «Modo sin confirmar» y la franja ocupa 4 líneas; el diseño pedía chip corto y franja de una línea en el teléfono. Los chips de Pruebas/Producción sí caben. Decide Jean si se ajusta.
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔ (corrido al inicio de la sesión sobre el mismo código; este cambio solo toca docs).
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1863,6 +1870,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan MD · MD4 ✅ (2026-11-19) — cierre del plan MD
+- Playwright en Chromium real: los 3 estados en 1366/820/390 px, Credenciales con diálogo y teclado OK; docs al día. Falta (Jean): ver el preview y probar el cambio de modo **en un entorno de pruebas**; luego «mergea». Observación: a 390 px el chip «sin confirmar» no es corto (ver «Resolved — Plan MD»).
 ### Plan MD · MD3 ✅ (2026-11-19)
 - Credenciales: tarjetas de modo («¿Llega a la DIAN?» Sí/No, «Modo actual», radios «Usar Pruebas/Producción») y resumen origen → destino del diálogo; `CredentialsForm.tsx` 240 → 179. Confirmación, `onSave` y textos intactos. Falta (Jean): probar el cambio de modo en un entorno de pruebas. Siguiente: **MD4 (Sonnet)** cierre con Playwright. `/clear` y `/subtarea MD4`.
 ### Plan MD · MD2 ✅ (2026-11-19)
