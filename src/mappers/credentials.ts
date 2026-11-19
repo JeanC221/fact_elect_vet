@@ -38,6 +38,15 @@ export const credentialsConfigSchema = z.object({
 });
 export type CredentialsConfig = z.infer<typeof credentialsConfigSchema>;
 
+/**
+ * Plan PC · PC4 — body of `PUT /api/emission-mode`: the mode the admin's screen
+ * read from the server (`null` = no row) is required; `updatedAt` is accepted and ignored.
+ */
+export const emissionModeWriteSchema = credentialsConfigSchema.extend({
+  expectedMode: environmentModeSchema.nullable(),
+  updatedAt: z.string().optional(),
+});
+
 /** Spanish labels for each credential field. */
 export const CREDENTIAL_LABELS: Record<keyof Credentials, string> = {
   partnerId: "Nombre del software (Partner-Id)",

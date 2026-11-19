@@ -79,7 +79,7 @@ export const AUDIT_DETAIL_SCHEMAS = {
   // `trigger`/`persistent` only on the reconciliation pass's repairs (6.12): `persistent` is what its backoff counts.
   "history.repair": z.object({ kind: shortText, trigger: z.enum(RECONCILE_TRIGGERS), persistent: bool }).partial().strict(),
   "config.catalog_mapping": z.object({ versionFrom: count, versionTo: count }).partial().strict(),
-  "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
+  "config.emission_mode": z.object({ from: z.enum(["sandbox", "production"]).nullable(), to: z.enum(["sandbox", "production"]) }).partial().strict(),
   // F.1 — the billing cutoff before and after the save (`from` null = there was none).
   "config.billing_start": z.object({ from: isoInstant.nullable(), to: isoInstant }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
@@ -646,7 +646,7 @@ export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
 };
 export const EMISSION_MODE_REFUSALS: Readonly<Record<string, number>> = {
-  invalid_payload: 400,
+  invalid_payload: 400, emission_mode_conflict: 409, config_corrupt: 503, // PC4: both rolled back, nothing written
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
 };
 
@@ -691,12 +691,12 @@ function paymentModeChange(body: Record<string, unknown>): Record<string, unknow
 /** Plan D · D3b (§2.2): the «Facturar directo» switch before and after, only when the 200 shows a change. */
 const directEmissionChange = (b: Record<string, unknown>) => (!("previousDirectEmissionEnabled" in b) || b.previousDirectEmissionEnabled === b.directEmissionEnabled ? {} : { directEmissionFrom: b.previousDirectEmissionEnabled, directEmissionTo: b.directEmissionEnabled });
 
-/** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
+/** `config.emission_mode` (§7.2-A1, PC4): the mode before (`null` = no row) and after, as the 200 echoes them. */
 export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {
   const base = { event: "config.emission_mode", http_status: status };
   if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
   const body = asRecord(response);
-  if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { mode: body.mode } };
+  if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { from: body.previousMode, to: body.mode } };
   return describeConfigRefusal(EMISSION_MODE_REFUSALS, base, status, body);
 };
 

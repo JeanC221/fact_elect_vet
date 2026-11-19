@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC4 ✅ (2026-11-19)
+- `PUT /api/emission-mode` exige `expectedMode` y compara bajo `SELECT … FOR UPDATE`. Si el modo guardado no coincide responde 409 `emission_mode_conflict` con `currentMode` y no escribe nada. `updated_at` lo pone el reloj del servidor. La auditoría guarda `from`/`to`. **No desplegar sin PC5:** el formulario actual no manda `expectedMode` y recibe 400. Detalle en el bloque «Plan PC · PC4» más abajo.
+
 ### Plan PC · PC3 ✅ (2026-11-19)
 - El cliente traduce `emission_setting_mismatch` y `missing_emission_setting` (409/503 antes del claim): aviso `warning`, `retryable: true`, acción rápida nueva «Recargar» (`QuickAction` `reload`), sin retener la consulta. Texto de ayuda aprobado. Detalle en el bloque «Plan PC · PC3» más abajo.
 
@@ -1814,6 +1817,17 @@ Siigo/Provet reales.
 - **Gates:** `tsc` limpio · `vitest` 240 archivos y 5924 pruebas pasan (11 archivos y 172 pruebas omitidos: los `.pg`, no tocados) · `next build` OK.
 - **`wc -l`:** `errorTranslator.ts` 657 → 654 (Δ −3) · `QuickEditDrawer.tsx` 595 → 595 (Δ 0) · `ErrorBanner.tsx` 94 → 95 · `emissionSettingErrors.ts` 23 (nuevo) · `page.tsx` (`src/app`, fuera del límite).
 - **Siguiente:** PC4 (Opus).
+
+### Plan PC · PC4 ✅ (2026-11-19)
+- **H-2, servidor:** `writeEmissionMode` (`src/services/emissionModeStore.ts`) corre en una sola transacción: `INSERT … ON CONFLICT (id) DO NOTHING`; si la fila ya existía, `SELECT mode … FOR UPDATE`; compara con `expectedMode`; luego `UPDATE … RETURNING`. Con fila ausente solo vale `null`. Si difiere ⇒ 409 `emission_mode_conflict` («El modo de emisión cambió desde otra pestaña o puesto: ahora está en Producción…») con `currentMode` (`null` = sin fila) y ROLLBACK. Si el `mode` guardado está fuera del enum ⇒ 503 `config_corrupt` y ROLLBACK. `updated_at = date_trunc('milliseconds', now())`. El `updatedAt` del cuerpo se acepta (opcional) y se ignora. El 200 devuelve lo guardado más `previousMode`. Sin DDL. El GET y `readCredentialsConfig` no cambian.
+- **Esquema:** `emissionModeWriteSchema` (`src/mappers/credentials.ts`), con `expectedMode` obligatorio y nullable. Sin él ⇒ 400 antes de tocar la base.
+- **Auditoría** (`auditEvent.ts`, Δ 0): `config.emission_mode` registra `detail: { from, to }`, donde `from` sale del 200 y nunca de la petición. `emission_mode_conflict` 409 y `config_corrupt` 503 quedan como `blocked`.
+- **Tests (RED: fallaban 31 → GREEN):** `route.test.ts`, con una fila simulada detrás de la transacción: coincide, difiere, ausente con `null` o con un modo, fila con `null`, corrupto, sin `expectedMode`, `updatedAt` ignorado, rollback, conexión descartada ante un error y la auditoría de cada caso. `route.pg.test.ts` (nuevo, 12): dos PUT retenidos en el mismo bloqueo de fila ⇒ un 200 y un 409; cinco PUT simultáneos ×3 ⇒ exactamente un 200; dos primeros guardados con la tabla vacía ⇒ un 200 y una sola fila; reloj del servidor; fila intacta tras 409 y 503; el GET lee lo guardado. `auditEvent.test.ts` actualizado.
+- **Evidence gate** (plan §2): (1) documentado: el patrón de `writeBillingStart` (valor esperado + `FOR UPDATE`). (2) Sin campo nativo. (3) Posible en la clínica: dos pestañas de admin, o una pestaña vieja. (4) Radio bajo: solo impide guardar el modo, nunca bloquea una emisión; en el peor caso se recarga.
+- **Gates:** `tsc` limpio · `vitest` 240 archivos y 5939 pruebas pasan (12 archivos y 184 pruebas omitidos: los `.pg`) · `.pg` contra **Postgres 16 real**: 12 archivos y 184 pruebas pasan · `next build` OK. `/code-review high`: 7 hallazgos. **Corregido 1:** el texto del 409 ya no supone «otro administrador». **Sin cambio 1:** el parseo previo al COMMIT no puede fallar con una entrada ya validada por Zod. **Omitidos 5:** el acople con PC5; la fila ausente (el GET dice `sandbox`, pero el PUT exige `null`); una fila corrupta ya no se arregla desde la UI y el mensaje del GET sigue apuntando ahí (el plan no toca el GET); `configured` sigue siendo «el último gana» (el plan solo compara el modo); la conversión de fila duplicada.
+- **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
+- **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
+- **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
 
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.

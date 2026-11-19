@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
-import { credentialsConfigSchema, type CredentialsConfig } from "@/mappers/credentials";
+import { credentialsConfigSchema, emissionModeWriteSchema, type CredentialsConfig, type EnvironmentMode } from "@/mappers/credentials";
+import { EmissionModeWriteError, writeEmissionMode } from "@/services/emissionModeStore";
 import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeEmissionModeChange } from "@/mappers/auditEvent";
@@ -103,25 +104,44 @@ async function putEmissionMode(req: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ error: { code: "invalid_payload", message: "JSON inválido en el cuerpo de la petición." } }, { status: 400 });
   }
+  const parsed = emissionModeWriteSchema.safeParse(body);
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | ");
+    return NextResponse.json({ error: { code: "invalid_payload", message: `Configuración inválida: ${detail}` } }, { status: 400 });
+  }
   try {
-    const parsed = credentialsConfigSchema.safeParse(body);
-    if (!parsed.success) {
-      const detail = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | ");
-      return NextResponse.json({ error: { code: "invalid_payload", message: `Configuración inválida: ${detail}` } }, { status: 400 });
-    }
-    const pool = getPool();
-    // updatedAt is taken from the client payload (not now()) to match the
-    // old Blob behavior: PUT overwrites with exactly what was sent.
-    await pool.query(
-      `INSERT INTO credentials_config (id, mode, configured, updated_at)
-       VALUES (1, $1, $2, $3)
-       ON CONFLICT (id) DO UPDATE SET mode = EXCLUDED.mode, configured = EXCLUDED.configured, updated_at = EXCLUDED.updated_at`,
-      [parsed.data.mode, JSON.stringify(parsed.data.configured), parsed.data.updatedAt],
-    );
-    return NextResponse.json(parsed.data);
+    // Plan PC · PC4 (H-2): compare-then-write under FOR UPDATE; `updated_at` is the server's clock
+    // (the body's `updatedAt` is accepted and ignored). The 200 echoes what was stored plus `previousMode`.
+    const { mode, configured, expectedMode } = parsed.data;
+    const { config, previousMode } = await writeEmissionMode({ mode, configured, expected: expectedMode });
+    return NextResponse.json({ ...config, previousMode });
   } catch (err) {
+    if (err instanceof EmissionModeWriteError) return writeRefusal(err);
     return opaqueError("emission-mode", err, 500, "default", "No se pudo guardar el modo de emisión: la base de datos no respondió. Recargue la página y reintente.");
   }
+}
+
+const MODE_LABEL: Record<EnvironmentMode, string> = { production: "Producción", sandbox: "Pruebas" };
+
+/** Both refusals rolled back: nothing was written. */
+function writeRefusal(err: EmissionModeWriteError): NextResponse {
+  if (err.code === "corrupt") {
+    console.error("emission-mode: credentials_config.mode outside the enum; PUT refused");
+    return NextResponse.json({
+      error: {
+        code: "config_corrupt",
+        message: "El modo de emisión guardado no es válido y no se puede comparar. No se cambió nada: corrija la fila credentials_config en Supabase.",
+      },
+    }, { status: 503 });
+  }
+  const now = err.current === null ? "no hay ningún modo guardado" : `ahora está en ${MODE_LABEL[err.current]}`;
+  return NextResponse.json({
+    error: {
+      code: "emission_mode_conflict",
+      message: `El modo de emisión cambió desde otra pestaña o puesto: ${now}. No se cambió nada. Recargue la página y vuelva a elegir el modo.`,
+    },
+    currentMode: err.current,
+  }, { status: 409 });
 }
 
 // Task 3.7 (D7): `config.emission_mode` — the mode now in force.
