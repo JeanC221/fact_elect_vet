@@ -929,6 +929,12 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 #### MD0 y MD1 (2026-11-19)
 - Plan escrito y aprobado; mockup `docs/ui/mockups/23-modos.html` (+ `.png`) aprobado por Jean. Sin código tocado.
 
+#### MD2 · chip, franja, barra y pie del cajón (2026-11-19)
+- **Qué:** `emissionModeTag().label` de Pruebas pasa a «Pruebas · sin DIAN» (también el pie de `QuickEditDrawer.tsx`; `CredentialsForm` queda para MD3). `EmissionModeTag.tsx`: chip por estado (Producción blanco con punto verde; Pruebas sólido `#B45309`, mayúsculas, frasco; sin confirmar rojo sólido), franja con etiqueta «Pruebas» / «Emisión bloqueada» y botón **Recargar** (`window.location.reload()`), `modeBarClass(tag)` calcula el borde superior de 3 px que `NavBar` solo aplica. Tokens `--mode-test`, `--mode-test-soft`, `--mode-test-ink` (+ punto de Producción) y sus utilidades en `globals.css`. `data-mode`/`data-mode-strip`, `MEANING`/`sr-only` y la lógica de `emissionModeTag()` intactos.
+- **Tests (RED confirmado, 7 fallos → verde):** `EmissionModeTag.test.ts` (chips, franjas, Recargar, `modeBarClass`), `emissionModeState.test.ts` (nombre nuevo).
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.224 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `EmissionModeTag.tsx` 90 → 111 (no estaba en H-7, < 150) · `NavBar.tsx` 167 → 167 · `QuickEditDrawer.tsx` 595 → 595 · `emissionModeState.ts` 203 → 203 · `globals.css` 43 → 71.
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1850,6 +1856,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan MD · MD2 ✅ (2026-11-19)
+- Chip por estado, franja con etiqueta y **Recargar**, borde superior de la barra y nombre «Pruebas · sin DIAN» (barra y pie del cajón). Falta (Jean): ver la barra en Pruebas y Producción en el preview. Siguiente: **MD3 (Sonnet, `/code-review high`)** Credenciales. `/clear` y `/subtarea MD3`.
 ### Plan MD · MD0/MD1 ✅ (2026-11-19)
 - Plan **`docs/PLAN_MODOS_VISUAL.md` (MD0…MD4)** aprobado por Jean: dirección del mockup `23-modos.html` y nombre «Pruebas · sin DIAN». Solo UI (emisión, APIs y lógica del modo intactas). Prefijo `MD` registrado en la skill y en `docs/README.md`. Siguiente: **MD2 (Sonnet)** chip, franja, barra y pie del cajón; luego **MD3 (Sonnet, `/code-review high`)** Credenciales; **MD4** cierre con Playwright. `/clear` y `/subtarea MD2`.
 ### Plan AJ · AJ5 ✅ (2026-11-19) — cierre del plan AJ

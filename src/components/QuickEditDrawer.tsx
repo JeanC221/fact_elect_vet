@@ -243,7 +243,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     if (r.fiscal) setFiscalOpen(true);
     setTimeout(() => document.getElementById(r.target)?.focus(), 0);
   };
-  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas · no van a la DIAN";
+  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas · sin DIAN";
   const modeTone = !gate.modeConfirmed ? ROW_TONE.red : gate.mode === "production" ? ROW_TONE.green : ROW_TONE.amber;
 
   const held = emissionBlocked;

@@ -198,6 +198,6 @@ export type EmissionModeTag =
 /** `serverMode` is the mode GET /api/emission-mode returned, or null when it failed. */
 export function emissionModeTag(serverMode: EnvironmentMode | null): EmissionModeTag {
   if (serverMode === "production") return { kind: "production", label: "Producción" };
-  if (serverMode === "sandbox") return { kind: "sandbox", label: "Pruebas · no van a la DIAN" };
+  if (serverMode === "sandbox") return { kind: "sandbox", label: "Pruebas · sin DIAN" };
   return { kind: "unknown", label: "Modo sin confirmar" };
 }

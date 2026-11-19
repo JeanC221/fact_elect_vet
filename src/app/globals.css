@@ -41,3 +41,26 @@
   outline: 2px solid theme("colors.clinical-blue.DEFAULT");
   outline-offset: 2px;
 }
+
+/*
+ * Modo de emisión (MD2, mockup 23): Pruebas es lo riesgoso y se ve; Producción es lo normal y es discreto.
+ * Tokens aquí (no valores sueltos en componentes). Contraste blanco sobre mode-test: 5,0:1.
+ */
+:root {
+  --mode-test: #B45309;
+  --mode-test-soft: #FDE9A6;
+  --mode-test-ink: #4A3200;
+  --mode-prod-dot: #198754;
+  --mode-prod-halo: #D1E7DD;
+}
+
+@layer utilities {
+  .bg-mode-test { background-color: var(--mode-test); }
+  .border-mode-test { border-color: var(--mode-test); }
+  .bg-mode-test-soft { background-color: var(--mode-test-soft); }
+  .text-mode-test-ink { color: var(--mode-test-ink); }
+  .bg-status-accepted-dot { background-color: var(--mode-prod-dot); box-shadow: 0 0 0 3px var(--mode-prod-halo); }
+  /* Borde superior de 3 px en toda la barra, sin cambiar su altura. */
+  .mode-bar-sandbox { box-shadow: inset 0 3px 0 var(--mode-test); }
+  .mode-bar-unknown { box-shadow: inset 0 3px 0 theme("colors.danger.DEFAULT"); }
+}

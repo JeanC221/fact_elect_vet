@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EmissionModeBadge, EmissionModeStrip } from "@/components/EmissionModeTag";
+import { EmissionModeBadge, EmissionModeStrip, modeBarClass } from "@/components/EmissionModeTag";
 import { emissionModeTag } from "@/mappers/emissionModeState";
 
 const render = (tag: ReturnType<typeof emissionModeTag> | null) => renderToStaticMarkup(createElement(EmissionModeStrip, { tag }));
@@ -22,18 +22,62 @@ describe("EmissionModeStrip (Q-09)", () => {
   });
 });
 
-describe("EmissionModeBadge (Q-10)", () => {
-  it("mismos tonos en toda la app, con ícono y explicación", () => {
-    const prod = renderToStaticMarkup(createElement(EmissionModeBadge, { tag: emissionModeTag("production") }));
-    const test = renderToStaticMarkup(createElement(EmissionModeBadge, { tag: emissionModeTag("sandbox") }));
-    const unk = renderToStaticMarkup(createElement(EmissionModeBadge, { tag: emissionModeTag(null) }));
-    expect(prod).toContain("text-status-accepted-text");
-    expect(test).toContain("text-status-draft-text");
-    expect(unk).toContain("text-status-rejected-text");
-    for (const html of [prod, test, unk]) {
-      expect(html).toContain("<svg");
-      expect(html).toContain('title="');
-    }
-    expect(test).toContain('data-mode="sandbox"');
+const badge = (mode: "production" | "sandbox" | null, compact = false) =>
+  renderToStaticMarkup(createElement(EmissionModeBadge, { tag: emissionModeTag(mode), compact }));
+
+describe("EmissionModeBadge (MD2)", () => {
+  it("Producción: chip blanco discreto con punto, sin ícono de alerta", () => {
+    const html = badge("production");
+    expect(html).toContain('data-mode="production"');
+    expect(html).toContain("Producción");
+    expect(html).toContain("bg-pure-white");
+    expect(html).toContain("bg-status-accepted-dot");
+    expect(html).not.toContain("<svg");
+    expect(html).toContain('title="Las facturas se envían a la DIAN');
+  });
+  it("Pruebas: chip sólido con ícono, texto y «sin DIAN»; sigue diciendo que no llega a la DIAN", () => {
+    const html = badge("sandbox");
+    expect(html).toContain('data-mode="sandbox"');
+    expect(html).toContain("<svg");
+    expect(html).toContain("Pruebas");
+    expect(html).toContain("sin DIAN");
+    expect(html).toContain("bg-mode-test");
+    expect(html).toContain("NO llegan a la DIAN");
+  });
+  it("sin confirmar: chip rojo sólido con ícono y texto", () => {
+    const html = badge(null);
+    expect(html).toContain('data-mode="unknown"');
+    expect(html).toContain("<svg");
+    expect(html).toContain("Modo sin confirmar");
+    expect(html).toContain("bg-danger");
+  });
+  it("compact: en pantallas chicas solo «Pruebas» / «Producción»", () => {
+    expect(badge("sandbox", true)).toContain('<span class="xl:hidden">Pruebas</span>');
+  });
+});
+
+describe("EmissionModeStrip (MD2)", () => {
+  it("Pruebas: etiqueta «Pruebas» y texto; sin botón Recargar", () => {
+    const html = render(emissionModeTag("sandbox"));
+    expect(html).toContain(">Pruebas<");
+    expect(html).toContain("data-mode-strip=\"sandbox\"");
+    expect(html).not.toContain("Recargar");
+  });
+  it("sin confirmar: «Emisión bloqueada» y botón Recargar", () => {
+    const html = render(emissionModeTag(null));
+    expect(html).toContain("Emisión bloqueada");
+    expect(html).toContain("data-mode-strip=\"unknown\"");
+    expect(html).toContain("<button");
+    expect(html).toContain("Recargar");
+    expect(html).toContain("La emisión queda bloqueada");
+  });
+});
+
+describe("modeBarClass (MD2)", () => {
+  it("borde superior de la barra según el modo; Producción y sin respuesta, nada", () => {
+    expect(modeBarClass(emissionModeTag("production"))).toBe("");
+    expect(modeBarClass(null)).toBe("");
+    expect(modeBarClass(emissionModeTag("sandbox"))).toBe("mode-bar-sandbox");
+    expect(modeBarClass(emissionModeTag(null))).toBe("mode-bar-unknown");
   });
 });
