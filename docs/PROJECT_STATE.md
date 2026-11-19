@@ -1781,8 +1781,8 @@ Siigo/Provet reales.
 
 ## Last Update
 
-### Plan UP · UP3 ⏳ (2026-11-19)
-- **Mockup** (adenda a `docs/ui/mockups/20-usuarios.html`): U-06 fila «Bloqueada hasta 14:32» con «Quitar bloqueo», U-07 diálogo «Editar nombre» (aclara que la barra del usuario se actualiza al reentrar, H-9), U-08 «Ocultar desactivadas» con contador. Solo HTML/docs; `vitest` 6150 verdes. **Pendiente: «sí» de Jean**; UP4 no empieza sin él. Siguiente: UP4 (Sonnet).
+### Plan UP · UP3 ✅ (2026-11-19)
+- **Mockup** (adenda a `docs/ui/mockups/20-usuarios.html`): U-06 fila «Bloqueada hasta 14:32» con «Quitar bloqueo», U-07 diálogo «Editar nombre» (aclara que la barra del usuario se actualiza al reentrar, H-9), U-08 «Ocultar desactivadas» con contador. Solo HTML/docs; `vitest` 6150 verdes. **Aprobado por Jean («sí a todos», 2026-11-19).** Siguiente: UP4 (Sonnet).
 ### Plan UP · UP2 ✅ (2026-11-19)
 - **API de «Quitar bloqueo» y «Editar nombre».** `PATCH /api/settings/users/[id]` suma `unlock` y `rename` (solo administración); `reset` también limpia el bloqueo del correo, best-effort (`lockoutCleared`). `GET` suma `lockedUntil` (ISO o `null`) por fila; si leer los bloqueos falla, 503 (no una lista que los oculte). **H-9 medido:** el nombre de la barra es la cookie `vet_name`, que solo se escribe al iniciar sesión y al cambiar la clave; renombrar no la toca, así que la persona ve el nombre viejo hasta volver a entrar (el Historial y el perfil ya muestran el nuevo, ≤ 60 s). UP5 debe decirlo en la ayuda. Siguiente: **UP3 (mockup, Sonnet)**, luego UP4. Detalle en «Resolved — Plan UP».
 ### Plan UP · UP1 ✅ (2026-11-19)
