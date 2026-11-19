@@ -156,15 +156,15 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: los 3 términos de Usuarios del plan UP5)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; UP5 aprobado el 2026-11-19)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["termino:quitar-bloqueo", "termino:editar-nombre", "termino:ocultar-desactivadas"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
-  it("Plan UP · UP5: los términos de Usuarios entran «porRevisar», sin cifras ni correos, y la pantalla los cita", () => {
+  it("Plan UP · UP5: los términos de Usuarios están aprobados y la pantalla los cita", () => {
     const ids = ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"];
     for (const id of ids) {
-      expect(terminoPorId(id)?.estado, id).toBe("porRevisar");
+      expect(terminoPorId(id)?.estado, id).toBe("aprobado");
       expect(PANTALLAS.find((p) => p.id === "usuarios")!.terminos).toContain(id);
     }
     expect(terminoPorId("quitar-bloqueo")!.globo).toContain("15 minutos");

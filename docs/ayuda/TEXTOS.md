@@ -290,7 +290,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 ---
 
-# POR REVISAR · Usuarios, segunda parte (Plan UP · UP5) — falta el «sí» de Jean
+# APROBADO · Usuarios, segunda parte (Plan UP · UP5) — «sí» de Jean, 2026-11-19
 
 Glosario en `src/content/ayuda.ts` con `estado: "porRevisar"` (no se muestra al personal hasta que Jean lo apruebe); la
 pantalla `usuarios` los cita en `terminos`.

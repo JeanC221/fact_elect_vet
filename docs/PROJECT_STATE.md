@@ -956,7 +956,8 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Qué:** `src/content/ayuda.ts`: 3 términos nuevos del glosario (`quitar-bloqueo`, `editar-nombre`, `ocultar-desactivadas`) con `estado: "porRevisar"` (no se muestran hasta el «sí» de Jean); la pantalla `usuarios` (aprobada, intacta en pasos/viñetas) los cita en `terminos`. Dicen lo medido: el bloqueo se vence a los 15 min, el de IP no lo toca el botón (H-1/P-UP3) y el nombre nuevo se ve al volver a entrar (H-9). README §Cuentas (acciones nuevas, «no se borran usuarios» = H-8 como decisión, `reset` limpia el bloqueo) y §7.6 (fila «Login bloqueado»). `docs/ayuda/TEXTOS.md` con los textos por revisar. P-U4 anotada como **revisada** en `PLAN_USUARIOS_PANEL.md`. `PROJECT_REQUIREMENTS.md` no cita el rename: sin cambio.
 - **Tests (RED confirmado: 2 fallos):** `ayuda.test.ts`: la lista de pendientes ahora son los 3 términos; estado `porRevisar`, citados por la pantalla y con 15 minutos / volver a entrar.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.167 tests ✔ · `env -u NODE_ENV npx next build` ✔.
-- **Pendiente de Jean:** dar el «sí» a los 3 textos (pasan a `aprobado`) y la prueba manual de UP4 (plan §3).
+- **Textos:** Jean dio el «sí» el 2026-11-19: los 3 términos pasan a `aprobado` (el glosario ya los muestra).
+- **Pendiente de Jean:** la prueba manual de UP4 (plan §3).
 
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
