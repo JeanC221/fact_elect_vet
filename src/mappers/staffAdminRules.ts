@@ -24,7 +24,9 @@ export type StaffAuditEventName =
   | "staff.password_reset"
   | "staff.user_deactivated"
   | "staff.user_reactivated"
-  | "staff.sessions_revoked";
+  | "staff.sessions_revoked"
+  | "staff.lockout_cleared"
+  | "staff.name_changed";
 
 /**
  * Characters that are not seen or that reorder the text: control (ESC, DEL…),

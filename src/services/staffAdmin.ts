@@ -25,7 +25,7 @@ export interface Db { connect(): Promise<DbClient> }
 export interface PasswordDeps { hash(password: string): Promise<string>; newPassword(): string }
 export type StaffTarget = { email: string } | { id: string };
 
-async function transaction<T>(db: Db, fn: (client: DbClient) => Promise<T>): Promise<T> {
+export async function transaction<T>(db: Db, fn: (client: DbClient) => Promise<T>): Promise<T> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -41,9 +41,9 @@ async function transaction<T>(db: Db, fn: (client: DbClient) => Promise<T>): Pro
   }
 }
 
-const targetOf = (t: StaffTarget): [StaffTargetColumn, string] => ("id" in t ? ["id", t.id] : ["email", t.email]);
+export const targetOf = (t: StaffTarget): [StaffTargetColumn, string] => ("id" in t ? ["id", t.id] : ["email", t.email]);
 
-async function audit(c: DbClient, actor: StaffActor, event: StaffAuditEventName, userId: string, role?: StaffRole) {
+export async function audit(c: DbClient, actor: StaffActor, event: StaffAuditEventName, userId: string, role?: StaffRole) {
   const sql = actor.kind === "admin" ? INSERT_STAFF_AUDIT_BY_ADMIN_SQL : INSERT_STAFF_AUDIT_SQL;
   await c.query(sql, staffAuditRow(event, userId, actor, role));
 }

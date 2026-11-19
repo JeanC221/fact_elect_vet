@@ -924,6 +924,18 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Tests:** `ayuda.test.ts` (RED confirmado: 2 fallos): ids admin con `usuarios`, nuevo test «porRevisar», lista de pendientes = `["pantalla:usuarios"]`.
 - **Gates:** `tsc` OK · `vitest` 252 archivos / 6105 tests OK (13 archivos y 190 omitidos, `.pg`) · `next build` OK.
 
+### Resolved — Plan UP
+
+#### UP1 · servicio: quitar bloqueo y editar nombre (2026-11-19)
+- **Qué:** `src/services/loginRateLimitClear.ts` (nuevo): `clearEmailLockout(q, email)` borra **solo la fila de correo** del freno (`WHERE email_hash = $1 AND kind = 'email'`, clave por `rateLimitKey`, nunca el formato `rl:email:` a mano) y `readEmailLockoutRows`. `src/services/staffAdminProfile.ts` + `staffAdminProfileSql.ts` (nuevos): `unlockStaffLogin` (busca el correo por id, borra, audita `staff.lockout_cleared`; sin fila ⇒ éxito idempotente, igual auditado), `renameStaffUser` (`parseDisplayName` antes de la BD, `FOR UPDATE`, solo `display_name`, mismo nombre ⇒ `changed: false` sin escritura ni auditoría; `staff.name_changed` sin nombre), `readEmailLockouts` (`lockedUntil` solo si está en el futuro; `locked_until` ilegible ⇒ lanza). Todo en `transaction` con `TX_SETUP_SQL` (`lock_timeout` 5 s).
+- **H-10 resuelto:** `auditEventSchema.event` acepta cualquier `^[a-z_]+(\.[a-z_]+)+$` y un evento sin entrada en `AUDIT_DETAIL_SCHEMAS` queda con `detail: null` ⇒ `auditEvent.ts` **no se tocó**. `staffAdminRules.ts`: +2 eventos.
+- **Fuera de la fila (0 líneas):** `staffAdmin.ts` exporta `transaction`, `audit` y `targetOf` para no copiarlos (reuse-first). `loginRateLimitStore.ts`: solo `export` de `rateLimitKey`.
+- **Tests (RED confirmado: módulos inexistentes):** `staffAdminProfile.test.ts` 19 (fila de correo sí, IP no; clave normalizada; `not_found`; idempotente auditado; correo nulo ⇒ ROLLBACK; 6 nombres inválidos sin tocar la BD; 80 emoji válido; auditoría sin nombre ni correo; lockouts vencidos/ausentes/ilegibles). `staffAdminProfile.pg.test.ts` 7 con **Postgres 16 real** y el login real (`reserveLoginAttempt`): bloqueada ⇒ quitar ⇒ entra, fila IP idéntica; login sosteniendo IP→correo ⇒ el borrado espera y termina; login que no suelta ⇒ `55P03` en < 8 s sin cambios; 10 rondas de logins + unlocks concurrentes sin rechazos ni `[loginRateLimit]` en el log; dos «quitar bloqueo» seguidos y simultáneos sin fallo (4 auditados); rename solo cambia `display_name`.
+- **Evidence gate (plan §2):** (1) documentado en el repo (§13.2-D.6, valores de diseño), sin vía manual previa: función nueva acotada. (2) se reutiliza `login_rate_limits` y `rateLimitKey`. (3) posible: 5 personas, una IP, clave mal escrita en hora pico (H-2). (4) radio: 5 intentos más sobre **una** cuenta, solo admin, auditado, la fila de IP intacta; si falla, se vence sola en 15 min. Ninguna ruta de emisión tocada.
+- **`/code-review high`:** 5 hallazgos. 3 corregidos (el `.pg` de carrera ahora falla si el login registra un deadlock/timeout; nota de los intentos en vuelo que el borrado no recuenta; aserción vacía en el unit). 2 sin cambio: el listado no refleja el bloqueo **de IP** (P-UP3, por diseño; **UP2/UP5 deben decirlo**: si nadie entra, esperar 15 min) y los `export` de `staffAdmin.ts` (anotados arriba).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` con `TEST_PG_URL` (Postgres 16 local) 267 archivos ✔, 6.321 tests ✔ (0 saltados) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `loginRateLimitStore.ts` 236 → 236 · `staffAdmin.ts` 150 → 150 · `staffAdminRules.ts` 100 → 102 · `auditEvent.ts` 829 → 829. Nuevos: `loginRateLimitClear.ts` 60, `staffAdminProfile.ts` 66, `staffAdminProfileSql.ts` 19.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1759,6 +1771,9 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Plan UP · UP1 ✅ (2026-11-19)
+- **Servicio de «Quitar bloqueo» y «Editar nombre».** Borra solo la fila de correo del freno de login (nunca la de IP, la de toda la clínica), con auditoría `staff.lockout_cleared`; cambia solo `display_name` con `staff.name_changed` (sin nombre ni correo); lee «Bloqueada hasta…» para el listado. Probado contra Postgres real con el login real concurrente: sin deadlock, espera acotada a 5 s. Sin DDL, sin tocar emisión. Siguiente: **UP2 (Sonnet)**, la API. Detalle en «Resolved — Plan UP».
 
 ### Planes UP y AJ escritos (2026-11-19)
 - **`docs/PLAN_USUARIOS_PULIDO.md` (UP0…UP5)** y **`docs/PLAN_AJUSTES_REDISENO.md` (AJ0…AJ5)**, **pendientes de aprobación de Jean**, prefijos registrados en la skill `subtarea` y en `docs/README.md`. Primero UP (quitar bloqueo del login, editar solo el nombre de pantalla, ocultar desactivadas; sin eliminar usuarios), después AJ (menú lateral en Ajustes; mockup `21-ajustes.html` primero). Hallazgo clave: **restablecer contraseña no limpia el bloqueo de login** (UP1/UP2). Solo documentación; nada de código tocado. Siguiente: aprobar UP y `/clear` + `/subtarea UP1` (Opus).
