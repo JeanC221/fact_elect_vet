@@ -1,7 +1,7 @@
 ---
 name: subtarea
-description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18), PC0…PC11 = plan PC (puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs, auditoría del 2026-11-19). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
-argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10 | PC0…PC11
+description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18), PC0…PC11 = plan PC (puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs, auditoría del 2026-11-19), U0…U4 = plan U (usuarios y contraseñas desde la app, sin terminal). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
+argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10 | PC0…PC11 | U0…U4
 ---
 
 # /subtarea $ARGUMENTS
@@ -18,6 +18,7 @@ está en el repo.
 | `O0`…`O9` | `docs/PLAN_OPERACION_PRODUCCION.md` | `### Resolved — Plan O` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (O1, O6) · pendientes manuales §3 · preguntas §4 |
 | `NC0`…`NC10` | `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md` | `### Resolved — Plan NC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (NC1, NC6) · pendientes manuales §3 · preguntas §4 |
 | `PC0`…`PC11` | `docs/PLAN_PUESTOS_CONCURRENTES.md` | `### Resolved — Plan PC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (PC1, PC2, PC4) · pendientes manuales §3 · preguntas §4 (PC9 solo con P-PC1 «sí») |
+| `U0`…`U4` | `docs/PLAN_USUARIOS_PANEL.md` | `### Resolved — Plan U` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas) · evidence gate §2 (U1, U2) · pendientes manuales §3 · preguntas §4 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
 cuál es la siguiente tarea pendiente de cada uno y detente.
@@ -52,6 +53,9 @@ Detente y dilo en una línea si alguna falla:
 | Navegador | D | D6: la prueba en Playwright de §8 es parte del criterio. Si la app no arranca en la sesión (`/run`), dilo y deja D6 como «código listo, Playwright sin correr», no como ✅ |
 | Postgres real | PC | PC2, PC4 y PC6: los `.pg` son parte del criterio. Sin Postgres en la sesión, dilo y deja la tarea como «código listo, `.pg` sin correr», no como ✅ |
 | Orden entre cadenas | PC | Las cadenas `PC1→PC2→PC3`, `PC4→PC5`, `PC6→PC7` son independientes. PC9 solo con P-PC1 «sí» de Jean; si no, detente y dilo. PC11 va al final |
+| Orden y mockup | U | Cadena lineal `U0→U1→U2→U3→U4`. U3 solo con el mockup aprobado (`docs/ui/mockups/20-usuarios.html`, ✅ 2026-11-19). U1 y U2 son Opus; sin el modelo, detente |
+| Postgres real | U | U1 y U2: los `.pg` de las guardas (último admin, concurrencia) son parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
+| Textos | U | U4: los textos de ayuda entran como `porRevisar` hasta el «sí» de Jean |
 | Textos | PC | PC3 y PC7: los textos de ayuda entran como `porRevisar` y pasan a `aprobado` solo con el «sí» de Jean en esta sesión |
 | Medición | PC | PC10 solo agrega el id de instancia al log. Leer el log de Vercel lo hace Jean (§3 del plan); no declares cerrada la medición de `AUDIT_REPORT.md:1424` |
 
@@ -72,7 +76,7 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
    del cambio» (A2 T6, D3, D5) se capturan **antes** de tocar el código.
 4. Implementa lo mínimo para el GREEN. Toca solo los archivos de la fila (D: y nada de §1.4). Lógica nueva en los
    archivos nuevos del plan (< 150 líneas); los archivos sobre el límite no crecen más de lo que §1.3 permite.
-5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6; PC: PC1, PC2, PC4): copia en el informe las 4 respuestas del evidence gate del plan.
+5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6; PC: PC1, PC2, PC4; U: U1, U2): copia en el informe las 4 respuestas del evidence gate del plan.
 6. Reglas que no se negocian:
    - Ambos: el payload de **contado no cambia byte a byte** (`provetToSiigo.contado.golden.test.ts` no se edita);
      ningún ID de Siigo en código; fallar en voz alta.
@@ -85,6 +89,7 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
      el payload de contado no cambia byte a byte; sin DDL (ninguna tarea PC toca `docs/sql/`); PC4 nunca bloquea una
      emisión; PC8 no guarda IP ni dato personal y no cambia la respuesta de la ruta; el estado fiscal de una fila de la
      cola nunca depende de `sameUser` (PC6).
+   - U: **la emisión no cambia** (`src/app/api/invoices/**`, `credit-notes/**` y los claims intactos); sin DDL; el script `usuarios.ts` sigue funcionando y `usuariosScript.test.ts` no se edita; toda ruta nueva va en `ADMIN_ONLY_RULES` **y** con `requireAdmin`; la contraseña temporal y los hashes nunca entran a logs, auditoría ni respuestas de listado; ninguna regla de las guardas (último admin, no desactivarse) se copia fuera del servicio de U1.
 
 ## 4. Verificar
 

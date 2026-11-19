@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan U · U0 ✅ (2026-11-19)
+- Plan de **usuarios y contraseñas desde la app** (sin terminal): `docs/PLAN_USUARIOS_PANEL.md`, **aprobado por Jean (2026-11-19)** junto con el mockup `docs/ui/mockups/20-usuarios.html` (U-01…U-05) y los defaults de §4. Prefijo `U` registrado en la skill `subtarea` y en `docs/README.md`. Siguiente: **U1 (Opus, `/code-review high`)**: extraer del script el servicio compartido y las guardas; `/clear` y `/subtarea U1`. Nada de código tocado.
+
 ### Plan PC · PC11 ✅ (2026-11-19)
 - **H-5 y cierre del plan PC.** `AUDIT_REPORT.md` (§9.2-C y la tabla §9.2-F) ya no dice que dos pestañas del mismo navegador son un solo puesto: desde M.7 el bloqueo usa `getTabId` (una por carga de página) y se avisan entre sí; `fact_vet.deviceId` solo alimenta `X-Puesto` (PC8). `README.md` §3.7 avisa que en **sandbox** Siigo da 10 req/min por empresa, compartidos por todos los PCs (tres PCs a la vez pueden dar 429). Detalle en el bloque «Plan PC · PC11» más abajo. Plan PC sin código pendiente; falta la lectura del log de PC10 y su «mergea».
 
