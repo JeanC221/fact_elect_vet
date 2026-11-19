@@ -17,6 +17,8 @@ const rowSchema = z.object({
   active: z.boolean(),
   mustChangePassword: z.boolean(),
   lastLoginAt: z.string().nullable(),
+  /** UP2: the email's login lockout end (ISO) or `null`. Required: «absent» is never read as «not locked». */
+  lockedUntil: z.string().nullable(),
 });
 export type StaffUserRow = z.output<typeof rowSchema>;
 
@@ -28,18 +30,38 @@ export function parseUsersResponse(body: unknown): StaffUserRow[] | null {
 
 export const roleLabel = (role: StaffRole): string => (role === "admin" ? "Administración" : "Recepción");
 
-export function rosterSummary(rows: readonly StaffUserRow[]): string {
+/** `activeOnly` (the «Ocultar desactivadas» filter is on) ⇒ the counts say «activas». */
+export function rosterSummary(rows: readonly StaffUserRow[], activeOnly = false): string {
   if (rows.length === 0) return "Sin usuarios";
   const admins = rows.filter((r) => r.role === "admin").length;
-  return `${admins} administración · ${rows.length - admins} recepción`;
+  return `${admins} administración · ${rows.length - admins} recepción${activeOnly ? " activas" : ""}`;
 }
 
-export function actionErrorTitle(action: StaffUserAction, name: string): string {
+/** U-08: screen-only filter; the server still returns the whole team. */
+export const visibleUsers = (rows: readonly StaffUserRow[], hideInactive: boolean): StaffUserRow[] =>
+  hideInactive ? rows.filter((r) => r.active) : [...rows];
+export const hiddenCount = (rows: readonly StaffUserRow[]): number => rows.filter((r) => !r.active).length;
+
+/** Locked only while the end is in the future; an expired or unreadable value is not a lockout. */
+export function isLocked(user: StaffUserRow, now: Date): boolean {
+  if (user.lockedUntil === null) return false;
+  const end = Date.parse(user.lockedUntil);
+  return !Number.isNaN(end) && end > now.getTime();
+}
+
+/** «14:32» in Bogotá. */
+export const formatLockedUntil = (iso: string): string => timeFmt.format(new Date(iso));
+
+export const renameErrorTitle = (name: string): string => `No se pudo cambiar el nombre de ${name}`;
+
+export function actionErrorTitle(action: StaffUserAction | "rename", name: string): string {
+  if (action === "rename") return renameErrorTitle(name);
   switch (action) {
     case "deactivate": return `No se puede desactivar a ${name}`;
     case "reset": return `No se pudo restablecer la contraseña de ${name}`;
     case "reactivate": return `No se pudo reactivar a ${name}`;
     case "revoke": return `No se pudieron cerrar las sesiones de ${name}`;
+    case "unlock": return `No se pudo quitar el bloqueo de ${name}`;
   }
 }
 
@@ -68,20 +90,23 @@ export function formatLastLogin(iso: string | null, now: Date): string {
 }
 
 export interface RowAction {
-  id: StaffUserAction;
+  id: StaffUserAction | "rename";
   label: string;
   /** Present ⇒ the button is shown off, with this as its title. */
   disabledReason?: string;
 }
 
-export function rowActions(user: StaffUserRow, selfId: string): RowAction[] {
+/** U-06/U-07: «Quitar bloqueo» only on a locked row (first); «Editar nombre» only on an active account. */
+export function rowActions(user: StaffUserRow, selfId: string, now: Date = new Date()): RowAction[] {
   if (!user.active) return [{ id: "reactivate", label: "Reactivar" }];
   const self = user.id === selfId;
   return [
+    ...(isLocked(user, now) ? [{ id: "unlock" as const, label: "Quitar bloqueo" }] : []),
     ...(self ? [] : [{ id: "reset" as const, label: "Restablecer contraseña" }]),
     self
       ? { id: "deactivate" as const, label: "Desactivar", disabledReason: "No puede desactivar su propia cuenta" }
       : { id: "deactivate" as const, label: "Desactivar" },
     { id: "revoke", label: "Cerrar sesiones" },
+    { id: "rename", label: "Editar nombre" },
   ];
 }

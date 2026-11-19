@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const apiRequest = vi.fn();
 vi.mock("@/services/apiClient", () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
-import { createStaffUserRequest, listStaffUsersRequest, staffUserActionRequest } from "@/services/staffAdminClient";
+import { createStaffUserRequest, listStaffUsersRequest, renameStaffUserRequest, staffUserActionRequest } from "@/services/staffAdminClient";
 
 const ID = "22222222-2222-4222-8222-222222222222";
 const reply = (status: number, data: unknown) => ({ ok: status >= 200 && status < 300, status, data });
@@ -14,7 +14,7 @@ beforeEach(() => {
 
 describe("listStaffUsersRequest", () => {
   it("pide la lista sin caché y devuelve las filas", async () => {
-    apiRequest.mockResolvedValue(reply(200, { users: [{ id: ID, email: "a@b.co", displayName: "Ana", role: "employee", active: true, mustChangePassword: false, lastLoginAt: null }] }));
+    apiRequest.mockResolvedValue(reply(200, { users: [{ id: ID, email: "a@b.co", displayName: "Ana", role: "employee", active: true, mustChangePassword: false, lastLoginAt: null, lockedUntil: null }] }));
     const r = await listStaffUsersRequest();
     expect(apiRequest).toHaveBeenCalledWith("/api/settings/users", { cache: "no-store" });
     expect(r.ok && r.data).toHaveLength(1);
@@ -84,5 +84,24 @@ describe("staffUserActionRequest", () => {
     const msg = !r.ok && r.failure.kind === "error" ? r.failure.message : "";
     expect(msg.length).toBeGreaterThan(10);
     expect(msg).not.toMatch(/\b500\b/);
+  });
+});
+
+describe("unlock y rename (UP4)", () => {
+  it("unlock manda PATCH {action:'unlock'} y no trae contraseña", async () => {
+    apiRequest.mockResolvedValue(reply(200, { id: ID, cleared: true }));
+    expect(await staffUserActionRequest(ID, "unlock")).toEqual({ ok: true, data: { temporaryPassword: null } });
+    expect(apiRequest).toHaveBeenCalledWith(`/api/settings/users/${ID}`, { method: "PATCH", body: { action: "unlock" } });
+  });
+  it("rename manda displayName y devuelve el nombre guardado", async () => {
+    apiRequest.mockResolvedValue(reply(200, { id: ID, changed: true, displayName: "Ana María Pérez" }));
+    expect(await renameStaffUserRequest(ID, "Ana María Pérez")).toEqual({ ok: true, data: { displayName: "Ana María Pérez" } });
+    expect(apiRequest).toHaveBeenCalledWith(`/api/settings/users/${ID}`, { method: "PATCH", body: { action: "rename", displayName: "Ana María Pérez" } });
+  });
+  it("rename 400 trae el mensaje del servidor; 200 sin nombre ⇒ error", async () => {
+    apiRequest.mockResolvedValueOnce(reply(400, { error: { code: "invalid_payload", message: "Nombre inválido." } }));
+    expect(await renameStaffUserRequest(ID, "")).toMatchObject({ ok: false, failure: { status: 400, message: "Nombre inválido." } });
+    apiRequest.mockResolvedValueOnce(reply(200, { id: ID }));
+    expect(await renameStaffUserRequest(ID, "Ana")).toMatchObject({ ok: false, failure: { kind: "error" } });
   });
 });

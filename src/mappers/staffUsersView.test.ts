@@ -6,6 +6,10 @@ import {
   roleLabel,
   rosterSummary,
   rowActions,
+  formatLockedUntil,
+  hiddenCount,
+  isLocked,
+  visibleUsers,
   type StaffUserRow,
 } from "@/mappers/staffUsersView";
 
@@ -20,13 +24,14 @@ const user = (extra: Partial<StaffUserRow> = {}): StaffUserRow => ({
   active: true,
   mustChangePassword: false,
   lastLoginAt: null,
+  lockedUntil: null,
   ...extra,
 });
 
 describe("parseUsersResponse", () => {
   const wire = (extra: Record<string, unknown> = {}) => ({
     id: ID_B, email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee",
-    active: true, mustChangePassword: false, lastLoginAt: "2026-11-19T13:02:00.000Z", ...extra,
+    active: true, mustChangePassword: false, lastLoginAt: "2026-11-19T13:02:00.000Z", lockedUntil: null, ...extra,
   });
   it("lee la lista y descarta cualquier campo que no sea de la fila (un hash jamás llega a la pantalla)", () => {
     const rows = parseUsersResponse({ users: [wire({ passwordHash: "scrypt$x" })] });
@@ -40,6 +45,12 @@ describe("parseUsersResponse", () => {
     expect(parseUsersResponse({ users: [wire({ role: "owner" })] })).toBeNull();
     expect(parseUsersResponse({})).toBeNull();
     expect(parseUsersResponse(null)).toBeNull();
+  });
+  it("lockedUntil ausente ⇒ null (la API de UP2 siempre lo manda: no se supone «sin bloqueo»)", () => {
+    const { lockedUntil: _l, ...sinLock } = wire();
+    void _l;
+    expect(parseUsersResponse({ users: [sinLock] })).toBeNull();
+    expect(parseUsersResponse({ users: [wire({ lockedUntil: "2026-11-19T19:32:00.000Z" })] })?.[0].lockedUntil).toBe("2026-11-19T19:32:00.000Z");
   });
   it("lista vacía es válida", () => {
     expect(parseUsersResponse({ users: [] })).toEqual([]);
@@ -61,6 +72,12 @@ describe("textos", () => {
     expect(actionErrorTitle("reset", "Ana")).toBe("No se pudo restablecer la contraseña de Ana");
     expect(actionErrorTitle("reactivate", "Ana")).toBe("No se pudo reactivar a Ana");
     expect(actionErrorTitle("revoke", "Ana")).toBe("No se pudieron cerrar las sesiones de Ana");
+    expect(actionErrorTitle("unlock", "Ana")).toBe("No se pudo quitar el bloqueo de Ana");
+    expect(actionErrorTitle("rename", "Ana")).toBe("No se pudo cambiar el nombre de Ana");
+  });
+  it("con el filtro, el resumen dice «activas»", () => {
+    const rows = [user({ role: "admin" }), user(), user({ active: false })];
+    expect(rosterSummary(visibleUsers(rows, true), true)).toBe("1 administración · 1 recepción activas");
   });
 });
 
@@ -85,15 +102,43 @@ describe("formatLastLogin (zona America/Bogota)", () => {
 
 describe("rowActions", () => {
   it("cuenta activa de otra persona: restablecer, desactivar y cerrar sesiones", () => {
-    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["reset", "deactivate", "revoke"]);
+    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["reset", "deactivate", "revoke", "rename"]);
     expect(rowActions(user(), ID_A).every((a) => a.disabledReason === undefined)).toBe(true);
   });
   it("la propia cuenta: «Desactivar» apagado con el motivo y sin «Restablecer»", () => {
     const acts = rowActions(user({ id: ID_A }), ID_A);
-    expect(acts.map((a) => a.id)).toEqual(["deactivate", "revoke"]);
+    expect(acts.map((a) => a.id)).toEqual(["deactivate", "revoke", "rename"]);
     expect(acts[0].disabledReason).toBe("No puede desactivar su propia cuenta");
   });
   it("cuenta desactivada: solo «Reactivar»", () => {
     expect(rowActions(user({ active: false }), ID_A).map((a) => a.id)).toEqual(["reactivate"]);
+  });
+});
+
+describe("bloqueo y filtro (UP4)", () => {
+  const now = new Date("2026-11-19T19:00:00.000Z"); // 14:00 Bogotá
+  const lock = "2026-11-19T19:32:00.000Z"; // 14:32 Bogotá
+  it("isLocked: solo si el bloqueo es futuro; vencido o ilegible ⇒ no", () => {
+    expect(isLocked(user({ lockedUntil: lock }), now)).toBe(true);
+    expect(isLocked(user({ lockedUntil: "2026-11-19T18:00:00.000Z" }), now)).toBe(false);
+    expect(isLocked(user({ lockedUntil: "no-es-fecha" }), now)).toBe(false);
+    expect(isLocked(user(), now)).toBe(false);
+  });
+  it("formatLockedUntil en hora de Bogotá", () => {
+    expect(formatLockedUntil(lock)).toBe("14:32");
+  });
+  it("«Quitar bloqueo» solo en filas bloqueadas y va primero", () => {
+    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "reset", "deactivate", "revoke", "rename"]);
+    expect(rowActions(user(), ID_A, now).map((a) => a.id)).not.toContain("unlock");
+  });
+  it("una cuenta desactivada no ofrece «Editar nombre» ni «Quitar bloqueo»", () => {
+    expect(rowActions(user({ active: false, lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["reactivate"]);
+  });
+  it("visibleUsers / hiddenCount", () => {
+    const rows = [user(), user({ active: false }), user({ active: false })];
+    expect(visibleUsers(rows, true)).toHaveLength(1);
+    expect(visibleUsers(rows, false)).toHaveLength(3);
+    expect(hiddenCount(rows)).toBe(2);
+    expect(hiddenCount([user()])).toBe(0);
   });
 });

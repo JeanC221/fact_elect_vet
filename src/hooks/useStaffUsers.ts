@@ -5,6 +5,7 @@ import { actionErrorTitle, type StaffUserRow } from "@/mappers/staffUsersView";
 import {
   createStaffUserRequest,
   listStaffUsersRequest,
+  renameStaffUserRequest,
   staffUserActionRequest,
   type ClientFailure,
 } from "@/services/staffAdminClient";
@@ -28,6 +29,7 @@ const SUCCESS: Record<Exclude<StaffUserAction, "reset">, (name: string) => strin
   deactivate: (n) => `${n} quedó desactivada y sus sesiones se cerraron.`,
   reactivate: (n) => `${n} quedó activa de nuevo.`,
   revoke: (n) => `Se cerraron las sesiones abiertas de ${n}.`,
+  unlock: (n) => `Se quitó el bloqueo de ${n}: puede volver a intentar entrar.`,
 };
 
 export function useStaffUsers() {
@@ -91,9 +93,26 @@ export function useStaffUsers() {
     [load],
   );
 
+  /** `null` = saved (the dialog closes); otherwise the Spanish message the dialog shows. */
+  const rename = useCallback(
+    async (user: StaffUserRow, displayName: string): Promise<string | null> => {
+      const r = await renameStaffUserRequest(user.id, displayName);
+      if (!r.ok) {
+        if (r.failure.kind === "error") return r.failure.message;
+        setFailure(r.failure);
+        return r.failure.kind === "session" ? "Su sesión venció. Vuelva a entrar." : "Esta sección es solo para administración.";
+      }
+      setActionError(null);
+      setNotice(`El nombre de ${user.displayName} ahora es ${r.data.displayName}.`);
+      void load();
+      return null;
+    },
+    [load],
+  );
+
   return {
     users, failure, busyId, actionError, notice, temp,
-    load, create, act,
+    load, create, act, rename,
     clearActionError: useCallback(() => setActionError(null), []),
     clearNotice: useCallback(() => setNotice(null), []),
     clearTemp: useCallback(() => setTemp(null), []),

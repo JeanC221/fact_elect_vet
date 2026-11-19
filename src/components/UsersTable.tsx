@@ -1,10 +1,9 @@
-import { Ban, CheckCircle2 } from "lucide-react";
+import { Ban, CheckCircle2, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "@/components/tableHeadStyle";
-import { formatLastLogin, roleLabel, rowActions, type StaffUserRow } from "@/mappers/staffUsersView";
-import type { StaffUserAction } from "@/schemas/staffUserAdmin";
+import { formatLastLogin, formatLockedUntil, isLocked, roleLabel, rowActions, type RowAction, type StaffUserRow } from "@/mappers/staffUsersView";
 
 interface Props {
   /** `null` = still reading: the table shows its skeleton. */
@@ -13,7 +12,7 @@ interface Props {
   /** The row whose action is in flight: its buttons are off. */
   busyId: string | null;
   now: Date;
-  onAction: (action: StaffUserAction, user: StaffUserRow) => void;
+  onAction: (action: RowAction["id"], user: StaffUserRow) => void;
 }
 
 const HEADS = ["Persona", "Rol", "Estado", "Último ingreso", "Acciones"];
@@ -41,7 +40,9 @@ export function UsersTable({ users, selfId, busyId, now, onAction }: Props) {
                 </td>
                 <td className="px-2.5 py-2">{roleLabel(u.role)}</td>
                 <td className="px-2.5 py-2">
-                  {u.active ? (
+                  {u.active && isLocked(u, now) && u.lockedUntil ? (
+                    <Badge tone="warn" icon={<Lock className="h-3.5 w-3.5" aria-hidden="true" />}>Bloqueada hasta {formatLockedUntil(u.lockedUntil)}</Badge>
+                  ) : u.active ? (
                     <Badge tone="ok" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}>Activa</Badge>
                   ) : (
                     <Badge tone="neutral" icon={<Ban className="h-3.5 w-3.5" aria-hidden="true" />}>Desactivada</Badge>
@@ -50,11 +51,11 @@ export function UsersTable({ users, selfId, busyId, now, onAction }: Props) {
                 <td className="px-2.5 py-2 text-muted">{formatLastLogin(u.lastLoginAt, now)}</td>
                 <td className="px-2.5 py-2">
                   <div className="flex flex-wrap gap-1.5">
-                    {rowActions(u, selfId).map((a) => (
+                    {rowActions(u, selfId, now).map((a) => (
                       <Button
                         key={a.id}
                         size="sm"
-                        variant={a.id === "revoke" ? "ghost" : "secondary"}
+                        variant={a.id === "unlock" ? "primary" : a.id === "revoke" || a.id === "rename" ? "ghost" : "secondary"}
                         disabled={busyId === u.id}
                         aria-disabled={a.disabledReason ? true : undefined}
                         title={a.disabledReason}

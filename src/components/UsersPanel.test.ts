@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { UsersPanel } from "@/components/UsersPanel";
 import { UsersTable } from "@/components/UsersTable";
+import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
 import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import type { StaffUserRow } from "@/mappers/staffUsersView";
@@ -11,7 +12,7 @@ import type { StaffUserRow } from "@/mappers/staffUsersView";
 const ME = "11111111-1111-4111-8111-111111111111";
 const row = (extra: Partial<StaffUserRow> = {}): StaffUserRow => ({
   id: "22222222-2222-4222-8222-222222222222", email: "ana@clinica.co", displayName: "Ana Pérez",
-  role: "employee", active: true, mustChangePassword: false, lastLoginAt: null, ...extra,
+  role: "employee", active: true, mustChangePassword: false, lastLoginAt: null, lockedUntil: null, ...extra,
 });
 const noop = () => {};
 
@@ -31,8 +32,8 @@ describe("UsersPanel · primer pintado", () => {
 });
 
 describe("UsersTable", () => {
-  const html = (users: StaffUserRow[], busyId: string | null = null) =>
-    renderToStaticMarkup(createElement(UsersTable, { users, selfId: ME, busyId, now: new Date("2026-11-19T15:00:00.000Z"), onAction: noop }));
+  const html = (users: StaffUserRow[], busyId: string | null = null, now = "2026-11-19T15:00:00.000Z") =>
+    renderToStaticMarkup(createElement(UsersTable, { users, selfId: ME, busyId, now: new Date(now), onAction: noop }));
   it("fila activa: nombre, correo, rol de la clínica, «Activa» y los tres botones", () => {
     const m = html([row()]);
     for (const t of ["Ana Pérez", "ana@clinica.co", "Recepción", "Activa", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Nunca"]) expect(m).toContain(t);
@@ -50,6 +51,17 @@ describe("UsersTable", () => {
     expect(m).toContain("Desactivada");
     expect(m).toContain("Reactivar");
     expect(m).not.toContain("Cerrar sesiones");
+  });
+  it("fila bloqueada: «Bloqueada hasta 14:32» y «Quitar bloqueo»; en las demás no aparece", () => {
+    const m = html([row({ lockedUntil: "2026-11-19T19:32:00.000Z" })]);
+    expect(m).toContain("Bloqueada hasta 14:32");
+    expect(m).toContain("Quitar bloqueo");
+    expect(html([row()])).not.toContain("Quitar bloqueo");
+    expect(html([row({ lockedUntil: "2026-11-19T19:32:00.000Z" })], null, "2026-11-19T20:00:00.000Z")).not.toContain("Bloqueada");
+  });
+  it("«Editar nombre» en cuentas activas, no en desactivadas", () => {
+    expect(html([row()])).toContain("Editar nombre");
+    expect(html([row({ active: false })])).not.toContain("Editar nombre");
   });
   it("mientras una fila actúa, sus botones quedan deshabilitados", () => {
     const m = html([row()], row().id);
@@ -69,6 +81,16 @@ describe("UserCreateDrawer", () => {
   });
 });
 
+describe("UserRenameDialog", () => {
+  const m = renderToStaticMarkup(createElement(UserRenameDialog, { user: row(), onClose: noop, onSubmit: async () => null }));
+  it("muestra el nombre actual, el aviso del correo y los dos botones", () => {
+    for (const t of ["Editar nombre de Ana Pérez", "Nombre visible", 'value="Ana Pérez"', "El correo no cambia", "Cancelar", "Guardar nombre"]) expect(m).toContain(t);
+  });
+  it("sin persona no pinta nada", () => {
+    expect(renderToStaticMarkup(createElement(UserRenameDialog, { user: null, onClose: noop, onSubmit: async () => null }))).toBe("");
+  });
+});
+
 describe("TemporaryPasswordDialog", () => {
   const m = renderToStaticMarkup(createElement(TemporaryPasswordDialog, { name: "Ana Pérez", password: "Hq7K-mP2x-Wn4R-Zt8B", onClose: noop }));
   it("muestra la clave seleccionable, «Copiar», «Ya la copié» y el aviso de una sola vez", () => {
@@ -82,7 +104,7 @@ describe("TemporaryPasswordDialog", () => {
 });
 
 describe("capas y límites", () => {
-  const files = ["UsersPanel", "UsersTable", "UserCreateDrawer", "TemporaryPasswordDialog"];
+  const files = ["UsersPanel", "UsersTable", "UserCreateDrawer", "UserRenameDialog", "TemporaryPasswordDialog"];
   it.each(files)("%s no llama a la API directo (va por staffAdminClient)", (name) => {
     const src = readFileSync(`src/components/${name}.tsx`, "utf8");
     expect(src).not.toMatch(/\bfetch\(/);

@@ -71,3 +71,15 @@ export async function staffUserActionRequest(id: string, action: StaffUserAction
     return NETWORK;
   }
 }
+
+/** `rename` only changes `display_name`; the answer carries the name as saved (UP2). */
+export async function renameStaffUserRequest(id: string, displayName: string): Promise<ClientResult<{ displayName: string }>> {
+  try {
+    const res = await apiRequest(`${BASE}/${id}`, { method: "PATCH", body: { action: "rename", displayName } });
+    if (!res.ok) return fail(failureOf(res.status, res.data));
+    const saved = (res.data as { displayName?: unknown } | null)?.displayName;
+    return typeof saved === "string" && saved !== "" ? { ok: true, data: { displayName: saved } } : unexpected("cambiar el nombre");
+  } catch {
+    return NETWORK;
+  }
+}

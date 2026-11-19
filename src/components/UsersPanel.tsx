@@ -9,9 +9,10 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PanelCard, PanelFailureAlert } from "@/components/ui/AdminPanel";
 import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
+import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UsersTable } from "@/components/UsersTable";
 import { useStaffUsers } from "@/hooks/useStaffUsers";
-import { rosterSummary, type StaffUserRow } from "@/mappers/staffUsersView";
+import { hiddenCount, rosterSummary, visibleUsers, type RowAction, type StaffUserRow } from "@/mappers/staffUsersView";
 
 /**
  * U3 (U-01…U-05) — staff accounts, admin only (the page and `/api/settings/users` both enforce it).
@@ -23,6 +24,8 @@ export function UsersPanel({ selfId }: { selfId: string }) {
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<StaffUserRow | null>(null);
   const [deactivating, setDeactivating] = useState(false);
+  const [renaming, setRenaming] = useState<StaffUserRow | null>(null);
+  const [hideInactive, setHideInactive] = useState(true);
 
   async function deactivate(user: StaffUserRow) {
     setDeactivating(true);
@@ -31,16 +34,33 @@ export function UsersPanel({ selfId }: { selfId: string }) {
     setConfirming(null);
   }
 
+  function onAction(action: RowAction["id"], user: StaffUserRow) {
+    if (action === "deactivate") setConfirming(user);
+    else if (action === "rename") setRenaming(user);
+    else void s.act(user, action);
+  }
+
   const f = s.failure;
+  const hidden = s.users ? hiddenCount(s.users) : 0;
+  const hiding = hideInactive && hidden > 0;
+  const shown = s.users ? visibleUsers(s.users, hiding) : null;
   return (
     <PanelCard
       wide
       title="Usuarios"
-      meta={s.users ? rosterSummary(s.users) : undefined}
+      meta={shown ? rosterSummary(shown, hiding) : undefined}
       actions={
-        <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />Crear usuario
-        </Button>
+        <>
+          {hidden > 0 && (
+            <label className="mr-3 flex cursor-pointer items-center gap-1.5 text-[13px] text-slate-text">
+              <input type="checkbox" checked={hideInactive} onChange={(e) => setHideInactive(e.target.checked)} className="h-4 w-4 accent-clinical-blue" />
+              <span>Ocultar desactivadas{hideInactive && <span className="text-muted"> · {hidden} {hidden === 1 ? "oculta" : "ocultas"}</span>}</span>
+            </label>
+          )}
+          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />Crear usuario
+          </Button>
+        </>
       }
     >
       {f?.kind === "session" || f?.kind === "forbidden" ? (
@@ -67,9 +87,10 @@ export function UsersPanel({ selfId }: { selfId: string }) {
       {s.users?.length === 0 ? (
         <EmptyState title="Todavía no hay usuarios">Cree la primera cuenta con «Crear usuario».</EmptyState>
       ) : !f || s.users ? (
-        <UsersTable users={s.users} selfId={selfId} busyId={s.busyId} now={new Date()} onAction={(action, user) => (action === "deactivate" ? setConfirming(user) : void s.act(user, action))} />
+        <UsersTable users={shown} selfId={selfId} busyId={s.busyId} now={new Date()} onAction={onAction} />
       ) : null}
 
+      <UserRenameDialog user={renaming} onClose={() => setRenaming(null)} onSubmit={s.rename} />
       <UserCreateDrawer open={creating} onClose={() => setCreating(false)} onSubmit={s.create} />
       <ConfirmDialog
         open={confirming !== null}

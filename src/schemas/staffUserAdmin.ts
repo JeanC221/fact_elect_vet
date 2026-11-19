@@ -47,5 +47,5 @@ export const staffUserActionBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rename"), displayName: displayNameField }).strict(),
 ]);
 export type StaffUserActionBody = z.output<typeof staffUserActionBodySchema>;
-/** What the panel sends today; UP4 adds `unlock` / `rename` to the screen. */
-export type StaffUserAction = Exclude<StaffUserActionBody["action"], "unlock" | "rename">;
+/** The actions with no payload; `rename` carries a name and has its own client call (UP4). */
+export type StaffUserAction = Exclude<StaffUserActionBody["action"], "rename">;

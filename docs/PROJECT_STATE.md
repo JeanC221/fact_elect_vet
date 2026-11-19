@@ -945,6 +945,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg` sin `TEST_PG_URL`; UP2 no agrega `.pg`), 6.150 tests ✔ · `env -u NODE_ENV npx next build` ✔.
 - **`wc -l`:** `route.ts` 74 → 79 · `[id]/route.ts` 91 → 121 · `staffUserAdmin.ts` 35 → 51 (`src/app` fuera del límite; el esquema < 150).
 
+#### UP4 · Pantalla: Quitar bloqueo, Editar nombre, Ocultar desactivadas (2026-11-19)
+- **Qué:** `staffUsersView.ts`: `lockedUntil` obligatorio en la fila, `isLocked`/`formatLockedUntil` (Bogotá), `visibleUsers`/`hiddenCount`, `rowActions` suma «Quitar bloqueo» (solo bloqueadas, primero) y «Editar nombre» (solo activas). `staffAdminClient.ts`: `renameStaffUserRequest`. `useStaffUsers.ts`: `unlock` por `act`, `rename` con mensaje en español. `UsersTable`: insignia «Bloqueada hasta HH:mm». `UserRenameDialog.tsx` (nuevo). `UsersPanel`: casilla «Ocultar desactivadas · N ocultas» (activa por defecto, estado local; sin desactivadas no se muestra). Sin llamadas directas a la API desde componentes; emisión y servidor intactos.
+- **Tests (RED confirmado: 11 fallos):** mapper +7, cliente +3, componentes +4 (fila bloqueada, Editar nombre, diálogo, límites de líneas).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.166 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `UsersTable` 76 → 77 · `UsersPanel` 87 → 108 · `staffUsersView` 87 → 112 · `staffAdminClient` 73 → 85 · `useStaffUsers` 101 → 120 · nuevo `UserRenameDialog` 68. Todos < 150.
+- **Pendiente de Jean:** prueba manual con cuenta de prueba (plan §3). Playwright no corrido.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1781,6 +1788,8 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan UP · UP4 ✅ (2026-11-19)
+- **Pantalla de Usuarios:** «Quitar bloqueo» (solo filas bloqueadas, insignia «Bloqueada hasta HH:mm»), «Editar nombre» (diálogo, solo cuentas activas) y casilla «Ocultar desactivadas · N ocultas» (activa por defecto, filtro local). Todo por `staffAdminClient`; emisión y servidor intactos. Siguiente: **UP5 (Haiku)**. Detalle en «Resolved — Plan UP».
 ### Plan UP · UP3 ✅ (2026-11-19)
 - **Mockup** (adenda a `docs/ui/mockups/20-usuarios.html`): U-06 fila «Bloqueada hasta 14:32» con «Quitar bloqueo», U-07 diálogo «Editar nombre» (aclara que la barra del usuario se actualiza al reentrar, H-9), U-08 «Ocultar desactivadas» con contador. Solo HTML/docs; `vitest` 6150 verdes. **Aprobado por Jean («sí a todos», 2026-11-19).** Siguiente: UP4 (Sonnet).
 ### Plan UP · UP2 ✅ (2026-11-19)
