@@ -80,7 +80,7 @@ Gates de `.claude/CLAUDE.md` en todas. «Δ ≤ 0» = el archivo, si ya pasa de 
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | PC0 | Haiku | No | ✅ | 2026-11-19 | este commit |
-| PC1 | Opus | Sí | | | |
+| PC1 | Opus | Sí | ✅ | 2026-11-19 | este commit |
 | PC2 | Opus | Sí | | | |
 | PC3 | Sonnet | No | | | |
 | PC4 | Opus | Sí | | | |

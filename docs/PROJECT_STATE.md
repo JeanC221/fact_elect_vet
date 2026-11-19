@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC1 ✅ (2026-11-19)
+- Guard puro `checkPayloadDocumentSeller` (`src/mappers/payloadSettingsGuard.ts`, 55 líneas, 23 tests): comprobante y vendedor del payload contra `catalog_mapping`. Inerte hasta PC2. Detalle en el bloque «Plan PC · PC1» más abajo.
+
 ### Esqueletos en todas las listas que cargan (2026-11-18)
 - **Ya tenían esqueleto:** cola de consultas, historial, notas crédito, catálogo (`TableSkeleton`) y estado del sistema.
 - **Solo giro + texto, ahora esqueleto:** Emisiones bloqueadas (y su sección de notas crédito parciales bloqueadas, que no mostraba nada al cargar), Estado DIAN, Facturas revertidas en Provet, Reparar historial, Auditoría y Pendientes antiguos. Componente nuevo `src/components/ui/PanelSkeleton.tsx` (4 tests nuevos entre él y `AdminPanels.test.ts`): barras del mismo estilo que `TableSkeleton`, `aria-busy`, y el texto de la espera sigue visible (algunas búsquedas tardan un minuto).
@@ -1780,6 +1783,13 @@ Siigo/Provet reales.
 
 ### Plan PC · PC0 ✅ (2026-11-19)
 - Auditoría de lectura de varios PCs emitiendo a la vez y una cuenta en 3 PCs: la emisión concurrente es sólida (claim atómico, escrituras protegidas por intento, reconciliador con piso de 10 min); cinco hallazgos (H-1…H-5) y doce tareas en `docs/PLAN_PUESTOS_CONCURRENTES.md`, **aprobado por Jean (2026-11-19)** (prefijo `PC`, registrado en la skill `subtarea`). Lo más relevante: el servidor no compara `document.id` ni `seller` de la factura con `catalog_mapping` (H-1) y `PUT /api/emission-mode` es «el último gana» (H-2). Nada de código tocado.
+
+### Plan PC · PC1 ✅ (2026-11-19)
+- **H-1, mapper puro:** `src/mappers/payloadSettingsGuard.ts` (nuevo, 55 líneas). `checkPayloadDocumentSeller(payload, saved)`: `ok` si `payload.document.id === documentTypeId` y `payload.seller === sellerId` (estricto: `"27"` ≠ `27`); si difiere ⇒ `emission_setting_mismatch` («El comprobante o el vendedor de Ajustes cambió. Recargue la página y vuelva a emitir. No se envió nada a Siigo y la consulta no quedó bloqueada.»); fila ausente o valor guardado NULL/ausente/no entero positivo ⇒ `missing_emission_setting` con el mensaje de `MissingEmissionSettingError` (se revisa antes que la diferencia). Valida con `catalogMappingSchema.shape.documentTypeId/sellerId`. Inerte hasta PC2 (la ruta aún no lo llama).
+- **Tests:** `payloadSettingsGuard.test.ts` (23); RED confirmado (módulo inexistente) → GREEN.
+- **Evidence gate:** (1) documentado: precedente de la NC (`credit-notes/route.ts:62`) y AUDIT D16; ningún mecanismo de Siigo lo cubre; (2) sin campo nativo: `catalog_mapping` es de la app; (3) posible: un admin cambia Ajustes › Mapeo y otro PC timbra con el mapeo de ≤ 60 s; (4) radio bajo: en PC2 responde 409 antes del claim y del POST, sin bloqueo; un mapeo ilegible bloquea con 503 como ya pasa con pagos e ítems.
+- **Gates:** `tsc` limpio · `vitest` 239 archivos pasan, 11 omitidos / 5896 pruebas pasan, 166 omitidas · `next build` OK. `/code-review high`: 4 hallazgos; corregido 1 (precedencia faltante/diferencia sin test); 3 omitidos (un solo campo por `MissingEmissionSettingError`; el texto de faltante lo traduce PC3; firma camelCase fijada por el plan).
+- **`wc -l`:** `payloadSettingsGuard.ts` — → 55 (nuevo); ningún archivo existente tocado.
 
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.
