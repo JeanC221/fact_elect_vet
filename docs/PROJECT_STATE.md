@@ -1795,6 +1795,13 @@ Siigo/Provet reales.
 
 ### Resolved — Plan EM
 
+#### EM3 ✅ (2026-11-19)
+- **Qué:** cierre del plan EM. Solo documentación: `docs/PLAN_EMISOR_AVATAR.md` (EM3 ✅ en «Estado de ejecución») y este bloque. El README no cita la columna «Emitida por» ni la chapa, así que no cambia. La ayuda no cambia. Sin código, sin DDL, sin tocar emisión.
+- **Gates:** `tsc` limpio (exit 0) · `vitest` 255 archivos / 6181 pasan (197 skipped) · `next build` OK (exit 0).
+- **`wc -l` antes → después:** sin archivos de código tocados.
+- **Evidence gate:** no aplica (no es guard).
+- **Pendiente de Jean (no bloquea el cierre):** probar la chapa en el Historial y el cajón con una cuenta real; revisar `docs/README.md` línea 41, que aún dice «borrador 2026-11-19, pendiente de Jean» para el plan EM (ya aprobado).
+
 #### EM2 ✅ (2026-11-19)
 - **Qué:** `src/mappers/staffBadge.ts` (nuevo, 64 líneas): `staffBadge(name)` → `{initials, tone}` o `null`; iniciales de las 2 primeras palabras (tilde conservada, emoji se salta, vacío/solo emoji ⇒ `null`); tono = FNV-1a del nombre normalizado (sin tildes, minúsculas, espacios colapsados) mod 6; `STAFF_TONES` (6 tonos del mockup 22) y `contrastRatio`. `src/components/StaffBadge.tsx` (nuevo, 27 líneas): `StaffName` pinta chapa `rounded-md` 24/20 px + nombre siempre al lado; sin nombre ⇒ «—». Usado en Historial (columnas, notas con prefijo) y cajón (`… por {chapa} nombre`). Servidor y emisión intactos; sin DDL.
 - **Tests:** `staffBadge.test.ts` (10: iniciales, tildes, espacios, una palabra, emoji, vacío, mismo nombre ⇒ mismo tono, 6 tonos, contraste ≥ 4,5:1 de los 6, sin colores de estado) y `StaffBadge.test.ts` (4). RED confirmado antes de implementar.
@@ -1803,6 +1810,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan EM · EM3 ✅ (2026-11-19) — cierre del plan EM
+- Chapa de iniciales de quién emitió/anuló, en Historial y cajón (EM1 mockup aprobado, EM2 código). EM3 solo documentación: README sin cambios (no cita la columna), ayuda sin cambios. Gates verdes (tsc, vitest 6181, next build). Siguiente: **plan AJ, AJ1** (mockup `21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en «Resolved — Plan EM».
 ### Plan EM · EM2 ✅ (2026-11-19)
 - Chapa de iniciales en Historial («Emitida por», «Anulada por», notas «Emitió:/Anuló:» bajo 1280 px) y cajón de detalle. `staffBadge.ts` (mapper puro) + `StaffBadge.tsx` (`StaffName`). Siguiente: EM3 (Haiku). Detalle en «Resolved — Plan EM».
 ### Plan EM escrito (2026-11-19)
