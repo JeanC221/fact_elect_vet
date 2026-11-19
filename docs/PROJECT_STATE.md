@@ -1701,7 +1701,7 @@ Siigo/Provet reales.
 ## Last Update
 
 ### Plan PC · PC11 ✅ (2026-11-19)
-- **H-5 y cierre del plan PC.** `AUDIT_REPORT.md` (§9.2-C y la tabla §9.2-F) ya no dice que dos pestañas del mismo navegador son un solo puesto: desde M.7 el bloqueo usa `getTabId` (una por carga de página) y se avisan entre sí; `fact_vet.deviceId` solo alimenta `X-Puesto` (PC8). `README.md` §3.7 avisa que en **sandbox** Siigo da 10 req/min por empresa, compartidos por todos los PCs (tres PCs a la vez pueden dar 429). Detalle en el bloque «Plan PC · PC11» más abajo. Plan PC sin código pendiente; falta el «sí» de Jean al texto de PC7, la lectura del log de PC10 y su «mergea».
+- **H-5 y cierre del plan PC.** `AUDIT_REPORT.md` (§9.2-C y la tabla §9.2-F) ya no dice que dos pestañas del mismo navegador son un solo puesto: desde M.7 el bloqueo usa `getTabId` (una por carga de página) y se avisan entre sí; `fact_vet.deviceId` solo alimenta `X-Puesto` (PC8). `README.md` §3.7 avisa que en **sandbox** Siigo da 10 req/min por empresa, compartidos por todos los PCs (tres PCs a la vez pueden dar 429). Detalle en el bloque «Plan PC · PC11» más abajo. Plan PC sin código pendiente; falta la lectura del log de PC10 y su «mergea».
 
 ### Plan PC · PC10 ✅ (2026-11-19)
 - Los logs `provet_queue_poll` y `siigo_index_read` traen `instance`: 6 hex aleatorios por proceso (`INSTANCE_ID`). Solo medición: ninguna petición ni respuesta cambia, sin dato de cliente. **Jean:** leer el log `provet_queue_poll` antes de 1 h (retención Hobby), en horario de uso con 3 PCs, y anotar cuántos `instance` distintos hay por minuto (§3 del plan). La medición de `AUDIT_REPORT.md:1424` sigue **abierta** hasta esa lectura. Detalle en el bloque «Plan PC · PC10» más abajo.
@@ -1851,7 +1851,8 @@ Siigo/Provet reales.
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
 
 ### Plan PC · PC11 ✅ (2026-11-19)
-- Solo documentación. `docs/AUDIT_REPORT.md`: dos reemplazos en el mismo número de líneas (12277 → 12277), así que las citas de línea (`:1424`, etc.) siguen válidas. `README.md` §3.7: fila «Límite» de Siigo (498 → 498 líneas).
+- **Texto de PC7 aprobado por Jean (2026-11-19):** `usted-otro-puesto` pasa a `aprobado` y entra en la pantalla «cola» de `ayuda.ts`; tests ajustados (`pendientesDeRevision()` queda vacío). Gates: `tsc` limpio · `vitest` 5993 pasan · `next build` OK.
+- Solo documentación (resto). `docs/AUDIT_REPORT.md`: dos reemplazos en el mismo número de líneas (12277 → 12277), así que las citas de línea (`:1424`, etc.) siguen válidas. `README.md` §3.7: fila «Límite» de Siigo (498 → 498 líneas).
 - Sin código, sin tests nuevos, sin DDL. Evidence gate: no aplica (no hay guard).
 - Gates: `tsc` limpio · `vitest` 5993 pasan, 186 omitidos (244 archivos) · `next build` OK.
 

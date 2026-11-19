@@ -93,6 +93,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "facturar-directo",
       "revisar-y-facturar",
       "comprobante-cambio",
+      "usted-otro-puesto",
       "por-facturar",
       "sin-finalizar",
       "ya-facturada-siigo",
@@ -364,7 +365,7 @@ export const GLOSARIO: AyudaTermino[] = [
   // Plan PC · PC3 — aprobado por Jean el 2026-11-19.
   { id: "comprobante-cambio", termino: "Recargar", globo: "Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre.", estado: "aprobado", fiscal: true },
   // Plan PC · PC7 — por revisar: Jean lo aprueba en la sesión (docs/ayuda/TEXTOS.md). No se renderiza hasta entonces.
-  { id: "usted-otro-puesto", termino: "Usted la tiene abierta", globo: "Es su propia sesión, abierta en otro computador. Ciérrela allá o siga aquí: si emite desde los dos, solo vale la primera.", estado: "porRevisar", fiscal: false },
+  { id: "usted-otro-puesto", termino: "Usted la tiene abierta", globo: "Es su propia sesión, abierta en otro computador. Ciérrela allá o siga aquí: si emite desde los dos, solo vale la primera.", estado: "aprobado", fiscal: false },
   { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 

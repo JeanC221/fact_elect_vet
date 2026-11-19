@@ -148,9 +148,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: PC7 «usted-otro-puesto»; PC3 y NC4 ya aprobados)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; PC3, PC7 y NC4 ya aprobados)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["termino:usted-otro-puesto"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("Plan PC · PC3: «Recargar» está aprobado y sale en la cola", () => {

@@ -85,10 +85,10 @@ describe("PC7 — queue row, in progress (EN_PROCESO)", () => {
 });
 
 describe("PC7 — help text", () => {
-  it("«Usted la tiene abierta» is porRevisar: listed for Jean, hidden from the queue screen", () => {
-    expect(pendientesDeRevision()).toContain("termino:usted-otro-puesto");
-    expect(GLOSARIO.find((t) => t.id === "usted-otro-puesto")?.estado).toBe("porRevisar");
+  it("«Usted la tiene abierta» is aprobado (Jean, 2026-11-19): shown on the queue screen", () => {
+    expect(pendientesDeRevision()).not.toContain("termino:usted-otro-puesto");
+    expect(GLOSARIO.find((t) => t.id === "usted-otro-puesto")?.estado).toBe("aprobado");
     const cola = PANTALLAS.find((p) => p.id === "cola")!;
-    expect(terminosVisibles(cola).map((t) => t.id)).not.toContain("usted-otro-puesto");
+    expect(terminosVisibles(cola).map((t) => t.id)).toContain("usted-otro-puesto");
   });
 });
