@@ -13,7 +13,7 @@ Alcance: sin cambios de lógica fiscal, rutas API ni esquema. **Pagos y formas d
 | Panel «Facturar consulta» | Sí. Solo cambian 2 avisos (líneas sin producto y falta de configuración de Siigo): recepción ve «avise a administración»; admin ve el enlace al Catálogo (`QuickEditDrawer.tsx:418-439`) | Sí |
 | Ajustes → «Conexiones» | Sí | Sí |
 | Ajustes → «Inicio de la app» | Ve la fecha, **no la cambia** (`BillingStartCard.tsx:144-150`) | La cambia |
-| Ajustes → 6 paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas…, Pendientes antiguos, Auditoría) | No se montan (`settings/page.tsx:86-100`) | Sí (bajo 640 px: solo un aviso) |
+| Ajustes → Herramientas: 6 paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas…, Pendientes antiguos, Auditoría) | No se montan (`settings/tools/page.tsx`) | Sí (bajo 640 px: solo un aviso) |
 | Credenciales, Catálogo | Redirige a «/» (`proxy.ts`); APIs responden 403 | Sí (bajo 640 px: aviso «use un computador») |
 | Celular (<640 px o <500 px de alto) | **Solo consulta**: cola e historial en tarjetas; sin emitir, anular, notas crédito (`useIsReadOnlyViewport.ts`) | Igual |
 | `/ayuda` (nueva) | Sesión válida, sin regla de admin | Igual (hereda `proxy.ts`, nada que cambiar) |

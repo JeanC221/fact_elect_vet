@@ -116,7 +116,7 @@ describe("ayuda · glosario", () => {
 
 describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
   // Nombres en negrita que NO son un botón o estado literal (secciones, rutas, atajos).
-  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
+  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Ajustes → Herramientas", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
   it("cada **negrita** existe literal en el código", () => {
     const faltan: string[] = [];
     for (const s of TODOS_LOS_TEXTOS()) {
@@ -156,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; UP5 aprobado el 2026-11-19)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: «paneles», por AJ5)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:paneles"]);
   });
 
   it("Plan UP · UP5: los términos de Usuarios están aprobados y la pantalla los cita", () => {

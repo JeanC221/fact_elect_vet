@@ -60,7 +60,7 @@ export const DIA_RECEPCION: string[] = [
 export const RUTINA_ADMIN: string[] = [
   "En **Ajustes → Conexiones**, mire que diga «Todo funciona».",
   "Confirme el modo: **Pruebas** o **Producción**.",
-  "Mire **Estado DIAN**.",
+  "En **Ajustes → Herramientas**, mire **Estado DIAN**.",
   "**Emisiones bloqueadas** debe estar vacío.",
   "Use **Auditoría** si hay dudas.",
 ];
@@ -287,9 +287,10 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "paneles",
     audiencia: "admin",
     titulo: "Paneles de Ajustes",
-    estado: "aprobado",
+    // AJ5 — la ruta cambió (Ajustes → Herramientas): «porRevisar» hasta el «sí» de Jean.
+    estado: "porRevisar",
     fiscal: true,
-    paraQue: "Seis paneles de solo administración, con su cuidado cada uno.",
+    paraQue: "Seis paneles de solo administración, en **Ajustes → Herramientas**, con su cuidado cada uno.",
     listaEnVezDePasos: "Los paneles",
     pasos: [
       "**Estado DIAN**: ver rechazados y documentos sin respuesta. Solo consulta.",

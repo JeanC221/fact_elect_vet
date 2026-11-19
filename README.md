@@ -51,7 +51,7 @@ el PDF y el XML.
 | Anular (NC total) y NC parcial | Historial | Las NC siempre se timbran (`stamp.send: true`) |
 | Cola de notas crédito | `/` → «Notas crédito» | NC hechas en Provet que hay que reflejar en Siigo. Pasan a «Vencida» a los `CREDIT_NOTE_ALERT_BUSINESS_DAYS` días hábiles |
 | Historial, estado DIAN, PDF/XML | `/` → «Historial de facturas» | Paginado en el servidor |
-| Ajustes (admin) | `/settings` | Credenciales y modo de emisión, Catálogo (mapeo Provet→Siigo), «Inicio de la app» (fecha de corte), Emisiones bloqueadas, auditoría, detectores, Conexiones |
+| Ajustes | `/settings` (menú lateral) | **Conexiones** y «Inicio de la app» (`/settings`); administración: Credenciales, Catálogo, Usuarios y **Herramientas** (`/settings/tools`: Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas, Pendientes antiguos, Auditoría); Mi perfil y Cambiar contraseña para todos |
 | Ayuda en la app | `/ayuda` y botones «¿Cómo funciona?» | Textos en `src/content/ayuda.ts`; mantenimiento: `docs/ayuda/MANTENIMIENTO.md` |
 
 **Roles**
@@ -340,7 +340,7 @@ src/
 │   ├── page.tsx            # dashboard: Cola | Historial | Notas crédito
 │   ├── api/                # invoices, credit-notes, partial-credit-notes, consultations, queue-state,
 │   │                       # invoice-history, catalogs, catalog-mapping, emission-mode, claims/reconcile, health, …
-│   ├── settings/           # Ajustes: credentials, mapping (Catálogo), password, profile
+│   ├── settings/           # Ajustes (layout con menú): credentials, mapping (Catálogo), users, tools, password, profile
 │   ├── ayuda/              # página de ayuda
 │   └── login/
 ├── components/             # UI; ui/ = primitivas (Drawer, diálogos)

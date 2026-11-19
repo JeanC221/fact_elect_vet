@@ -926,6 +926,14 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 ### Resolved — Plan AJ
 
+#### AJ5 · cierre (2026-11-19)
+- **Qué:** `ayuda.ts`: `RUTINA_ADMIN` dice «En **Ajustes → Herramientas**, mire **Estado DIAN**»; la pantalla «paneles» cita la ruta y pasa a `estado: "porRevisar"` (no se muestra hasta el «sí» de Jean; `ayuda.test.ts` espera `["pantalla:paneles"]` y `«Ajustes → Herramientas»` entra en `NO_LITERALES`, como «Ajustes → Conexiones»). `README.md` (§ tabla de pantallas y árbol), `docs/ayuda/MANTENIMIENTO.md` y `INVENTARIO.md` apuntan a `settings/tools/page.tsx` y `mappers/settingsNav.ts`.
+- **Playwright (Chromium real, Postgres 16 local con datos ficticios, Provet/Siigo apuntados a un puerto muerto; procedimiento de `docs/ui/captura/README.md`):** admin: 7 secciones, la activa lleva `aria-current`, un solo `<main>`, los 6 paneles en `/settings/tools`, `/settings` sin paneles apilados. Recepción: 3 secciones + nota «solo el administrador»; `/settings/tools|users|credentials|mapping` redirigen a `/`. Contraseña temporal (`mcp`): sin menú ni enlaces; `/settings`, `/settings/profile`, `/settings/tools` → `/settings/password`. Teclado: Tab recorre las 7 secciones con `:focus-visible` y anillo visible; Enter navega. Anchos: 820 px menú lateral (200 px); 767 y 390 px barra superior (49 px alto), sin scroll horizontal; a 390 px los paneles de administración quedan ocultos con aviso.
+- **Observaciones (no son fallos de AJ):** (1) `/settings/password` no lleva menú tampoco con admin: es lo que decidió AJ3 (la página dibuja su marco con «Ajustes»). (2) Tras el login con contraseña temporal la URL sigue en `/` hasta la primera navegación dura (la redirección a `/settings/password` la hace `proxy.ts` al recargar); es anterior a AJ, el login no se tocó.
+- **Fuera de alcance, sin tocar:** los mensajes de `creditNoteQueue.ts` dicen «Ajustes → Emisiones bloqueadas» (ahora en Herramientas; texto fiscal con tests) y `README.md:432` igual; decide Jean.
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.218 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `ayuda.ts` 446 → 447 (en `src/content`, fuera del límite de 150).
+
 #### AJ4 · contenido de `/settings` y `/settings/tools` (2026-11-19)
 - **Qué:** `src/app/settings/tools/page.tsx` (nuevo, servidor): los seis paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas, Pendientes antiguos, Auditoría) en el mismo orden, con `AyudaBoton pantalla="paneles"` y el aviso bajo 640 px (H-5). Redirige: sin sesión → `/login`, `mcp` → `/settings/password`, no admin → `/`. `proxy.ts`: prefijo `/settings/tools` en `ADMIN_ONLY_RULES`. `/settings` queda en Conexiones + «Inicio de la app»; se retiran los paneles y los enlaces apilados (los reemplaza el menú). `src/app/api/**` sin diff.
 - **Tests (RED: proxy daba 200 al empleado; página inexistente):** `proxy.test.ts` (+`/settings/tools` en la prueba de redirección del empleado); `tools/page.test.ts` 4 (sin sesión, `mcp`, empleado, admin con los 6 paneles en orden + ayuda + aviso); `settingsNav.test.ts` ya no exime a `/settings/tools`.
@@ -1837,6 +1845,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan AJ · AJ5 ✅ (2026-11-19) — cierre del plan AJ
+- Playwright en navegador real (admin, recepción, contraseña temporal; 1366/820/767/390 px; teclado): menú, secciones activas, redirecciones y foco OK. Ayuda: «Ajustes → Herramientas» en la rutina de administración; la pantalla «paneles» pasa a `porRevisar` hasta el «sí» de Jean. README, `MANTENIMIENTO.md` e `INVENTARIO.md` al día. Falta: revisión de Jean del menú y su «sí» al texto; luego «mergea». Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ4 ✅ (2026-11-19)
 - Los seis paneles pasan a `/settings/tools` (admin, regla en `proxy.ts` + redirección en la página); `/settings` queda en Conexiones. Siguiente: **AJ5 (Sonnet)**. Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ3 ✅ (2026-11-19)

@@ -76,4 +76,4 @@ No hay guarda de emisión ni dato de un vendor. **Una sola pregunta de seguridad
 | AJ2 | Sonnet | No | ✅ | 2026-11-19 | este commit |
 | AJ3 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
 | AJ4 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
-| AJ5 | Sonnet | No | | | |
+| AJ5 | Sonnet | No | ✅ Playwright corrido (33 comprobaciones, 3 explicadas); texto «paneles» en `porRevisar` hasta el «sí» de Jean | 2026-11-19 | este commit |
