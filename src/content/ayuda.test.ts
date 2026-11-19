@@ -70,11 +70,11 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
     }
   });
 
-  it("usuarios: entra como «porRevisar» hasta el «sí» de Jean (U4) y cita los botones reales", () => {
+  it("usuarios: aprobado por Jean (U4, 2026-11-19) y cita los botones reales", () => {
     const u = PANTALLAS.find((p) => p.id === "usuarios")!;
     expect(u.audiencia).toBe("admin");
-    expect(u.estado).toBe("porRevisar");
-    expect(pendientesDeRevision()).toContain("pantalla:usuarios");
+    expect(u.estado).toBe("aprobado");
+    expect(pendientesDeRevision()).not.toContain("pantalla:usuarios");
     expect(u.pasos.join(" ")).toContain("Crear usuario");
   });
 
@@ -156,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: solo «usuarios», U4; PC3, PC7 y NC4 ya aprobados)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; U4, PC3, PC7 y NC4 ya aprobados)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:usuarios"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("Plan PC · PC3: «Recargar» está aprobado y sale en la cola", () => {

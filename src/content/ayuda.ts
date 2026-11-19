@@ -327,11 +327,11 @@ export const PANTALLAS: AyudaPantalla[] = [
     terminos: ["factura-credito", "recibo-hecho"],
   },
   {
-    // U4 — texto NUEVO, pendiente del «sí» de Jean (Plan U). No se muestra hasta pasar a «aprobado».
+    // U4 — texto aprobado por Jean el 2026-11-19 (Plan U).
     id: "usuarios",
     audiencia: "admin",
     titulo: "Usuarios",
-    estado: "porRevisar",
+    estado: "aprobado",
     fiscal: false,
     paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda al técnico.",
     pasos: [
