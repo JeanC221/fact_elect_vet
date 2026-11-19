@@ -49,5 +49,5 @@ Sin DDL. Gates de `.claude/CLAUDE.md`. Archivos nuevos < 150 líneas; `InvoiceHi
 | :--- | :--- | :--- | :--- | :--- |
 | EM0 | Haiku | ✅ | 2026-11-19 | este commit |
 | EM1 | Sonnet | ✅ mockup aprobado por Jean («aprobado todo») | 2026-11-19 | este commit |
-| EM2 | Sonnet | | | |
+| EM2 | Sonnet | ✅ | 2026-11-19 | este commit |
 | EM3 | Haiku | | | |

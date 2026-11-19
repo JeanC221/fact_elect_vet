@@ -1793,7 +1793,18 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 `docs/AUDIT_REPORT.md` (1,3 MB) se leyó por secciones (§0–2, §H). Sin credenciales de producción: nada se midió contra
 Siigo/Provet reales.
 
+### Resolved — Plan EM
+
+#### EM2 ✅ (2026-11-19)
+- **Qué:** `src/mappers/staffBadge.ts` (nuevo, 64 líneas): `staffBadge(name)` → `{initials, tone}` o `null`; iniciales de las 2 primeras palabras (tilde conservada, emoji se salta, vacío/solo emoji ⇒ `null`); tono = FNV-1a del nombre normalizado (sin tildes, minúsculas, espacios colapsados) mod 6; `STAFF_TONES` (6 tonos del mockup 22) y `contrastRatio`. `src/components/StaffBadge.tsx` (nuevo, 27 líneas): `StaffName` pinta chapa `rounded-md` 24/20 px + nombre siempre al lado; sin nombre ⇒ «—». Usado en Historial (columnas, notas con prefijo) y cajón (`… por {chapa} nombre`). Servidor y emisión intactos; sin DDL.
+- **Tests:** `staffBadge.test.ts` (10: iniciales, tildes, espacios, una palabra, emoji, vacío, mismo nombre ⇒ mismo tono, 6 tonos, contraste ≥ 4,5:1 de los 6, sin colores de estado) y `StaffBadge.test.ts` (4). RED confirmado antes de implementar.
+- **Gates:** `tsc` limpio · `vitest` 255 archivos / 6181 pasan (197 skipped) · `next build` OK.
+- **`wc -l` antes → después:** `InvoiceHistory.tsx` 533 → 532 · `InvoiceSnapshotDrawer.tsx` 89 → 89.
+- **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
+
 ## Last Update
+### Plan EM · EM2 ✅ (2026-11-19)
+- Chapa de iniciales en Historial («Emitida por», «Anulada por», notas «Emitió:/Anuló:» bajo 1280 px) y cajón de detalle. `staffBadge.ts` (mapper puro) + `StaffBadge.tsx` (`StaffName`). Siguiente: EM3 (Haiku). Detalle en «Resolved — Plan EM».
 ### Plan EM escrito (2026-11-19)
 - **`docs/PLAN_EMISOR_AVATAR.md` (EM0…EM3)** y mockup `docs/ui/mockups/22-emisor.html`: chapa cuadrada de iniciales con 6 tonos fríos (contraste ≥ 4,5:1, sin colores de estado) junto al nombre de quien emitió/anuló, en Historial y cajón; color por nombre, sin tocar el servidor. **Aprobado por Jean (2026-11-19):** plan, mockup y defaults P-EM1…P-EM3. Siguiente: EM2 (Sonnet). Solo documentación. Va antes del plan AJ.
 ### Plan UP · UP5 ✅ (2026-11-19)
