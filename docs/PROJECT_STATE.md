@@ -926,6 +926,14 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 ### Resolved — Plan AJ
 
+#### AJ4 · contenido de `/settings` y `/settings/tools` (2026-11-19)
+- **Qué:** `src/app/settings/tools/page.tsx` (nuevo, servidor): los seis paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas, Pendientes antiguos, Auditoría) en el mismo orden, con `AyudaBoton pantalla="paneles"` y el aviso bajo 640 px (H-5). Redirige: sin sesión → `/login`, `mcp` → `/settings/password`, no admin → `/`. `proxy.ts`: prefijo `/settings/tools` en `ADMIN_ONLY_RULES`. `/settings` queda en Conexiones + «Inicio de la app»; se retiran los paneles y los enlaces apilados (los reemplaza el menú). `src/app/api/**` sin diff.
+- **Tests (RED: proxy daba 200 al empleado; página inexistente):** `proxy.test.ts` (+`/settings/tools` en la prueba de redirección del empleado); `tools/page.test.ts` 4 (sin sesión, `mcp`, empleado, admin con los 6 paneles en orden + ayuda + aviso); `settingsNav.test.ts` ya no exime a `/settings/tools`.
+- **`/code-review high`:** 2 nits. Sin cambio: título repetido en el aviso móvil; los docs `MANTENIMIENTO.md`/`INVENTARIO.md` que citan `settings/page.tsx` los actualiza AJ5.
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.218 tests ✔ · `env -u NODE_ENV npx next build` ✔ (`/settings/tools` en la tabla de rutas).
+- **`wc -l` antes → después:** `settings/page.tsx` 121 → 50 · `proxy.ts` 175 → 177 (fuera del límite; +2). Nuevo: `tools/page.tsx` 54.
+- **Pendiente:** 👤 Jean revisa el menú como administración y como recepción; AJ5 (Playwright + ayuda).
+
 #### AJ3 · marco compartido (2026-11-19)
 - **Qué:** `src/app/settings/layout.tsx` (nuevo, servidor): verifica la sesión y pasa `role`/`mcp` a `SettingsShell` (cliente: un `NavBar`, `SettingsMenu` y el área de contenido; un solo `<main>`). `SettingsMenu` (lateral ≥ 768 px, barra horizontal abajo; la nota de recepción solo ≥ 768 px). `/settings/password` y la sesión `mcp` se pintan **sin marco ni menú** (H-4). Las 5 `page.tsx` (`/settings`, `credentials`, `mapping`, `users`, `profile`) pierden `<main>`, `NavBar` y el botón «Inicio»/«Ajustes»; sus títulos, `AyudaBoton` y avisos bajo 640 px no cambian. `proxy.ts` y `src/app/api/**` sin diff. El menú no es una frontera de seguridad (H-3).
 - **Tests (RED: módulo inexistente):** `SettingsShell.test.ts` 8: un NavBar y un `<main>`, 7 secciones y una activa; recepción sin enlaces de administración y con la nota; rol desconocido ⇒ recepción; password y `mcp` sin marco; ninguna página de `settings/*` (salvo password) importa `NavBar`, dibuja `<main>` ni `ArrowLeft`.
@@ -1829,6 +1837,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan AJ · AJ4 ✅ (2026-11-19)
+- Los seis paneles pasan a `/settings/tools` (admin, regla en `proxy.ts` + redirección en la página); `/settings` queda en Conexiones. Siguiente: **AJ5 (Sonnet)**. Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ3 ✅ (2026-11-19)
 - Marco compartido de `/settings/*`: un `NavBar`, menú lateral por rol y contenido; password y sesión `mcp` sin marco. Las 5 páginas pierden su marco y botón «Inicio»/«Ajustes». Siguiente: **AJ4 (Sonnet, `/code-review high`)**. Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ1 ✅ (2026-11-19)

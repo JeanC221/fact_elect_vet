@@ -74,10 +74,8 @@ describe("SETTINGS_SECTIONS", () => {
     expect(new Set(SETTINGS_SECTIONS.map((s) => s.href)).size).toBe(SETTINGS_SECTIONS.length);
   });
 
-  it("every menu route exists as a page (/settings/tools arrives with AJ4)", () => {
-    const pendingAJ4 = new Set(["/settings/tools"]);
+  it("every menu route exists as a page", () => {
     for (const s of SETTINGS_SECTIONS) {
-      if (pendingAJ4.has(s.href)) continue;
       expect(existsSync(join(process.cwd(), "src/app", s.href, "page.tsx")), s.href).toBe(true);
     }
   });

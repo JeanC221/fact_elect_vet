@@ -78,6 +78,8 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   { prefix: "/settings/mapping" },
   // U3 — the staff accounts screen; its API (`/api/settings/users`, below) is admin-only too.
   { prefix: "/settings/users" },
+  // AJ4 — the six admin panels moved here from /settings; each API behind them is admin-only too.
+  { prefix: "/settings/tools" },
   { prefix: "/api/emission-mode", sessionOnlyMethods: ["GET"] },
   // F.1 — the billing cutoff: reception reads it (F.4), only an admin sets it.
   { prefix: "/api/settings/billing-start", sessionOnlyMethods: ["GET"] },
