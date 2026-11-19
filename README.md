@@ -207,7 +207,7 @@ La versión canónica está en `.claude/CLAUDE.md` §Domain laws. Resumen:
 | :--- | :--- | :--- |
 | Autenticación | OAuth2 client credentials (`src/services/provetAuth.ts`) | `/auth` con usuario y access key; el token se guarda en memoria por instancia (`src/services/siigoAuth.ts`) |
 | Uso | Solo lectura | Escritura: FV y NC. Lectura: catálogos, estado DIAN, PDF/XML, búsqueda F.8 |
-| Límite | 60 peticiones/min | 100 peticiones/min. Ante un 429 se espera dentro de un presupuesto acotado (`src/services/siigoRateLimit.ts`) |
+| Límite | 60 peticiones/min | 100 peticiones/min en producción; **en sandbox 10/min por empresa**, compartidos por todos los PCs: tres PCs emitiendo a la vez en sandbox pueden recibir 429. Ante un 429 se espera dentro de un presupuesto acotado (`src/services/siigoRateLimit.ts`) |
 | Referencia | `docs/apis/API_PROVET_CLOUD_GUIAS.md` | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` |
 
 - Las rutas de emisión declaran `maxDuration = 300` y trabajan con un presupuesto `REQUEST_BUDGET_MS` = 280 s
