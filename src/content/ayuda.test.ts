@@ -148,9 +148,14 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; NC4 aprobado el 2026-11-18)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: el término de PC3; NC4 aprobado el 2026-11-18)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["termino:comprobante-cambio"]);
+  });
+
+  it("Plan PC · PC3: el término nuevo está por revisar y no sale en ninguna pantalla", () => {
+    expect(terminoPorId("comprobante-cambio")?.estado).toBe("porRevisar");
+    for (const p of PANTALLAS) expect(terminosVisibles(p).map((t) => t.id)).not.toContain("comprobante-cambio");
   });
 
   it("Plan NC · NC4: «Falta la factura» y «Hacer en Siigo Nube» se explican por separado", () => {

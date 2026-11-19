@@ -25,6 +25,7 @@ const ACTION_LABELS: Record<string, string> = {
   edit_identification: "Editar ID",
   edit_payments: "Ajustar montos",
   edit_email: "Completar campos",
+  reload: "Recargar",
 };
 
 const TONE = { error: "err", warning: "warn", success: "ok" } as const;

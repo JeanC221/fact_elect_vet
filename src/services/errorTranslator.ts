@@ -6,15 +6,10 @@ import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 import { MissingCustomerAddressError } from "@/mappers/customerAddress";
 import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "./directEmission";
+import { translateEmissionSettingError } from "./emissionSettingErrors";
 
 /** Action the user can take to resolve the error. */
-export type QuickAction =
-  | "edit_identification"
-  | "edit_payments"
-  | "edit_email"
-  | "auto_retry"
-  | "save_draft"
-  | "none";
+export type QuickAction = "edit_identification" | "edit_payments" | "edit_email" | "auto_retry" | "save_draft" | "reload" | "none";
 
 /** Visual severity for the error banner. */
 export type ErrorSeverity = "error" | "warning";
@@ -542,6 +537,8 @@ export function translateSiigoError(error: unknown): TranslatedError {
     return { code: error.code, detail: error.message, ...entry };
   }
   if (error instanceof SiigoApiError) {
+    const stale = translateEmissionSettingError(error);
+    if (stale) return stale;
     // The server already produced a precise, staff-facing Spanish message for
     // this one (which invoice blocked the emission, or why the previous
     // attempt could not be confirmed). Replacing it with a table entry would

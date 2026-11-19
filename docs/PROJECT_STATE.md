@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC3 ✅ (2026-11-19)
+- El cliente traduce `emission_setting_mismatch` y `missing_emission_setting` (409/503 antes del claim): aviso `warning`, `retryable: true`, acción rápida nueva «Recargar» (`QuickAction` `reload`), sin retener la consulta. Texto de ayuda `porRevisar`. Detalle en el bloque «Plan PC · PC3» más abajo.
+
 ### Plan PC · PC2 ✅ (2026-11-19)
 - `POST /api/invoices` compara el comprobante y el vendedor del payload con `catalog_mapping`, en la misma consulta del mapeo y antes del claim y de autenticar en Siigo. Si difieren ⇒ 409 `emission_setting_mismatch`; si la fila falta o los valores son ilegibles ⇒ 503 `missing_emission_setting`. En ambos casos no se crea claim ni se hace POST, y queda auditado `blocked`. Aplica al cajón y a «Facturar directo». `.pg` corrido en Postgres real. Detalle en el bloque «Plan PC · PC2» más abajo.
 
@@ -1802,6 +1805,15 @@ Siigo/Provet reales.
 - **Gates:** `tsc` limpio · `vitest` 239 archivos y 5918 pruebas pasan (11 archivos y 172 pruebas omitidos: los `.pg`) · `.pg` contra **Postgres 16 real**: 11 archivos y 172 pruebas pasan · `next build` OK. `/code-review high`: 5 hallazgos. **Corregidos 2**: el 409 ahora también se registra en el log, y hay test de la precedencia frente al modo de pago. **Omitidos 2**: el caso especial de dos estados en `invoiceEmitOutcome` y el estado derivado del código, porque rediseñar `CodeRule` choca con Δ ≤ 0. **Descartado 1**: el tipo de columna, ya cubierto por el `GET`.
 - **`wc -l`:** `auditEvent.ts` 829 → 829 (Δ 0) · `payloadSettingsGuard.ts` 55 (sin tocar) · `route.ts` 1129 → 1154 (`src/app`, fuera del límite).
 - **Siguiente:** PC3 (Sonnet), que traduce los dos códigos en el cliente. Hasta que se haga, `translateSiigoError` aplica `DEFAULT_TRANSLATION` a los dos códigos: el mensaje genérico, con el texto del servidor como `detail`. No retiene la consulta (`holdsEmission` = false) ni reintenta (`isRetryable` = false). **No conviene desplegar PC2 a producción sin PC3.**
+
+### Plan PC · PC3 ✅ (2026-11-19)
+- **H-1, cliente:** `src/services/emissionSettingErrors.ts` (nuevo, 23 líneas): `translateEmissionSettingError` devuelve el mensaje del servidor (o su texto en español si llega vacío), severidad `warning`, `retryable: true`, `quickAction: "reload"`. `translateSiigoError` lo consulta primero dentro de la rama `SiigoApiError`. Ninguno de los dos códigos está en `EMISSION_HOLD_CODES`: `holdsEmission` es `false` (no hay claim).
+- **Acción «Recargar»:** `QuickAction` gana `"reload"`; `ErrorBanner` y el cajón (`QuickEditDrawer`, `QUICK_FIX` con `field: ""`, que no enfoca ningún campo) muestran el botón; `page.tsx` `handleQuickAction` recarga la página.
+- **Ayuda:** término de glosario `comprobante-cambio` («Recargar») con `estado: "porRevisar"`; no sale en ninguna pantalla. Fila nueva en `docs/ayuda/TEXTOS.md`. **Pasa a `aprobado` solo con el «sí» de Jean.** `pendientesDeRevision()` lista ahora `termino:comprobante-cambio`.
+- **Tests (RED→GREEN, 6 fallaban):** `emissionSettingErrors.test.ts` (nuevo, 4), `ErrorBanner.test.ts` +1, `ayuda.test.ts` +1 y el de pendientes actualizado.
+- **Gates:** `tsc` limpio · `vitest` 240 archivos y 5924 pruebas pasan (11 archivos y 172 pruebas omitidos: los `.pg`, no tocados) · `next build` OK.
+- **`wc -l`:** `errorTranslator.ts` 657 → 654 (Δ −3) · `QuickEditDrawer.tsx` 595 → 595 (Δ 0) · `ErrorBanner.tsx` 94 → 95 · `emissionSettingErrors.ts` 23 (nuevo) · `page.tsx` (`src/app`, fuera del límite).
+- **Siguiente:** PC4 (Opus).
 
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.
