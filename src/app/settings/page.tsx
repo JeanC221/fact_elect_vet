@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, Users, type LucideIcon } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
@@ -115,11 +115,12 @@ export default async function SettingsPage() {
             <>
               <LinkRow href="/settings/credentials" icon={ShieldCheck}>Credenciales</LinkRow>
               <LinkRow href="/settings/mapping" icon={List}>Catálogo</LinkRow>
+              <LinkRow href="/settings/users" icon={Users}>Usuarios</LinkRow>
             </>
           ) : (
             <p className="flex items-center gap-2 rounded-md border border-grid-line bg-cool-grey px-3 py-2.5 text-[13px] text-muted">
               <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Credenciales y catálogo: solo el administrador.
+              Credenciales, catálogo y usuarios: solo el administrador.
             </p>
           )}
         </nav>

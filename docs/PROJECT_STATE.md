@@ -902,6 +902,22 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **`/code-review high`:** 5 menores. 1 corregido (invalidar la caché también en el 503 incierto). 4 quedan: intentos rechazados sin auditoría (decisión H-4); el admin puede restablecer o revocar su propia cuenta (U3 puede ocultarlo en su fila); helpers de respuesta repetidos en las dos rutas (Next no permite exportar no-handlers desde `route.ts`); `already` responde 409 (U3 lo muestra como aviso, no como error).
 - **`wc -l`:** `src/proxy.ts` 171 → 173 (fuera del ámbito del límite). Archivos nuevos: todos < 150.
 
+#### U3 · pantalla de usuarios (2026-11-19)
+- **Pantalla** `/settings/users` (solo administración: `proxy.ts` `ADMIN_ONLY_RULES` + redirección en la página, segunda línea) según el mockup aprobado U-01…U-05. Enlace «Usuarios» en Ajustes solo para administración; el aviso del empleado ahora dice «Credenciales, catálogo y usuarios: solo el administrador».
+- **Esqueleto de carga:** la tabla pinta `TableSkeleton` (5 filas × 5 columnas, `aria-busy`, «Cargando usuarios…», `motion-safe:animate-pulse`) hasta que llega la lista; nunca «Sin usuarios» antes de leer. Si la lectura falla, no queda un esqueleto eterno: sale el aviso con «Reintentar».
+- **Archivos nuevos:**
+  - `src/app/settings/users/page.tsx`.
+  - `src/components/UsersPanel.tsx` (87), `UsersTable.tsx` (76), `UserCreateDrawer.tsx` (87), `TemporaryPasswordDialog.tsx` (74).
+  - `src/services/staffAdminClient.ts` (73): la única puerta del navegador a `/api/settings/users`. Los componentes no llaman a la API (un test lo comprueba).
+  - Desvíos del plan por el límite de 150 líneas y las capas: `src/mappers/staffUsersView.ts` (87; esquema de lectura, textos, «hoy/ayer/hace N» en `America/Bogota`, botones por fila), `src/hooks/useStaffUsers.ts` (101; estado de la lista y de la acción en curso) y `UsersTable.tsx` (la tabla fuera del panel).
+- **Contraseña temporal:** solo vive en memoria del diálogo. Sin `console`, `localStorage` ni `sessionStorage` (test). Solo «Ya la copié» lo cierra: Esc y clic fuera están desactivados para no perder una clave que no se puede volver a leer. Si el portapapeles falla, el aviso dice cómo copiarla a mano.
+- **Guardas:** la pantalla no decide «último administrador»; muestra el 409 en español del servidor con el título «No se puede desactivar a …» (U-05). Lo único que anticipa, como el mockup aprobado, es «Desactivar» apagado en la propia cuenta (con el motivo en `title`); el servidor lo vuelve a negar.
+- **Rol por defecto del cajón:** Recepción (el de menos permisos); Administración se elige a propósito.
+- **Tests:** `staffUsersView.test.ts` (13), `staffAdminClient.test.ts` (12), `UsersPanel.test.ts` (21), `proxy.test.ts` +1 ruta (`/settings/users` redirige al empleado). RED confirmado (módulos inexistentes; el proxy dejaba pasar al empleado con 200).
+- **Gates:** `tsc` limpio · `vitest` 252 archivos / 6104 pasan, 190 omitidas · `next build` OK (`/settings/users`).
+- **Sin correr en navegador:** la sesión no tiene la base ni las credenciales para entrar a la app; la pantalla se probó con `renderToStaticMarkup`. Jean la prueba con una cuenta de recepción de prueba (§3 del plan).
+- **`wc -l`:** `src/app/settings/page.tsx` 129 → 131 y `src/proxy.ts` 173 → 175 (ambos fuera del límite). Archivos nuevos: todos < 150.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1737,6 +1753,9 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Plan U · U3 ✅ (2026-11-19)
+- **Pantalla de usuarios.** `/settings/users` (solo administración) con tabla, cajón «Crear usuario», diálogo de contraseña temporal (una sola vez, «Copiar»), confirmación de desactivar y los mensajes de las guardas en español, con esqueleto de carga. Todo va por `staffAdminClient`; ningún componente llama a la API. Enlace «Usuarios» en Ajustes. Sin tocar emisión ni DDL. Falta probarla con una cuenta de prueba (Jean). Siguiente: **U4 (Haiku)**, el cierre: el script queda como respaldo de emergencia y los textos de ayuda entran como `porRevisar`. Detalle en «Resolved — Plan U».
 
 ### Plan U · U2 ✅ (2026-11-19)
 - **API de usuarios.** `GET/POST /api/settings/users` y `PATCH /api/settings/users/[id]` (`reset`, `deactivate`, `reactivate`, `revoke`), solo administración (`ADMIN_ONLY_RULES` + `requireAdmin`). La contraseña temporal sale una vez, con `no-store`. Desactivarse a sí mismo o dejar 0 admins ⇒ 409 en español. Auditoría `staff.*` con el admin de la sesión en `actor_user_id`, escrita por el servicio en la misma transacción (H-4: sin `withAudit`). Siguiente: **U3 (Sonnet)**, la pantalla. Detalle en «Resolved — Plan U».
