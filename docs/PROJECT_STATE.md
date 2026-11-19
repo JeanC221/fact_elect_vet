@@ -953,7 +953,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Por qué:** el formulario exigía Partner-Id, usuario y llave para guardar el modo, pero el `PUT /api/emission-mode` no las recibe (solo `mode`, banderas `configured`, `expectedMode`); se descartaban. Era un resto anterior a que el modo viviera en Postgres.
 - **Qué:** `credentialsOptionalSchema` (vacías valen; si se escribe una, formato válido) para guardar; `strictCredentialErrors` hace que **«Probar conexión»** siga exigiendo las tres (errores por campo, sin llamar a la API). Aviso y ayuda («Credenciales y modo») ajustados; `INVENTARIO.md` al día. El diálogo de confirmación, `onSave`, el `PUT` y `src/app/api/**` no cambian.
 - **Tests (RED → verde):** `credentials.test.ts` (+3), `CredentialsForm.test.ts` (aviso nuevo). **Playwright:** con campos vacíos, elegir Pruebas abre el diálogo; confirmar envía un solo `PUT` sin valores de llaves; «Probar conexión» vacía muestra errores de campo.
-- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 183 · `credentials.ts` 125 → 139.
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 181 · `credentials.ts` 125 → 141.
 - **Textos de ayuda** modificados: `ayuda.ts` (pantalla `credenciales`) sigue `aprobado`; Jean revise la redacción.
 
 ### Resolved — Plan AJ
