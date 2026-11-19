@@ -1,6 +1,6 @@
 # Plan UP — Usuarios, segunda parte: quitar bloqueo, editar nombre, ocultar desactivadas
 
-- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean** (las decisiones de §4 ya las dio en el chat el 2026-11-19; falta que lea y apruebe este plan). Ejecución: `/subtarea UP<n>` (prefijo `UP` = *Usuarios, pulido*). Va **antes** del plan AJ (`docs/PLAN_AJUSTES_REDISENO.md`): primero se termina Usuarios, después se rediseña Ajustes.
+- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean** (2026-11-19, con las decisiones de §4). Ejecución: `/subtarea UP<n>` (prefijo `UP` = *Usuarios, pulido*). Va **antes** del plan AJ (`docs/PLAN_AJUSTES_REDISENO.md`): primero se termina Usuarios, después se rediseña Ajustes.
 - **Origen:** pedido de Jean (2026-11-19) tras ver `/settings/users`: (1) «si se bloquea un usuario, ¿se desbloquea?», (2) poder corregir el nombre, (3) ocultar las cuentas desactivadas, (4) **no** borrar usuarios.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **No lo sé**.
 
