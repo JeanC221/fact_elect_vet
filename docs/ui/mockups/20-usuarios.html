@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Usuarios y contraseñas U2</title>
+<style>/* ==========================================================================
+   T14 — Sistema visual mínimo (propuesta). Estilos de la APP dentro de los
+   marcos de mockup. Cada clase .x-* corresponde a un componente base que se
+   implementaría en Tailwind (ver 00-sistema.html → «Cómo se implementa»).
+   Paleta = docs/proyecto/UI_UX_DESIGN_SPEC.md + 4 tokens nuevos (info, danger, focus,
+   neutral-strong). La app no tiene modo oscuro: los marcos son siempre claros.
+   ========================================================================== */
+.app {
+  --cool-grey: #F4F6F8;
+  --white: #FFFFFF;
+  --text: #1A202C;
+  --muted: #5A6A85;
+  --line: #E2E8F0;
+  --line-strong: #CBD5E1;        /* nuevo: borde de botones secundarios y segmentos (decorativo) */
+  --blue: #0052CC;
+  --blue-hover: #0043A4;
+  --blue-active: #00317A;
+  --blue-soft: #E8F0FC;          /* nuevo: fondo «info» y fila seleccionada */
+  --blue-soft-border: #B3CCF2;
+  --ok-text: #0F5132; --ok-bg: #D1E7DD; --ok-border: #BADACC;
+  --warn-text: #664D03; --warn-bg: #FFF3CD; --warn-border: #FFECB5;
+  --err-text: #842029; --err-bg: #F8D7DA; --err-border: #F5C2C7;
+  --danger: #B42318;             /* nuevo: botón de acción irreversible (blanco 5.9:1) */
+  --danger-hover: #912018;
+  --focus: #0052CC;
+  --input-border: #8090A6;       /* nuevo: borde de campo 3,25:1 sobre blanco (WCAG 1.4.11) */
+
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px; line-height: 1.45; color: var(--text); background: var(--cool-grey);
+  font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+  text-align: left;
+}
+.app *, .app *::before, .app *::after { box-sizing: border-box; }
+.app button, .app input, .app select { font: inherit; color: inherit; }
+.app :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.app .mut { color: var(--muted); }
+.app .t12 { font-size: 12px; } .app .t13 { font-size: 13px; } .app .t14 { font-size: 14px; }
+.app .t16 { font-size: 16px; } .app .t18 { font-size: 18px; }
+.app .b { font-weight: 600; }
+.app .row { display: flex; align-items: center; gap: 8px; }
+.app .col { display: flex; flex-direction: column; gap: 8px; }
+.app .grow { flex: 1; min-width: 0; }
+.app .gap4 { gap: 4px; } .app .gap12 { gap: 12px; } .app .gap16 { gap: 16px; }
+.app .ic { width: 14px; height: 14px; flex: none; display: inline-block; vertical-align: -2px; }
+.app .ic16 { width: 16px; height: 16px; }
+.app .ic20 { width: 20px; height: 20px; }
+.app .mark { outline: 2px dashed #D97706; outline-offset: 2px; } /* resalta lo que cambia */
+
+/* ---------- NavBar ---------- */
+.x-nav { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 16px;
+  background: var(--white); border-bottom: 1px solid var(--line); }
+.x-nav .brand { font-weight: 700; color: var(--blue); font-size: 15px; margin-right: 12px; white-space: nowrap; }
+.x-nav a { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 6px;
+  font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.x-nav a:hover { background: var(--cool-grey); color: var(--text); }
+.x-nav a[aria-current="page"] { color: var(--blue); background: var(--blue-soft); }
+.x-nav .sp { flex: 1; }
+.x-nav .user { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Etiqueta de modo (Pruebas / Producción) ---------- */
+.x-mode { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.x-mode.prod { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-mode.test { color: var(--warn-text); background: var(--warn-bg); border-color: #E9C46A; }
+.x-mode.unk  { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+
+/* ---------- Pestañas ---------- */
+.x-tabs { display: flex; gap: 4px; padding: 8px 16px 0; flex: none; }
+.x-tab { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 6px 6px 0 0;
+  border: 1px solid var(--line); border-bottom: none; background: transparent; font-size: 14px; font-weight: 600; color: var(--muted); }
+.x-tab[aria-selected="true"] { background: var(--white); color: var(--text); box-shadow: inset 0 3px 0 var(--blue); }
+.x-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; background: var(--cool-grey); color: var(--text); border: 1px solid var(--line); }
+.x-count.alert { background: var(--err-bg); color: var(--err-text); border-color: var(--err-border); }
+
+/* ---------- Panel / tarjeta ---------- */
+.x-main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 16px; gap: 8px; }
+.x-panel { background: var(--white); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-height: 0; }
+.x-panel.fill { flex: 1; }
+.x-panel-h { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.x-panel-h h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.x-panel-h .sub { font-size: 13px; color: var(--muted); }
+.x-panel-b { padding: 12px 16px; }
+
+/* ---------- Botones (5 variantes, 2 tamaños) ---------- */
+.x-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: 6px; border: 1px solid transparent; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.x-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.x-btn.lg { height: 40px; padding: 0 16px; font-size: 14px; }
+.x-btn.primary { background: var(--blue); color: #fff; }
+.x-btn.primary:hover { background: var(--blue-hover); }
+.x-btn.secondary { background: var(--white); color: var(--text); border-color: var(--line-strong); }
+.x-btn.secondary:hover { background: var(--cool-grey); }
+.x-btn.danger { background: var(--danger); color: #fff; }
+.x-btn.danger:hover { background: var(--danger-hover); }
+.x-btn.ghost { background: transparent; color: var(--blue); }
+.x-btn.ghost:hover { background: var(--blue-soft); }
+.x-btn.icon { width: 32px; padding: 0; background: transparent; color: var(--muted); }
+.x-btn.icon.sm { width: 28px; }
+.x-btn.icon:hover { background: var(--cool-grey); color: var(--text); }
+.x-btn[disabled], .x-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.x-btn.block { width: 100%; }
+.x-spin { animation: xspin 1s linear infinite; }
+@keyframes xspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .x-spin { animation: none; } }
+
+/* ---------- Badge de estado (siempre ícono + texto) ---------- */
+.x-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid;
+  font-size: 12px; font-weight: 600; white-space: nowrap; }
+.x-badge.ok { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-badge.warn { color: var(--warn-text); background: var(--warn-bg); border-color: #E9C46A; }
+.x-badge.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+.x-badge.info { color: #0B3D91; background: var(--blue-soft); border-color: var(--blue-soft-border); }
+.x-badge.neutral { color: var(--muted); background: var(--cool-grey); border-color: var(--line); }
+.x-badge .ic { width: 12px; height: 12px; }
+.x-cell-note { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+
+/* ---------- Aviso (Qué pasó / Qué significa / Qué hacer) ---------- */
+.x-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; border: 1px solid; font-size: 13px; }
+.x-alert .ic { width: 16px; height: 16px; margin-top: 1px; }
+.x-alert .t { font-weight: 600; font-size: 13px; }
+.x-alert .d { margin-top: 2px; }
+.x-alert .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.x-alert .tech { margin-top: 6px; font-size: 12px; opacity: .9; }
+.x-alert .tech summary { cursor: pointer; }
+.x-alert.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+.x-alert.warn { color: var(--warn-text); background: var(--warn-bg); border-color: #F2DC9B; }
+.x-alert.ok { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-alert.info { color: #0B3D91; background: var(--blue-soft); border-color: var(--blue-soft-border); }
+.x-alert .x-btn.secondary { border-color: currentColor; background: rgba(255,255,255,.7); color: inherit; }
+.x-alert .close { margin-left: auto; }
+
+/* ---------- Toast ---------- */
+.x-toast { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 10px; align-items: flex-start; width: 380px;
+  padding: 12px 14px; border-radius: 6px; background: var(--white); border: 1px solid var(--ok-border);
+  box-shadow: 0 6px 20px rgba(26,32,44,.14); font-size: 13px; z-index: 40; }
+.x-toast.warn { }
+
+/* ---------- Tabla ---------- */
+.x-tablewrap { flex: 1; min-height: 0; overflow: auto; }
+.x-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.x-table th { position: sticky; top: 0; background: #F8FAFC; z-index: 1; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted);
+  padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.x-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; height: 44px; white-space: nowrap; }
+.x-table td.wrap { white-space: normal; }
+.app .clip { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-table tr:hover td { background: #F8FAFC; }
+.x-table tr.sel td { background: var(--blue-soft); }
+.x-table .actions { text-align: right; white-space: nowrap; }
+.x-skel { height: 12px; border-radius: 3px; background: linear-gradient(90deg, #EDF1F5 0%, #E2E8F0 50%, #EDF1F5 100%); }
+
+/* ---------- Barra de herramientas / filtros ---------- */
+.x-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.x-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.x-seg button { height: 30px; padding: 0 12px; border: 0; border-right: 1px solid var(--line-strong); background: var(--white); font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.x-seg button:last-child { border-right: 0; }
+.x-seg button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.x-search { display: inline-flex; align-items: center; gap: 6px; height: 32px; width: 280px; padding: 0 10px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; }
+
+/* ---------- Paginación ---------- */
+.x-pag { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); flex: none; }
+.x-pag .sp { flex: 1; }
+.x-select { height: 30px; padding: 0 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); font-size: 13px; }
+
+/* ---------- Formularios ---------- */
+.x-field { display: flex; flex-direction: column; gap: 4px; }
+.x-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.x-label .opt { font-weight: 400; color: var(--muted); }
+.x-input { height: 34px; padding: 0 10px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); font-size: 14px; display: flex; align-items: center; }
+.x-input.err { border-color: #B42318; box-shadow: inset 0 0 0 1px #B42318; }
+.x-input.ro { background: var(--cool-grey); color: var(--muted); border-color: var(--line); }
+.x-help { font-size: 12px; color: var(--muted); }
+.x-ferr { font-size: 12px; color: var(--err-text); font-weight: 600; display: flex; gap: 4px; align-items: center; }
+.x-fok { font-size: 12px; color: var(--ok-text); display: flex; gap: 4px; align-items: center; }
+
+/* ---------- Drawer lateral (480 px) ---------- */
+.x-backdrop { position: absolute; inset: 0; background: rgba(15,23,42,.40); z-index: 20; }
+.x-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 480px; background: var(--white); z-index: 30; display: flex; flex-direction: column;
+  border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(26,32,44,.12); }
+.x-drawer.wide { width: 560px; }
+.x-drawer-h { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 8px; flex: none; }
+.x-drawer-h h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.x-drawer-b { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.x-drawer-f { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--white); }
+.x-sec { display: flex; flex-direction: column; gap: 8px; }
+.x-sec-t { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.x-kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; font-size: 13px; }
+.x-kv dt { color: var(--muted); } .x-kv dd { margin: 0; }
+
+/* ---------- Barra de cuadre de pagos ---------- */
+.x-recon { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+.x-recon > div { padding: 8px 10px; border-right: 1px solid var(--line); }
+.x-recon > div:last-child { border-right: 0; }
+.x-recon .v { font-size: 15px; font-weight: 700; }
+.x-recon .ok { background: var(--ok-bg); color: var(--ok-text); }
+.x-recon .bad { background: var(--err-bg); color: var(--err-text); }
+
+/* ---------- Modal de confirmación ---------- */
+.x-modal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 520px; background: var(--white); z-index: 30;
+  border-radius: 8px; box-shadow: 0 20px 48px rgba(15,23,42,.28); display: flex; flex-direction: column; }
+.x-modal-h { padding: 16px 20px 0; display: flex; gap: 12px; align-items: flex-start; }
+.x-modal-h h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.x-modal-b { padding: 12px 20px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.x-modal-f { padding: 12px 20px 16px; display: flex; justify-content: flex-end; gap: 8px; }
+.x-summary { border: 1px solid var(--line); border-radius: 6px; background: #F8FAFC; padding: 10px 12px; }
+.x-consequence { display: flex; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--err-bg); color: var(--err-text); font-size: 13px; }
+.x-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.x-box { width: 16px; height: 16px; border: 1.5px solid var(--input-border); border-radius: 3px; flex: none; margin-top: 2px; background: var(--white); }
+.x-box.on { background: var(--blue); border-color: var(--blue); position: relative; }
+.x-box.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* ---------- Estado vacío / carga ---------- */
+.x-empty { padding: 40px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.x-empty .t { font-size: 15px; font-weight: 600; color: var(--text); }
+.x-empty .ic { width: 24px; height: 24px; color: #94A3B8; }
+
+/* ---------- Tarjetas de ajustes ---------- */
+.x-card { background: var(--white); border: 1px solid var(--line); border-radius: 6px; }
+.x-card-h { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.x-card-h h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.x-card-b { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.x-choice { border: 1px solid var(--line-strong); border-radius: 6px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; background: var(--white); }
+.x-choice.on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); background: #F7FAFF; }
+.x-radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--input-border); flex: none; margin-top: 3px; }
+.x-choice.on .x-radio { border: 5px solid var(--blue); }
+.x-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.x-toasts { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 40; }
+.x-toasts .x-toast { position: static; }
+
+/* 05-ajustes */
+.x-center { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.x-authcard { width: 384px; background: var(--white); border: 1px solid var(--line); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 1px 2px rgba(26,32,44,.06); }
+.x-authcard h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
+.x-authcard .lead { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.x-pw { position: relative; display: flex; }
+.x-pw .x-input { flex: 1; padding-right: 72px; }
+.x-pw .x-btn { position: absolute; right: 3px; top: 3px; height: 28px; }
+.x-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+.x-col-md { width: 100%; max-width: 448px; display: flex; flex-direction: column; gap: 12px; }
+.x-col-lg { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
+.x-pagehead { display: flex; align-items: center; gap: 12px; }
+.x-pagehead h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.x-pagehead .sub { font-size: 13px; color: var(--muted); }
+.x-svc { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.x-svc:last-child { border-bottom: 0; }
+.x-svc .n { font-weight: 600; font-size: 14px; }
+.x-linkrow { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; background: var(--white); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.x-linkrow .sp { flex: 1; }
+.x-subbar { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--white); border-bottom: 1px solid var(--line); }
+.x-subbar h1 { margin: 0; font-size: 16px; font-weight: 600; }
+.x-subbar .sp { flex: 1; }
+.x-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.x-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.x-saved { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.x-saved.ok { color: var(--ok-text); } .x-saved.warn { color: var(--warn-text); } .x-saved.mut { color: var(--muted); }
+
+/* 06-admin */
+.ad-page { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+.ad-col { width: 760px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.ad-col.narrow { width: 448px; }
+.ad-crumb { display: flex; align-items: center; gap: 12px; }
+.ad-crumb h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.ad-purpose { font-size: 13px; color: var(--muted); margin: 0; }
+.ad-purpose b { color: var(--text); font-weight: 600; }
+.ad-cut { height: 22px; overflow: hidden; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; background: var(--white); opacity: .7; }
+.ad-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ad-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ad-item.attn { border-color: var(--err-border); }
+.ad-item.warn { border-color: #E9C46A; }
+.ad-item-h { display: flex; align-items: center; gap: 8px; }
+.ad-item-h .who { font-weight: 600; }
+.ad-meta { font-size: 12px; color: var(--muted); }
+.ad-raw { border: 1px solid var(--line); background: #F8FAFC; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.ad-raw .lbl { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 2px; }
+.ad-raw code { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.ad-confirm { border: 1px solid var(--err-border); background: #FFF7F7; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text); }
+.ad-confirm .t { font-weight: 600; color: var(--err-text); display: flex; gap: 6px; align-items: center; }
+.ad-sub { font-size: 13px; font-weight: 600; margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }
+.ad-tech { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted); }
+.ad-row-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ad-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ad-sum { border: 1px solid var(--line); border-radius: 6px; background: var(--white); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ad-sum .n { font-size: 20px; font-weight: 700; }
+.ad-sum.attn { border-color: var(--err-border); } .ad-sum.attn .n { color: var(--err-text); }
+.ad-sum.warn { border-color: #E9C46A; } .ad-sum.warn .n { color: var(--warn-text); }
+.ad-sum.ok { border-color: var(--ok-border); } .ad-sum.ok .n { color: var(--ok-text); }
+.ad-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 1100px; max-width: 100%; }
+.x-cell-note.wide { max-width: 300px; }
+.app a.ad-sum { text-decoration: none; color: var(--text); }
+.app .ad-raw code, .app .ad-tech { background: none; padding: 0; }
+.ad-item-h .who { white-space: nowrap; }
+
+/* Menú «Otras ▾» del filtro de la cola (mockup 19): botón del segmento + lista desplegada. */
+.x-seg .x-more { position: relative; display: inline-flex; }
+.x-seg .x-more > button .ic { margin-left: 4px; width: 12px; height: 12px; vertical-align: -1px; }
+.x-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; min-width: 292px; background: var(--white); border: 1px solid var(--line-strong); border-radius: 6px; padding: 4px 0; box-shadow: 0 2px 6px rgba(26,32,44,.12); }
+.x-menu button { display: block; width: 100%; height: auto; min-height: 36px; padding: 6px 12px; border: 0; background: transparent; text-align: left; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.x-menu button:hover { background: var(--cool-grey, #F4F6F8); }
+.x-menu button small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.x-menu button .n { float: right; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+
+/* Página de revisión (alrededor de los marcos). Sí sigue el tema del visor. */
+:root {
+  --pg-bg: #EEF1F5; --pg-surface: #FFFFFF; --pg-fg: #1A202C; --pg-muted: #5A6A85; --pg-line: #D5DCE5;
+  --pg-accent: #0052CC; --pg-accent-soft: #E8F0FC; --pg-before: #8A5A00; --pg-after: #0F5132;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --pg-bg: #12161D; --pg-surface: #1A2029; --pg-fg: #E6EAF0; --pg-muted: #9AA8BC; --pg-line: #2C3542;
+  --pg-accent: #7FB0FF; --pg-accent-soft: #1B2B45; --pg-before: #E8B65A; --pg-after: #6FD3A0; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --pg-bg: #12161D; --pg-surface: #1A2029; --pg-fg: #E6EAF0; --pg-muted: #9AA8BC; --pg-line: #2C3542;
+  --pg-accent: #7FB0FF; --pg-accent-soft: #1B2B45; --pg-before: #E8B65A; --pg-after: #6FD3A0; color-scheme: dark }
+body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 48px; }
+.pg { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.pg-intro a, .pg-why a, .pg .tbl a { color: var(--pg-accent); }
+.pg h1 { font-size: 22px; margin: 0; text-wrap: balance; }
+.pg h2 { font-size: 18px; margin: 0; text-wrap: balance; }
+.pg h3 { font-size: 15px; margin: 0; }
+.pg p { margin: 0; max-width: 80ch; }
+.pg-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.pg-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-nav a { padding: 4px 10px; border: 1px solid var(--pg-line); border-radius: 6px; text-decoration: none; background: var(--pg-surface); font-size: 13px; color: var(--pg-fg); }
+.pg-nav a[aria-current="page"] { border-color: var(--pg-accent); color: var(--pg-accent); background: var(--pg-accent-soft); font-weight: 600; }
+.pg-size { display: inline-flex; border: 1px solid var(--pg-line); border-radius: 6px; overflow: hidden; }
+.pg-size button { border: 0; background: var(--pg-surface); color: var(--pg-fg); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.pg-size button[aria-pressed="true"] { background: var(--pg-accent); color: var(--pg-bg); font-weight: 600; }
+.pg-size button:focus-visible, .pg-tabs button:focus-visible, .pg-nav a:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; }
+.pg-intro { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pg-state { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pg-state-h { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.pg-id { font: 600 12px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--pg-muted); }
+.pg-tabs { display: inline-flex; gap: 4px; }
+.pg-tabs button { border: 1px solid var(--pg-line); background: transparent; color: var(--pg-fg); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.pg-tabs button[aria-pressed="true"] { background: var(--pg-accent-soft); border-color: var(--pg-accent); color: var(--pg-accent); font-weight: 600; }
+.pg-why { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; font-size: 13px; }
+.pg-why div { min-width: 0; }
+.pg-why > div > b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--pg-muted); margin-bottom: 2px; }
+.pg-why ul { margin: 0; padding-left: 18px; }
+.pg-ab { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--pg-line); }
+.pg-before { color: var(--pg-before); } .pg-after { color: var(--pg-after); }
+.stage { overflow: auto; border: 1px solid var(--pg-line); border-radius: 6px; background: var(--pg-bg); max-width: 100%; }
+.stage-inner { transform-origin: 0 0; }
+.stage img { display: block; max-width: none; }
+.shot-missing { padding: 24px; color: var(--pg-muted); font-size: 13px; }
+.pg table.tbl { border-collapse: collapse; width: 100%; font-size: 13px; }
+.pg .tblwrap { overflow-x: auto; }
+.pg table.tbl th, .pg table.tbl td { border-bottom: 1px solid var(--pg-line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.pg table.tbl th { font-size: 12px; color: var(--pg-muted); white-space: nowrap; }
+.pg-intro code, .pg-why code, .pg .tbl code, .pg .sys code { font: 12px ui-monospace, Consolas, monospace; background: var(--pg-accent-soft); padding: 1px 4px; border-radius: 3px; }
+.pg .muted { color: var(--pg-muted); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.app .u-dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:440px;background:var(--white);border:1px solid var(--line);border-radius:8px;z-index:30;box-shadow:0 8px 24px rgba(26,32,44,.18);display:flex;flex-direction:column}
+.app .u-dlg-h{padding:12px 16px;border-bottom:1px solid var(--line);font-size:16px;font-weight:600}
+.app .u-dlg-b{padding:12px 16px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.app .u-dlg-f{padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+.app .u-pass{font:600 20px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.06em;padding:12px;border:1px dashed var(--blue);background:var(--blue-soft);border-radius:6px;text-align:center;user-select:all}
+.app .u-you{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-octagon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></symbol>
+<symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+<symbol id="i-question" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-wifioff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.36"/><path d="m2 2 20 20"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 5L2 7"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6"/><path d="M16 12h-6"/><path d="M12 16h-2"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+</svg>
+
+<div class="pg">
+<div class="pg-top"><nav class="pg-nav" aria-label="Pantallas"><a href="index.html">Resumen</a><a href="05-ajustes.html">Ajustes</a><a href="20-usuarios.html" aria-current="page">Usuarios</a></nav>
+<div class="pg-size" role="group" aria-label="Tamaño de pantalla"><button type="button" data-size="s">1366 × 768</button><button type="button" data-size="l">1920 × 1080</button></div></div>
+<div class="pg-intro"><h1>U2 · Usuarios y contraseñas desde la app</h1>
+<p>Hoy crear, restablecer, desactivar o reactivar una cuenta exige que Jean abra una terminal y corra <code>scripts/usuarios.ts</code>. Esta pantalla (solo administración) hace lo mismo con botones. <b>No cambia la emisión ni ningún documento fiscal.</b> Equipo actual de ejemplo: 2 administración y 3 recepción.</p>
+<p class="muted">Adenda UP3 (2026-11-19): U-06 quitar bloqueo, U-07 editar nombre, U-08 ocultar desactivadas. Responda por ID: «U-01 sí», «U-06 cambia X». Los nombres y correos son inventados.</p></div>
+<section class="pg-state" data-frame data-before-note="Hoy no hay pantalla: se hace con una terminal.">
+  <div class="pg-state-h"><span class="pg-id">U-01</span><h2>La lista: todo el equipo y una acción por botón</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Cada persona con su rol, estado y último ingreso. Los botones dicen lo que hacen; los que no se pueden usar quedan apagados con el motivo.</li><li>«Cerrar sesiones» saca a la persona de todos los PCs sin cambiarle la contraseña.</li></ul></div><div><b>Implementación</b><ul><li>Ruta nueva <code>/settings/users</code> (solo administración) y enlace «Usuarios» en Ajustes. Nada fiscal.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no hay pantalla: se hace con una terminal.">
+  <div class="pg-state-h"><span class="pg-id">U-02</span><h2>Crear usuario</h2></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Tres campos: nombre visible, correo y rol. Sin contraseña: la app genera una temporal.</li><li>Roles con nombres de la clínica: Recepción y Administración.</li></ul></div><div><b>Implementación</b><ul><li>Cajón lateral (patrón del resto de la app). Mismas reglas de correo y nombre que el script.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main><div class="x-backdrop"></div><aside class="x-drawer"><div class="x-drawer-h"><h3 class="grow">Crear usuario</h3><button class="x-btn icon sm" aria-label="Cerrar"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<div class="x-drawer-b"><div class="x-field"><label class="x-label">Nombre visible</label><div class="x-input">Sandra López</div><span class="x-help">Es el nombre que verán los demás en «la tiene abierta».</span></div>
+<div class="x-field"><label class="x-label">Correo</label><div class="x-input">sandra@clinica.co</div></div>
+<div class="x-field"><label class="x-label">Rol</label><div class="x-input">Recepción <svg class="ic" style="margin-left:auto" aria-hidden="true"><use href="#i-chev-d"/></svg></div><span class="x-help">Recepción: cola, emitir, historial. Administración además gestiona ajustes y usuarios.</span></div>
+<div class="x-alert info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div class="grow">Se genera una contraseña temporal que verá una sola vez. La persona la cambia al entrar.</div></div></div>
+<div class="x-drawer-f"><div class="row" style="justify-content:flex-end"><button class="x-btn secondary">Cancelar</button><button class="x-btn primary">Crear usuario</button></div></div></aside>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no hay pantalla: se hace con una terminal.">
+  <div class="pg-state-h"><span class="pg-id">U-03</span><h2>Contraseña temporal (se muestra una sola vez)</h2></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Tras crear o restablecer aparece la contraseña, grande y seleccionable, con «Copiar».</li><li>Se avisa que no se podrá volver a ver. Para entregarla: en persona o por un canal privado.</li><li>Si se cierra sin copiar, se restablece otra vez (no hay nada que recuperar).</li></ul></div><div><b>Implementación</b><ul><li>La respuesta de la API la trae una vez; no se guarda ni se registra en la auditoría. Solo viaja por HTTPS.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr class="sel"><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main><div class="x-backdrop"></div><div class="u-dlg" role="dialog" aria-label="Contraseña temporal"><div class="u-dlg-h">Contraseña temporal de Ana Pérez</div><div class="u-dlg-b"><div class="u-pass">Hq7K-mP2x-Wn4R-Zt8B</div><div class="x-alert warn"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="grow">Cópiela ahora: no se vuelve a mostrar. Ana deberá cambiarla en su primer ingreso y sus sesiones abiertas se cerraron.</div></div></div><div class="u-dlg-f"><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Copiar</button><button class="x-btn primary">Ya la copié</button></div></div>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no hay pantalla: se hace con una terminal.">
+  <div class="pg-state-h"><span class="pg-id">U-04</span><h2>Desactivar: confirmación</h2></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Una pregunta clara con la consecuencia: no podrá entrar y sus sesiones se cierran. Se puede reactivar luego.</li><li>Botón rojo solo en esta acción.</li></ul></div><div><b>Implementación</b><ul><li>Diálogo; la acción queda en la auditoría con quién la hizo (la sesión de administración, no «system»).</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr class="sel"><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main><div class="x-backdrop"></div><div class="u-dlg" role="dialog" aria-label="Desactivar"><div class="u-dlg-h">¿Desactivar a Camilo Ruiz?</div><div class="u-dlg-b"><p style="margin:0">No podrá entrar y se cierran sus sesiones abiertas. Sus facturas y la auditoría se conservan. Puede reactivarla cuando quiera.</p></div><div class="u-dlg-f"><button class="x-btn secondary">Cancelar</button><button class="x-btn danger">Desactivar</button></div></div>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no hay pantalla: se hace con una terminal.">
+  <div class="pg-state-h"><span class="pg-id">U-05</span><h2>Protecciones: lo que la app no deja hacer</h2></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>No puede desactivarse ni quitarse el rol a sí mismo.</li><li>No puede dejar la clínica sin ningún administrador activo. Este ejemplo supone que Jean ya está desactivado y queda solo Laura: el servidor se niega.</li><li>Mensajes en español, sin códigos.</li></ul></div><div><b>Implementación</b><ul><li>Se validan en el servidor dentro de la misma transacción que la acción (como el script); la pantalla solo lo anticipa.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">1 administración activa · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+<div style="padding:8px 12px"><div class="x-alert err"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="grow"><div class="t">No se puede desactivar a Laura Prueba</div><div class="d">Es la única persona de Administración activa. Cree o reactive otra antes.</div></div></div></div>
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 1 día</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe: se espera 15 minutos o se pide ayuda a Jean.">
+  <div class="pg-state-h"><span class="pg-id">U-06</span><h2>Cuenta bloqueada por intentos fallidos: «Quitar bloqueo»</h2><span class="pg-ab">Nuevo</span></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Si alguien falló la contraseña 5 veces, su fila dice «Bloqueada hasta 14:32» y aparece el botón <b>Quitar bloqueo</b>. En las demás filas no aparece.</li><li>Tras quitarlo, la persona puede volver a intentar de inmediato. Si el bloqueo ya venció solo, la fila vuelve a «Activa».</li></ul></div><div><b>Implementación</b><ul><li>Borra solo el contador de ese correo; nunca el de la IP (es de toda la clínica). Queda en la auditoría como <code>staff.lockout_cleared</code> con quién lo hizo.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr class="sel"><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge warn">Bloqueada hasta 14:32</span></td><td>hace 3 días (5 intentos fallidos)</td><td><button class="x-btn sm primary">Quitar bloqueo</button> <button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe: se espera 15 minutos o se pide ayuda a Jean.">
+  <div class="pg-state-h"><span class="pg-id">U-07</span><h2>Editar nombre</h2><span class="pg-ab">Nuevo</span></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Botón «Editar nombre» en cada cuenta activa; abre un diálogo con el nombre actual para corregirlo.</li><li>Una cuenta desactivada no ofrece este botón: primero se reactiva.</li><li>No se puede dejar vacío.</li></ul></div><div><b>Implementación</b><ul><li>Cambia solo <code>display_name</code>; las facturas apuntan al id, no al nombre. Auditoría <code>staff.name_changed</code> sin guardar el nombre.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 3 recepción</span><span class="grow"></span><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr class="sel"><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Marta Gómez</b><div class="mut t12">marta@clinica.co</div></td><td>Recepción</td><td><span class="x-badge neutral">Desactivada</span></td><td>hace 2 meses</td><td><button class="x-btn sm secondary">Reactivar</button></td></tr>
+</tbody></table></div></section></main><div class="x-backdrop"></div><div class="u-dlg" role="dialog" aria-label="Editar nombre"><div class="u-dlg-h">Editar nombre de Ana Pérez</div><div class="u-dlg-b"><div class="x-field"><label class="x-label">Nombre visible</label><div class="x-input">Ana María Pérez</div><span class="x-help">Se ve en «la tiene abierta» y en el historial (también en lo ya emitido). La barra superior de esa persona lo muestra cuando vuelva a entrar. El correo no cambia.</span></div></div><div class="u-dlg-f"><button class="x-btn secondary">Cancelar</button><button class="x-btn primary">Guardar nombre</button></div></div>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe: se espera 15 minutos o se pide ayuda a Jean.">
+  <div class="pg-state-h"><span class="pg-id">U-08</span><h2>Ocultar cuentas desactivadas (activo por defecto)</h2><span class="pg-ab">Nuevo</span></div>
+  <div class="pg-why"><div><b>Qué se ve</b><ul><li>Casilla «Ocultar desactivadas» marcada al entrar; dice cuántas esconde («3 ocultas»). Al desmarcarla aparecen con «Reactivar».</li><li>Si no hay desactivadas, la casilla no se muestra: sin ruido.</li><li>Nunca se borra a nadie: desactivar conserva facturas y auditoría.</li></ul></div><div><b>Implementación</b><ul><li>Solo filtro de pantalla (estado local); el servidor sigue devolviendo todo el equipo.</li></ul></div></div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><span class="sp"></span><span class="x-mode prod"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Jean Herrán</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main"><section class="x-panel fill">
+<div class="x-panel-h"><h2>Usuarios</h2><span class="sub">2 administración · 2 recepción activas</span><span class="grow"></span><label class="x-check" style="margin-right:12px"><span class="x-box on"></span><span>Ocultar desactivadas <span class="mut">· 3 ocultas</span></span></label><button class="x-btn primary sm"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Crear usuario</button></div>
+
+<div class="x-tablewrap"><table class="x-table"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr></thead><tbody>
+<tr><td><b>Jean Herrán</b> <span class="u-you">(usted)</span><div class="mut t12">jean@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>hoy 08:02</td><td><button class="x-btn sm secondary" aria-disabled="true" title="No puede desactivar su propia cuenta">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Laura Prueba</b><div class="mut t12">laura@clinica.co</div></td><td>Administración</td><td><span class="x-badge ok">Activa</span></td><td>ayer 17:40</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Ana Pérez</b><div class="mut t12">ana@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hoy 07:55</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+<tr><td><b>Camilo Ruiz</b><div class="mut t12">camilo@clinica.co</div></td><td>Recepción</td><td><span class="x-badge ok">Activa</span></td><td>hace 3 días</td><td><button class="x-btn sm secondary">Restablecer contraseña</button> <button class="x-btn sm secondary">Desactivar</button> <button class="x-btn sm ghost">Cerrar sesiones</button> <button class="x-btn sm ghost">Editar nombre</button></td></tr>
+</tbody></table></div></section></main>
+  </template>
+</section>
+</div>
+<script>// Marco de revisión: tamaño de pantalla (1366×768 / 1920×1080), escala para
+// caber en el ancho disponible y pestañas «Propuesta / Antes» por estado.
+(function () {
+  var pgEl = document.querySelector(".pg");
+  var BEFORE_BASE = (pgEl && pgEl.getAttribute("data-before-base")) || "../antes/";
+  // T16: «1024», «768» y «390» = portátil, tablet y móvil (cada estado elige con data-sizes).
+  var SIZES = { s: [1366, 768], l: [1920, 1080], "1024": [1024, 768], "768": [768, 1024], "390": [390, 844] };
+  var size = "s";
+  try { size = localStorage.getItem("t14.size") || "s"; } catch (e) {}
+  if (!SIZES[size]) size = "s";
+
+  var states = Array.prototype.slice.call(document.querySelectorAll(".pg-state[data-frame]"));
+
+  states.forEach(function (st) {
+    var tpl = st.querySelector("template.frame");
+    var base = st.getAttribute("data-before-base") || BEFORE_BASE;
+    var befores = (st.getAttribute("data-before") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var bar = document.createElement("div");
+    bar.className = "pg-tabs";
+    var views = [["prop", "Propuesta"]];
+    if (befores.length) views.push(["antes", "Antes (captura real)"]);
+    else views.push(["antes", "Antes (sin captura)"]);
+    var stage = document.createElement("div");
+    stage.className = "stage";
+    var inner = document.createElement("div");
+    inner.className = "stage-inner";
+    stage.appendChild(inner);
+    var head = st.querySelector(".pg-state-h");
+    head.appendChild(bar);
+    st.appendChild(stage);
+    var current = "prop";
+    // Tamaños propios del estado (data-sizes="1024,768,390"): botones en su cabecera, no globales.
+    var own = (st.getAttribute("data-sizes") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var stSize = own[0];
+    function sz() { return own.length ? stSize : size; }
+    if (own.length > 1) {
+      var sb = document.createElement("div");
+      sb.className = "pg-tabs";
+      sb.setAttribute("role", "group");
+      sb.setAttribute("aria-label", "Ancho de pantalla");
+      own.forEach(function (k) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = SIZES[k][0] + " px";
+        b.setAttribute("aria-pressed", String(k === stSize));
+        b.addEventListener("click", function () {
+          stSize = k;
+          Array.prototype.forEach.call(sb.children, function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+          render();
+        });
+        sb.appendChild(b);
+      });
+      st.querySelector(".pg-state-h").appendChild(sb);
+    } else if (own.length === 1) {
+      var lb = document.createElement("span");
+      lb.className = "pg-id";
+      lb.textContent = SIZES[stSize][0] + " × " + SIZES[stSize][1];
+      st.querySelector(".pg-state-h").appendChild(lb);
+    }
+    function render() {
+      inner.innerHTML = "";
+      var w = SIZES[sz()][0], h = SIZES[sz()][1];
+      if (current === "prop") {
+        var app = document.createElement("div");
+        app.className = "app";
+        app.style.width = w + "px";
+        app.style.height = h + "px";
+        app.appendChild(tpl.content.cloneNode(true));
+        inner.appendChild(app);
+      } else if (befores.length) {
+        befores.forEach(function (f) {
+          var img = document.createElement("img");
+          img.alt = "Captura actual: " + f;
+          img.loading = "lazy";
+          img.src = base + f.replace("{w}", own.length ? stSize : size === "l" ? "1920" : "1366");
+          img.width = w;
+          img.onerror = function () {
+            if (img.src.indexOf("-1920") > -1) { img.src = img.src.replace("-1920", "-1366"); return; }
+            var m = document.createElement("div"); m.className = "shot-missing"; m.textContent = "No hay captura para «" + f + "».";
+            img.replaceWith(m);
+          };
+          inner.appendChild(img);
+        });
+      } else {
+        var m = document.createElement("div");
+        m.className = "shot-missing";
+        m.textContent = st.getAttribute("data-before-note") || "Este estado no se pudo forzar en la captura; ver la descripción.";
+        inner.appendChild(m);
+      }
+      fit();
+    }
+    function fit() {
+      var w = SIZES[sz()][0], h = SIZES[sz()][1];
+      var avail = stage.clientWidth - 2;
+      var k = Math.min(1, avail / w);
+      inner.style.transform = "scale(" + k + ")";
+      inner.style.width = w + "px";
+      var contentH = current === "prop" ? h : (inner.scrollHeight || h);
+      stage.style.height = Math.ceil(contentH * k) + 2 + "px";
+    }
+    views.forEach(function (v) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = v[1];
+      b.setAttribute("aria-pressed", String(v[0] === current));
+      b.addEventListener("click", function () {
+        current = v[0];
+        Array.prototype.forEach.call(bar.children, function (x) { x.setAttribute("aria-pressed", "false"); });
+        b.setAttribute("aria-pressed", "true");
+        render();
+      });
+      bar.appendChild(b);
+    });
+    st._render = render; st._fit = fit;
+    render();
+    inner.addEventListener("load", fit, true);
+  });
+
+  var sizeBtns = document.querySelectorAll(".pg-size button");
+  Array.prototype.forEach.call(sizeBtns, function (b) {
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-size") === size));
+    b.addEventListener("click", function () {
+      size = b.getAttribute("data-size");
+      try { localStorage.setItem("t14.size", size); } catch (e) {}
+      Array.prototype.forEach.call(sizeBtns, function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      states.forEach(function (st) { st._render(); });
+    });
+  });
+  window.addEventListener("resize", function () { states.forEach(function (st) { st._fit(); }); });
+})();
+</script>
+</body>
+</html>

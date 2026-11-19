@@ -21,7 +21,8 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).not.toContain(".env");
     expect(html).not.toContain("dejar en blanco");
     expect(html).toContain("Las llaves de Siigo las configura el técnico en el servidor.");
-    expect(html).toContain("Escriba las 3 llaves para guardar o probar.");
+    expect(html).toContain("Para cambiar el modo no hace falta escribirlas.");
+    expect(html).not.toContain("Escriba las 3 llaves para guardar");
     expect(html).toContain("Guardar modo de emisión");
     expect(html).toContain("Probar conexión con Siigo");
     expect(html).not.toContain("Ctrl");
@@ -32,9 +33,16 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).toContain('type="radio"');
     expect(html).toMatch(/value="production"[^>]*checked|checked[^>]*value="production"/);
     expect(html).not.toMatch(/value="sandbox"[^>]*checked/);
-    expect(html).toContain("no van a la DIAN");
+    expect(html).toContain("Usar Pruebas");
+    expect(html).toContain("Usar Producción");
+    expect(html).not.toContain("no van a la DIAN");
     expect(html).not.toContain("facturas reales");
     expect(html).not.toContain("status-rejected");
+  });
+
+  it("MD3: «Modo actual» sigue a initialMode (el guardado), no a la selección", () => {
+    expect(render("sandbox")).toMatch(/Pruebas<span id="emission-mode-current-sandbox"/);
+    expect(render("production")).toMatch(/Producción<span id="emission-mode-current-production"/);
   });
 
   it("llaves ya puestas: «Configurada en el servidor»; sin ellas, nada", () => {

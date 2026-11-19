@@ -5,7 +5,7 @@ import { type LucideIcon, CircleHelp, Home, KeyRound, List, LogOut, Menu, Monito
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
-import { EmissionModeBadge, EmissionModeStrip, useEmissionModeTag } from "@/components/EmissionModeTag";
+import { EmissionModeBadge, EmissionModeStrip, modeBarClass, useEmissionModeTag } from "@/components/EmissionModeTag";
 import { buttonClasses } from "@/components/ui/Button";
 import { SessionUserBadge } from "@/components/SessionUserBadge";
 import { readSessionLabel, type SessionLabel } from "@/mappers/sessionLabel";
@@ -86,7 +86,7 @@ export function NavBar() {
 
   return (
     <>
-      <header className="relative flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-grid-line bg-pure-white px-4">
+      <header className={`relative flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-grid-line bg-pure-white px-4 ${modeBarClass(modeTag)}`}>
         <div className="flex items-center gap-1">
           <span className="mr-3 whitespace-nowrap text-[15px] font-bold text-clinical-blue">
             <span className="sm:hidden">38 Plus</span>

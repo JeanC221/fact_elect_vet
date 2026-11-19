@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Eye, EyeOff, Info, Loader2, OctagonAlert, RefreshCw, Save } from "lucide-react";
+import { CheckCircle2, Clock, Eye, EyeOff, Info, Loader2, OctagonAlert, RefreshCw, Save } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { EmissionModeCards } from "@/components/EmissionModeCards";
+import { ModeChangeSummary } from "@/components/ModeChangeSummary";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 import {
-  credentialsSchema, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
+  credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
 } from "@/mappers/credentials";
 
 interface CredentialsFormProps {
@@ -23,36 +24,7 @@ interface CredentialsFormProps {
 }
 
 const FIELD_ORDER: (keyof Credentials)[] = ["partnerId", "username", "accessKey"];
-const MODE_ORDER: EnvironmentMode[] = ["sandbox", "production"];
-/** Mismo modo, mismos colores que la barra de la app (A-05): Producción verde, Pruebas ámbar. */
-const MODE_INFO: Record<EnvironmentMode, { name: string; badge: string; tone: "ok" | "warn"; text: string }> = {
-  sandbox: {
-    name: "Pruebas",
-    badge: "no van a la DIAN",
-    tone: "warn",
-    text: "Las facturas se crean en Siigo pero no llegan a la DIAN y no tienen validez legal. Solo para practicar.",
-  },
-  production: {
-    name: "Producción",
-    badge: "",
-    tone: "ok",
-    text: "Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.",
-  },
-};
-
 const ICON = "h-4 w-4 shrink-0";
-function ModeBadge({ mode }: { mode: EnvironmentMode }) {
-  const info = MODE_INFO[mode];
-  const Icon = info.tone === "ok" ? CheckCircle2 : AlertTriangle;
-  if (!info.badge) return null;
-  return <Badge tone={info.tone} icon={<Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>{info.badge}</Badge>;
-}
-
-function choiceClasses(selected: boolean, disabled: boolean): string {
-  const tone = selected ? "border-clinical-blue bg-info-bg ring-1 ring-inset ring-clinical-blue" : "border-input-border bg-pure-white hover:bg-cool-grey";
-  return `flex cursor-pointer items-start gap-2.5 rounded-md border p-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-clinical-blue ${tone}${disabled ? " cursor-not-allowed opacity-50" : ""}`;
-}
-
 /** Resultado de «Probar conexión» (A-08): aceptó, rechazó las llaves o no respondió. */
 export function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
   if (outcome === "ok") {
@@ -82,8 +54,8 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
   const [testResult, setTestResult] = useState<ConnectionTestOutcome | null>(null);
   /** Valores ya validados que esperan la confirmación del cambio de modo. */
   const [pending, setPending] = useState<Credentials | null>(null);
-  const { register, handleSubmit, formState: { errors }, getValues } = useForm<Credentials>({
-    resolver: zodResolver(credentialsSchema),
+  const { register, handleSubmit, formState: { errors }, getValues, setError } = useForm<Credentials>({
+    resolver: zodResolver(credentialsOptionalSchema),
     defaultValues: { partnerId: "", username: "", accessKey: "" },
   });
   const save = async (values: Credentials) => {
@@ -96,6 +68,8 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
     await save(values);
   };
   const handleTest = async () => {
+    const missing = strictCredentialErrors(getValues());
+    if (missing) { for (const [k, m] of Object.entries(missing)) setError(k as keyof Credentials, { message: m }); return; }
     setIsTesting(true); setTestResult(null);
     try { setTestResult(await onTestConnection(getValues())); } catch { setTestResult("unavailable"); } finally { setIsTesting(false); }
   };
@@ -105,7 +79,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el técnico en el servidor.">
-        Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 3 llaves para guardar o probar.
+        Este formulario no las guarda. Solo se piden para «Probar conexión con Siigo». Para cambiar el modo no hace falta escribirlas.
       </Alert>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -158,30 +132,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
 
       <fieldset className="space-y-1.5">
         <legend className="mb-1.5 text-[13px] font-medium text-slate-text">Modo de emisión</legend>
-        <div className="grid grid-cols-2 gap-3">
-          {MODE_ORDER.map((m) => {
-            const info = MODE_INFO[m];
-            return (
-              <label key={m} className={choiceClasses(mode === m, isSubmitting)}>
-                <input
-                  type="radio"
-                  name="emission-mode"
-                  value={m}
-                  checked={mode === m}
-                  onChange={() => setMode(m)}
-                  disabled={isSubmitting}
-                  className="mt-1 h-4 w-4 shrink-0 accent-clinical-blue"
-                />
-                <span className="flex flex-col gap-1">
-                  <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-text">
-                    {info.name} <ModeBadge mode={m} />
-                  </span>
-                  <span className="text-[13px] text-muted">{info.text}</span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <EmissionModeCards mode={mode} initialMode={initialMode} disabled={isSubmitting} onChange={setMode} />
       </fieldset>
 
       <div className="flex gap-3">
@@ -206,17 +157,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
         open={pending !== null}
         title={toProduction ? "¿Pasar a Producción?" : "¿Volver a Pruebas?"}
         tone={toProduction ? "primary" : "danger"}
-        summary={
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={toProduction ? "warn" : "ok"} icon={toProduction ? <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>
-              {toProduction ? "Pruebas" : "Producción"}
-            </Badge>
-            <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
-            <Badge tone={toProduction ? "ok" : "warn"} icon={toProduction ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>
-              {toProduction ? "Producción" : "Pruebas · no van a la DIAN"}
-            </Badge>
-          </div>
-        }
+        summary={<ModeChangeSummary toProduction={toProduction} />}
         consequence={toProduction ? undefined : (
           <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si un técnico se lo pidió.</>
         )}

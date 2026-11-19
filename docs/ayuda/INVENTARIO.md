@@ -13,7 +13,7 @@ Alcance: sin cambios de lógica fiscal, rutas API ni esquema. **Pagos y formas d
 | Panel «Facturar consulta» | Sí. Solo cambian 2 avisos (líneas sin producto y falta de configuración de Siigo): recepción ve «avise a administración»; admin ve el enlace al Catálogo (`QuickEditDrawer.tsx:418-439`) | Sí |
 | Ajustes → «Conexiones» | Sí | Sí |
 | Ajustes → «Inicio de la app» | Ve la fecha, **no la cambia** (`BillingStartCard.tsx:144-150`) | La cambia |
-| Ajustes → 6 paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas…, Pendientes antiguos, Auditoría) | No se montan (`settings/page.tsx:86-100`) | Sí (bajo 640 px: solo un aviso) |
+| Ajustes → Herramientas: 6 paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas…, Pendientes antiguos, Auditoría) | No se montan (`settings/tools/page.tsx`) | Sí (bajo 640 px: solo un aviso) |
 | Credenciales, Catálogo | Redirige a «/» (`proxy.ts`); APIs responden 403 | Sí (bajo 640 px: aviso «use un computador») |
 | Celular (<640 px o <500 px de alto) | **Solo consulta**: cola e historial en tarjetas; sin emitir, anular, notas crédito (`useIsReadOnlyViewport.ts`) | Igual |
 | `/ayuda` (nueva) | Sesión válida, sin regla de admin | Igual (hereda `proxy.ts`, nada que cambiar) |
@@ -63,7 +63,7 @@ Estados de la columna «Estado» (precedencia en `queueState.ts`; textos en `Que
 | «Para emitir falta:» | Lista con enlaces a cada campo que falta |
 | «Emitir factura de $ X» | `POST /api/invoices` con llave de idempotencia; hasta 5 reintentos automáticos solo si Siigo está ocupado (1 s×2ⁿ). Éxito: «Factura N emitida» + «aceptada por la DIAN»; pendiente: «Factura enviada, esperando a la DIAN. No hay que hacer nada.» |
 | Atajos | Ctrl+Enter emite; Esc cierra (no mientras emite) |
-| Modo (pie) | «Producción · facturas reales» / «Pruebas · no van a la DIAN» / «Modo sin verificar». Sin confirmar el modo: **bloqueado** (salvo último modo conocido = Producción: deja con aviso) |
+| Modo (pie) | «Producción · facturas reales» / «Pruebas · sin DIAN» / «Modo sin verificar». Sin confirmar el modo: **bloqueado** (salvo último modo conocido = Producción: deja con aviso) |
 | Avisos que **bloquean** | Líneas sin producto en Siigo · falta tipo de documento o vendedor · totales de Provet no cuadran (pide casilla «Revisé las líneas…») · nota crédito parcial en la consulta (pide casilla) · «Provet cambió esta consulta» («Ya revisé los datos») · catálogo de Siigo sin confirmar · ya facturada / en curso / rechazada / revertida por completo |
 | Aviso suave de edición | «{nombre} tiene abierta esta consulta desde {hora}» + «La facturo yo». **Nunca bloquea**; el bloqueo real es el servidor |
 | Diálogo «Puede que ya esté facturada en Siigo Nube» | El servidor encontró facturas del mismo cliente y total. No se envió nada. «No emitir» o casilla «Revisé Siigo Nube…» + «Emitir de todos modos» |
@@ -121,8 +121,8 @@ Fecha y hora de corte. Lo que Provet finalizó **antes** sale de «Por facturar�
 
 ### 3.3 Credenciales y modo Pruebas/Producción — **efecto fiscal**
 - Pruebas (por defecto): se crean en Siigo **sin enviar a la DIAN**, sin validez legal. Producción: cada factura y nota crédito va a la DIAN. Misma cuenta Siigo en ambos modos; solo cambia el envío (`stampSendFor`).
-- Cambiar modo: elegir + «Guardar modo de emisión» + confirmación («¿Pasar a Producción?» / «¿Volver a Pruebas?»). Exige escribir las 3 llaves, que **no se guardan**: se usan para validar. Aplica a todos los puestos al recargar. Se audita.
-- «Probar conexión con Siigo»: prueba las llaves escritas, no guarda.
+- Cambiar modo: elegir + «Guardar modo de emisión» + confirmación («¿Pasar a Producción?» / «¿Volver a Pruebas?»). No exige las llaves de Siigo (el servidor no las recibe). Aplica a todos los puestos al recargar. Se audita.
+- «Probar conexión con Siigo»: es lo único que exige las 3 llaves escritas; no guarda.
 - Las llaves reales de Siigo y de Provet viven en el servidor (variables de entorno); las configura el técnico.
 
 ### 3.4 Catálogo (mapeo) — **efecto fiscal (impuestos del documento)**

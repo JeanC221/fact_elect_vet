@@ -31,7 +31,7 @@ const FUENTES = archivos(SRC);
 const CODIGO = FUENTES.map((f) => readFileSync(f, "utf8")).join("\n");
 
 /** Pantallas cuya ayuda no cuelga de un botón propio: se leen en el panel de otra pantalla y en /ayuda. */
-const SOLO_EN_LA_GUIA = ["anular", "pagos"];
+const SOLO_EN_LA_GUIA = ["anular", "pagos", "usuarios"];
 
 const TODOS_LOS_TEXTOS = (): string[] => [
   ...DIA_RECEPCION,
@@ -47,7 +47,7 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
     const ids = PANTALLAS.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(pantallasDe("recepcion").map((p) => p.id)).toEqual(["cola", "facturar", "historial", "anular", "notas", "entrar"]);
-    expect(pantallasDe("admin").map((p) => p.id)).toEqual(["conexiones", "inicio", "credenciales", "catalogo", "paneles", "pagos"]);
+    expect(pantallasDe("admin").map((p) => p.id)).toEqual(["conexiones", "inicio", "credenciales", "catalogo", "paneles", "pagos", "usuarios"]);
   });
 
   it("toda pantalla (salvo las de la guía) tiene su botón «¿Cómo funciona?» montado en el código", () => {
@@ -68,6 +68,14 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
       expect(p.fallas.length, `${p.id} fallas`).toBeGreaterThanOrEqual(1);
       expect(p.fallas.length, `${p.id} fallas`).toBeLessThanOrEqual(3);
     }
+  });
+
+  it("usuarios: aprobado por Jean (U4, 2026-11-19) y cita los botones reales", () => {
+    const u = PANTALLAS.find((p) => p.id === "usuarios")!;
+    expect(u.audiencia).toBe("admin");
+    expect(u.estado).toBe("aprobado");
+    expect(pendientesDeRevision()).not.toContain("pantalla:usuarios");
+    expect(u.pasos.join(" ")).toContain("Crear usuario");
   });
 
   it("pagos y formas de pago: escrita y aprobada (A2, Jean 2026-11-16)", () => {
@@ -108,7 +116,7 @@ describe("ayuda · glosario", () => {
 
 describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
   // Nombres en negrita que NO son un botón o estado literal (secciones, rutas, atajos).
-  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
+  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Ajustes → Herramientas", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
   it("cada **negrita** existe literal en el código", () => {
     const faltan: string[] = [];
     for (const s of TODOS_LOS_TEXTOS()) {
@@ -148,9 +156,19 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; PC3, PC7 y NC4 ya aprobados)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: «paneles», por AJ5)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:paneles"]);
+  });
+
+  it("Plan UP · UP5: los términos de Usuarios están aprobados y la pantalla los cita", () => {
+    const ids = ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"];
+    for (const id of ids) {
+      expect(terminoPorId(id)?.estado, id).toBe("aprobado");
+      expect(PANTALLAS.find((p) => p.id === "usuarios")!.terminos).toContain(id);
+    }
+    expect(terminoPorId("quitar-bloqueo")!.globo).toContain("15 minutos");
+    expect(terminoPorId("editar-nombre")!.globo).toContain("volver a entrar");
   });
 
   it("Plan PC · PC3: «Recargar» está aprobado y sale en la cola", () => {

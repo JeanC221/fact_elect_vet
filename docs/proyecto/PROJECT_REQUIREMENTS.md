@@ -81,7 +81,7 @@ Given the handling of personal data (Tax ID/Cedula, emails, physical addresses) 
 3. **Staff Identity & Authentication (T8):**
    - One account per person (`staff_users`); no shared credentials once rollout ends. Roles: `admin`, `employee`.
    - Passwords stored only as scrypt hashes (N=2^17, r=8, p=1, per-credential salt). Minimum 15, maximum 128 characters.
-   - Temporary passwords (created/reset by `scripts/usuarios.ts`) force a password change at first login; until then every page redirects and every API answers 403 `password_change_required`.
+   - Temporary passwords (created/reset from the admin panel `/settings/users`; `scripts/usuarios.ts` remains as the emergency fallback when no admin can sign in) force a password change at first login; until then every page redirects and every API answers 403 `password_change_required`.
    - Session revocation per person (reset, deactivate, revoke-sessions, password change) propagates in ≤ 60 s.
    - Invoices and annulments record who performed them (`display_name` shown in history; never email or id).
    - Per-person accounts are the only login: the legacy shared per-role login was removed in T8 (8.20).

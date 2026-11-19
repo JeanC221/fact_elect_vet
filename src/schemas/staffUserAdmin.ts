@@ -1,0 +1,51 @@
+import { z } from "zod";
+import { parseDisplayName, parseEmail } from "@/mappers/staffAdminRules";
+import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
+
+/**
+ * U2 — strict input of `/api/settings/users` (`docs/PLAN_USUARIOS_PANEL.md`).
+ * Email and name go through the same rules as the script (`staffAdminRules.ts`):
+ * the output is already normalized, so `createStaffUser` accepts it as is.
+ * Unknown keys are refused (`.strict()`): a `password` or `active` sent by
+ * mistake never reaches the service.
+ */
+
+export const STAFF_ROLES = ["admin", "employee"] as const;
+
+export const createStaffUserBodySchema = z
+  .object({
+    email: z.string().transform((raw, ctx) => parseEmail(raw) ?? (ctx.addIssue({ code: "custom", message: "email" }), z.NEVER)),
+    displayName: z
+      .string()
+      .transform((raw, ctx) => parseDisplayName(raw) ?? (ctx.addIssue({ code: "custom", message: "displayName" }), z.NEVER)),
+    role: z.enum(STAFF_ROLES),
+  })
+  .strict();
+export type CreateStaffUserBody = z.output<typeof createStaffUserBodySchema>;
+
+/** The `[id]` segment: a `staff_users.id`, lowercased like every other read of it. */
+export const staffUserIdSchema = z
+  .string()
+  .regex(STAFF_ID_PATTERN)
+  .transform((id) => id.toLowerCase());
+
+const displayNameField = z
+  .string()
+  .transform((raw, ctx) => parseDisplayName(raw) ?? (ctx.addIssue({ code: "custom", message: "displayName" }), z.NEVER));
+
+/**
+ * One account's action. UP2 adds `unlock` (clear the email's login lockout) and
+ * `rename` (only `display_name`; the email never changes, D-UP2). Strict per
+ * action: `displayName` on anything but `rename` is refused.
+ */
+export const staffUserActionBodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("reset") }).strict(),
+  z.object({ action: z.literal("deactivate") }).strict(),
+  z.object({ action: z.literal("reactivate") }).strict(),
+  z.object({ action: z.literal("revoke") }).strict(),
+  z.object({ action: z.literal("unlock") }).strict(),
+  z.object({ action: z.literal("rename"), displayName: displayNameField }).strict(),
+]);
+export type StaffUserActionBody = z.output<typeof staffUserActionBodySchema>;
+/** The actions with no payload; `rename` carries a name and has its own client call (UP4). */
+export type StaffUserAction = Exclude<StaffUserActionBody["action"], "rename">;

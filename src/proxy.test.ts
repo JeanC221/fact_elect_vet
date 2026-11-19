@@ -66,6 +66,21 @@ describe("proxy — /api/settings/billing-start (F.1): any session reads, only a
   });
 });
 
+describe("proxy — U2: /api/settings/users is admin-only on every method", () => {
+  const ID = "1b0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
+  it("refuses an employee (403) and an anonymous caller (401) on the list and on one person", async () => {
+    for (const [path, method] of [["/api/settings/users", "GET"], ["/api/settings/users", "POST"], [`/api/settings/users/${ID}`, "PATCH"]]) {
+      expect((await request(path, method, EMPLOYEE)).status, `${method} ${path}`).toBe(403);
+      expect((await request(path, method, null)).status, `${method} ${path}`).toBe(401);
+    }
+  });
+
+  it("lets an admin through", async () => {
+    expect((await request("/api/settings/users", "GET", ADMIN)).status).toBe(200);
+    expect((await request(`/api/settings/users/${ID}`, "PATCH", ADMIN)).status).toBe(200);
+  });
+});
+
 describe("proxy — GET /api/emission-mode is readable by any authenticated employee", () => {
   it("lets an employee GET the emission mode, so the client can confirm it instead of defaulting to sandbox", async () => {
     const res = await request("/api/emission-mode", "GET", EMPLOYEE);
@@ -153,8 +168,8 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/audit-events", "GET", ADMIN)).status).toBe(200);
   });
 
-  it("keeps /settings/mapping and /settings/credentials admin-only on GET, redirecting the employee to the dashboard", async () => {
-    for (const path of ["/settings/mapping", "/settings/credentials"]) {
+  it("keeps /settings/mapping, /settings/credentials, /settings/users and /settings/tools (AJ4) admin-only on GET, redirecting the employee to the dashboard", async () => {
+    for (const path of ["/settings/mapping", "/settings/credentials", "/settings/users", "/settings/tools"]) {
       const res = await request(path, "GET", EMPLOYEE);
       expect(res.status, `${path} must redirect an employee`).toBe(307);
       expect(res.headers.get("location")).toBe("https://app.local/");

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapa de quién emitió EM1</title>
+<style>
+:root{--cool:#F4F6F8;--white:#FFFFFF;--text:#1A202C;--muted:#5A6A85;--line:#E2E8F0;--blue:#0052CC;--blue-soft:#E8F0FC;
+--ok-text:#0F5132;--ok-bg:#D1E7DD;--ok-border:#BADACC;--err-text:#842029;--err-bg:#F8D7DA;--err-border:#F5C2C7;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--cool);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:24px 0 8px}
+.mut{color:var(--muted)} .t13{font-size:13px}
+.frame{background:var(--white);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.note{background:var(--white);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:8px 0;font-size:13px}
+.note ul{margin:4px 0 0;padding-left:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:#F8FAFC;text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line)}
+td{padding:6px 10px;border-bottom:1px solid var(--line);height:44px;vertical-align:middle;white-space:nowrap}
+tr:hover td{background:#F8FAFC}
+.badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;border:1px solid;font-size:12px;font-weight:600}
+.badge.ok{color:var(--ok-text);background:var(--ok-bg);border-color:var(--ok-border)}
+.badge.err{color:var(--err-text);background:var(--err-bg);border-color:var(--err-border)}
+/* ---- Chapa: cuadrada, rounded-md, tinte suave + texto oscuro + borde ---- */
+.who{display:inline-flex;align-items:center;gap:8px}
+.chip{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid;font-size:11px;font-weight:700;letter-spacing:.2px;flex:none}
+.c0{background:#E3E8FB;color:#2B3A8C;border-color:#BCC7F2}  /* índigo */
+.c1{background:#DDF0EE;color:#12625B;border-color:#B2DAD6}  /* verde azulado */
+.c2{background:#EBE4F7;color:#52358F;border-color:#D0C3EB}  /* violeta */
+.c3{background:#DEEEF8;color:#165A85;border-color:#B5D6EC}  /* cielo */
+.c4{background:#E6E9EE;color:#3B4757;border-color:#C9CFD8}  /* pizarra */
+.c5{background:#F4E1EC;color:#8A2D63;border-color:#E6BBD3}  /* malva */
+.chip.s{width:20px;height:20px;font-size:10px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:12px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.drawer{padding:12px 16px}.drawer h3{margin:0;font-size:15px}
+dl{display:grid;grid-template-columns:110px 1fr;gap:6px 8px;margin:10px 0 0}dt{color:var(--muted)}dd{margin:0}
+.small td .xl{display:none}
+.xln{font-size:12px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:6px}
+</style>
+</head>
+<body><main>
+<h1>EM1 · Chapa de quién emitió <span class="badge" style="color:#664D03;background:#FFF3CD;border-color:#E9C46A">pendiente de aprobación</span></h1>
+<div class="mut t13">Plan EM (<code>docs/PLAN_EMISOR_AVATAR.md</code>). Mismo estilo que el resto de mockups; la app no tiene modo oscuro.</div>
+
+<h2>EM-01 · Historial, pantalla ancha (≥ 1280 px)</h2>
+<div class="frame"><table>
+<thead><tr><th>Documento</th><th>Cliente</th><th style="text-align:right">Total</th><th>Emitida</th><th>Emitida por</th><th>Anulada por</th><th>Estado en la DIAN</th></tr></thead>
+<tbody>
+<tr><td>FE-1-2181</td><td>Inversiones Mascota Feliz SAS</td><td style="text-align:right">$ 184.500</td><td>17/10/2026 10:12</td><td><span class="who"><span class="chip c2">CF</span>Camila F.</span></td><td class="mut">—</td><td><span class="badge ok">Aceptada</span></td></tr>
+<tr><td>FE-1-2180</td><td>Laura Gómez</td><td style="text-align:right">$ 62.000</td><td>17/10/2026 09:41</td><td><span class="who"><span class="chip c0">AP</span>Ana Pérez</span></td><td class="mut">—</td><td><span class="badge ok">Aceptada</span></td></tr>
+<tr><td>FE-1-2179</td><td>Carlos Ruiz</td><td style="text-align:right">$ 95.000</td><td>16/10/2026 17:03</td><td><span class="who"><span class="chip c0">AP</span>Ana Pérez</span></td><td><span class="who"><span class="chip c1">JM</span>Jorge Muñoz</span></td><td><span class="badge ok">Anulada</span></td></tr>
+<tr><td>FE-1-2178</td><td>Clínica Patitas</td><td style="text-align:right">$ 310.800</td><td>16/10/2026 15:20</td><td><span class="who"><span class="chip c1">JM</span>Jorge Muñoz</span></td><td class="mut">—</td><td><span class="badge err">Rechazada</span></td></tr>
+<tr><td>FE-1-2177</td><td>Marta Díaz</td><td style="text-align:right">$ 48.000</td><td>16/10/2026 11:45</td><td class="mut">—</td><td class="mut">—</td><td><span class="badge ok">Aceptada</span></td></tr>
+</tbody></table></div>
+<div class="note"><b>Qué se ve</b><ul>
+<li>Chapa cuadrada de 24 px (<code>rounded-md</code>) con las iniciales, <b>siempre junto al nombre</b>: el color ayuda a escanear la columna, nunca es el único dato.</li>
+<li>El tono sale del nombre, no del estado: ninguna chapa usa verde, ámbar ni rojo (esos son de la DIAN). Ana Pérez es siempre índigo.</li>
+<li>Sin nombre registrado: «—», como hoy. No se inventa una chapa.</li></ul></div>
+
+<h2>EM-02 · Historial, pantalla chica (&lt; 1280 px): nota bajo el cliente</h2>
+<div class="frame"><table class="small"><thead><tr><th>Documento</th><th>Cliente</th><th style="text-align:right">Total</th><th>Estado en la DIAN</th></tr></thead><tbody>
+<tr><td>FE-1-2181</td><td>Inversiones Mascota Feliz SAS<div class="xln"><span class="chip s c2">CF</span>Emitió: Camila F.</div></td><td style="text-align:right">$ 184.500</td><td><span class="badge ok">Aceptada</span></td></tr>
+<tr><td>FE-1-2179</td><td>Carlos Ruiz<div class="xln"><span class="chip s c0">AP</span>Emitió: Ana Pérez · <span class="chip s c1">JM</span>Anuló: Jorge Muñoz</div></td><td style="text-align:right">$ 95.000</td><td><span class="badge ok">Anulada</span></td></tr>
+</tbody></table></div>
+<div class="note">Versión de 20 px para la nota: misma chapa, mismo tono.</div>
+
+<h2>EM-03 · Cajón de detalle de la factura</h2>
+<div class="frame drawer"><h3>Factura FE-1-2181 · lo que se envió</h3>
+<dl><dt>Cliente</dt><dd><b>Inversiones Mascota Feliz SAS</b> · NIT 900.123.456-7</dd><dt>Emitida</dt><dd>17/10/2026 a las 10:12</dd><dt>Emitida por</dt><dd><span class="who"><span class="chip c2">CF</span>Camila F.</span></dd></dl></div>
+
+<h2>EM-04 · Los 6 tonos y casos límite</h2>
+<div class="frame"><div class="row">
+<span class="who"><span class="chip c0">AP</span>Ana Pérez</span>
+<span class="who"><span class="chip c1">JM</span>Jorge Muñoz</span>
+<span class="who"><span class="chip c2">CF</span>Camila F.</span>
+<span class="who"><span class="chip c3">LR</span>Laura Ríos</span>
+<span class="who"><span class="chip c4">DT</span>Diego Torres</span>
+<span class="who"><span class="chip c5">MS</span>María Sánchez</span>
+<span class="who"><span class="chip c4">R</span>Recepción</span>
+<span class="who"><span class="chip c1">ÁL</span>Ángela López</span>
+</div></div>
+<div class="note"><b>Reglas</b><ul>
+<li>Iniciales: primera letra de las dos primeras palabras, en mayúscula y con tilde conservada («ÁL»); una sola palabra ⇒ una inicial.</li>
+<li>Seis tonos fríos y apagados, texto oscuro sobre tinte claro (contraste ≥ 4,5:1, se verifica con un test numérico). Se imprimen bien en gris.</li>
+<li>Con 7 o más personas dos pueden compartir tono: por eso el nombre siempre va al lado.</li>
+<li>Al <b>renombrar</b> a alguien el tono puede cambiar (color por nombre, P-EM1). Es lo que se acepta a cambio de no tocar el servidor.</li></ul></div>
+</main></body></html>

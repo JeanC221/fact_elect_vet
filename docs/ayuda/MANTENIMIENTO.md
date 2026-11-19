@@ -18,7 +18,7 @@ Regla: la ayuda se edita **en el mismo PR** que el cambio de la app que la desac
 | Rango de «Inicio de la app» (−1 día / +7 días, `BillingStartCard`) | Pantalla «inicio» | No |
 | Modo Pruebas/Producción, llaves, `stampSendFor` | Pantalla «credenciales» y glosario «Pruebas / Producción» | Parcial |
 | Catálogo: botones, «Código de respaldo», «Guardar» | Pantalla «catalogo» y glosario | Parcial |
-| Un panel de administración nuevo o renombrado (`settings/page.tsx`) | Pantalla «paneles» | Parcial |
+| Un panel de administración nuevo o renombrado (`settings/tools/page.tsx`; el menú: `mappers/settingsNav.ts`) | Pantalla «paneles» | Parcial |
 | Duración de sesión (8 h, `sessionCookies.ts`), 10 caracteres de contraseña, pausa de login | Pantalla «entrar» | No |
 | Quién ve qué (`proxy.ts`, `routeAuthz.ts`) | Cualquier texto que diga «avise a administración» | No |
 | Se decide pagos/formas de pago (C1/C2) | Escribir la pantalla «pagos» y pasarla a `"aprobado"` | `pendientesDeRevision()` la lista |

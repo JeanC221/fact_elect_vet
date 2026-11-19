@@ -109,7 +109,7 @@ export type ReserveLoginAttemptResult =
 /** How a granted attempt ended. Wrong credentials need no call: the reservation IS the failure. */
 export type LoginAttemptOutcome = "success" | "not_checked";
 
-async function rateLimitKey(kind: RateLimitKind, value: string): Promise<RateLimitKey> {
+export async function rateLimitKey(kind: RateLimitKind, value: string): Promise<RateLimitKey> {
   return { kind, hash: await hmacBase64Url(`rl:${kind}:${value}`) };
 }
 

@@ -864,6 +864,168 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 ---
 
+### Resolved — Plan U
+
+#### U1 · servicio compartido de usuarios (2026-11-19)
+- **Archivos nuevos:**
+  - `src/services/staffAdmin.ts` (150 líneas): transacción por cambio, con su evento `staff.*`. Usuario por `email` (script) o por `id` (web). El listado se valida con Zod y nunca lleva hash. `createStaffUser` vuelve a validar correo y nombre.
+  - `src/services/staffAdminSql.ts` (59): el SQL del script, en variantes por `email` o `id`, más `INSERT_STAFF_AUDIT_BY_ADMIN_SQL`. Es un desvío del plan: el SQL no cabía en 150 líneas junto al servicio.
+  - `src/services/temporaryPassword.ts` (27): el generador, sin cambios.
+  - `src/mappers/staffAdminRules.ts` (100): `parseEmail`, `parseDisplayName`, `deactivationVerdict` (no existe / ya inactivo / a sí mismo / último admin) y `staffAuditRow` (actor `system` o `admin`).
+- **Script:** `scripts/usuarios.ts` re-exporta lo que importa su test. `usuariosScript.test.ts` está **sin editar** y en verde. `listar` ahora también lee `id` (no se imprime).
+- **Evidence gate (plan §2):**
+  1. Documentado en el repo: `LOCK_ACTIVE_ADMINS_SQL` y `AUDIT_REPORT.md` §13.2.
+  2. Campos nativos: `active`, `session_epoch`, `must_change_password`.
+  3. Posible en los datos de la clínica: 2 admins; desactivar al segundo no debe poder pasar.
+  4. Radio de daño bajo: no toca emisión. Un falso 409 se salva con el script.
+- **Tests:**
+  - `staffAdminRules.test.ts` (9) y `staffAdmin.test.ts` (11): RED confirmado (módulos inexistentes).
+  - `staffAdmin.pg.test.ts` (4), corrido en **Postgres 16 real**: dos admins desactivados a la vez (×25), tres a la vez mezclando panel y script, desactivarse a sí mismo, y desactivar mientras se reactiva. Nunca quedan 0 admins.
+  - Validación de la `.pg`: sin `FOR UPDATE` en `LOCK_ACTIVE_ADMINS_SQL`, falla (2 «done»); mutación revertida.
+- **Gates:** `tsc` limpio · `vitest` 246 archivos / 6012 pasan, 190 omitidas · `next build` OK.
+- **`/code-review high`:** 4 hallazgos menores.
+  - 1 corregido: el servicio vuelve a validar correo y nombre.
+  - 2 quedan para U2: validar el id con Zod e invalidar la caché de `staffUserStore`.
+  - 1 sin cambio: el listado no se vuelve más estricto.
+- **`wc -l`:** `scripts/usuarios.ts` 539 → 378 (fuera del límite, H-6). Archivos nuevos: todos ≤ 150.
+
+#### U2 · API de usuarios (2026-11-19)
+- **Rutas nuevas** (solo administración: prefijo `/api/settings/users` en `ADMIN_ONLY_RULES` **y** `requireAdmin` en cada handler):
+  - `GET /api/settings/users`: listado de `listStaffUsers` (sin hash), `Cache-Control: no-store`.
+  - `POST /api/settings/users`: crea la cuenta; la contraseña temporal sale **una vez** en la respuesta 201, `no-store`. Correo repetido ⇒ 409.
+  - `PATCH /api/settings/users/[id]` con `{action}`: `reset` (clave una vez), `deactivate`, `reactivate`, `revoke`. `self` / `last_admin` / `already` ⇒ 409 en español; cuenta inexistente ⇒ 404. Tras cada cambio (y en el 503 incierto) `invalidateStaffUser(id)` en esta instancia.
+- **Esquema:** `src/schemas/staffUserAdmin.ts` (35): cuerpo de creación estricto con `parseEmail`/`parseDisplayName`, id uuid en minúsculas, acción estricta. Las guardas siguen **solo** en `deactivationVerdict` (U1); la ruta solo traduce el veredicto.
+- **H-4 resuelto:** sin `withAudit`. El servicio ya escribe `staff.*` en la misma transacción con `actor_role = 'admin'` y `actor_user_id` del admin de la sesión; `withAudit` escribiría un segundo evento después de la respuesta y fuera de la transacción. `auditEvent.ts` no cambia. Contraseña y correo nunca en logs (solo el SQLSTATE).
+- **Evidence gate (plan §2):** el de U1 aplica tal cual (la guarda no se duplica en la ruta). 1) documentada en el repo; 2) campos nativos `active`, `session_epoch`; 3) 2 admins en la clínica; 4) radio bajo, no toca emisión.
+- **Tests:** `staffUserAdmin.test.ts` (9), `users/route.test.ts` (10), `users/[id]/route.test.ts` (19), `proxy.test.ts` +2. RED confirmado (rutas inexistentes; el proxy dejaba pasar al empleado con 200). `staffAdmin.pg.test.ts` 4/4 de nuevo en **Postgres 16 real**.
+- **Gates:** `tsc` limpio · `vitest` 249 archivos / 6058 pasan, 190 omitidas · `next build` OK (`/api/settings/users`, `/api/settings/users/[id]`).
+- **`/code-review high`:** 5 menores. 1 corregido (invalidar la caché también en el 503 incierto). 4 quedan: intentos rechazados sin auditoría (decisión H-4); el admin puede restablecer o revocar su propia cuenta (U3 puede ocultarlo en su fila); helpers de respuesta repetidos en las dos rutas (Next no permite exportar no-handlers desde `route.ts`); `already` responde 409 (U3 lo muestra como aviso, no como error).
+- **`wc -l`:** `src/proxy.ts` 171 → 173 (fuera del ámbito del límite). Archivos nuevos: todos < 150.
+
+#### U3 · pantalla de usuarios (2026-11-19)
+- **Pantalla** `/settings/users` (solo administración: `proxy.ts` `ADMIN_ONLY_RULES` + redirección en la página, segunda línea) según el mockup aprobado U-01…U-05. Enlace «Usuarios» en Ajustes solo para administración; el aviso del empleado ahora dice «Credenciales, catálogo y usuarios: solo el administrador».
+- **Esqueleto de carga:** la tabla pinta `TableSkeleton` (5 filas × 5 columnas, `aria-busy`, «Cargando usuarios…», `motion-safe:animate-pulse`) hasta que llega la lista; nunca «Sin usuarios» antes de leer. Si la lectura falla, no queda un esqueleto eterno: sale el aviso con «Reintentar».
+- **Archivos nuevos:**
+  - `src/app/settings/users/page.tsx`.
+  - `src/components/UsersPanel.tsx` (87), `UsersTable.tsx` (76), `UserCreateDrawer.tsx` (87), `TemporaryPasswordDialog.tsx` (74).
+  - `src/services/staffAdminClient.ts` (73): la única puerta del navegador a `/api/settings/users`. Los componentes no llaman a la API (un test lo comprueba).
+  - Desvíos del plan por el límite de 150 líneas y las capas: `src/mappers/staffUsersView.ts` (87; esquema de lectura, textos, «hoy/ayer/hace N» en `America/Bogota`, botones por fila), `src/hooks/useStaffUsers.ts` (101; estado de la lista y de la acción en curso) y `UsersTable.tsx` (la tabla fuera del panel).
+- **Contraseña temporal:** solo vive en memoria del diálogo. Sin `console`, `localStorage` ni `sessionStorage` (test). Solo «Ya la copié» lo cierra: Esc y clic fuera están desactivados para no perder una clave que no se puede volver a leer. Si el portapapeles falla, el aviso dice cómo copiarla a mano.
+- **Guardas:** la pantalla no decide «último administrador»; muestra el 409 en español del servidor con el título «No se puede desactivar a …» (U-05). Lo único que anticipa, como el mockup aprobado, es «Desactivar» apagado en la propia cuenta (con el motivo en `title`); el servidor lo vuelve a negar.
+- **Rol por defecto del cajón:** Recepción (el de menos permisos); Administración se elige a propósito.
+- **Tests:** `staffUsersView.test.ts` (13), `staffAdminClient.test.ts` (12), `UsersPanel.test.ts` (21), `proxy.test.ts` +1 ruta (`/settings/users` redirige al empleado). RED confirmado (módulos inexistentes; el proxy dejaba pasar al empleado con 200).
+- **Gates:** `tsc` limpio · `vitest` 252 archivos / 6104 pasan, 190 omitidas · `next build` OK (`/settings/users`).
+- **Sin correr en navegador:** la sesión no tiene la base ni las credenciales para entrar a la app; la pantalla se probó con `renderToStaticMarkup`. Jean la prueba con una cuenta de recepción de prueba (§3 del plan).
+- **`wc -l`:** `src/app/settings/page.tsx` 129 → 131 y `src/proxy.ts` 173 → 175 (ambos fuera del límite). Archivos nuevos: todos < 150.
+
+#### U4 · cierre (2026-11-19)
+- **Docs:** `README.md` (§3.1 inicio, «Cuentas», §7.5, §7.6) y `PROJECT_REQUIREMENTS.md` (T8) ahora dicen que las cuentas se gestionan en **Ajustes → Usuarios**; `scripts/usuarios.ts` queda como **respaldo de emergencia** (ningún admin puede entrar).
+- **Ayuda:** pantalla nueva `usuarios` en `src/content/ayuda.ts`, `estado: "porRevisar"`; **aprobada por Jean el 2026-11-19** → `"aprobado"`. No lleva `AyudaBoton` (U4 no toca componentes): va en `SOLO_EN_LA_GUIA`. `NOTA_PERSONAL_ADMIN` **no se cambió** (sigue diciendo que lo hace el técnico con el script): Jean decide su texto nuevo.
+- **Tests:** `ayuda.test.ts` (RED confirmado: 2 fallos): ids admin con `usuarios`, nuevo test «porRevisar», lista de pendientes = `["pantalla:usuarios"]`.
+- **Gates:** `tsc` OK · `vitest` 252 archivos / 6105 tests OK (13 archivos y 190 omitidos, `.pg`) · `next build` OK.
+
+### Resolved — Plan MD
+
+#### MD0 y MD1 (2026-11-19)
+- Plan escrito y aprobado; mockup `docs/ui/mockups/23-modos.html` (+ `.png`) aprobado por Jean. Sin código tocado.
+
+#### MD2 · chip, franja, barra y pie del cajón (2026-11-19)
+- **Qué:** `emissionModeTag().label` de Pruebas pasa a «Pruebas · sin DIAN» (también el pie de `QuickEditDrawer.tsx`; `CredentialsForm` queda para MD3). `EmissionModeTag.tsx`: chip por estado (Producción blanco con punto verde; Pruebas sólido `#B45309`, mayúsculas, frasco; sin confirmar rojo sólido), franja con etiqueta «Pruebas» / «Emisión bloqueada» y botón **Recargar** (`window.location.reload()`), `modeBarClass(tag)` calcula el borde superior de 3 px que `NavBar` solo aplica. Tokens `--mode-test`, `--mode-test-soft`, `--mode-test-ink` (+ punto de Producción) y sus utilidades en `globals.css`. `data-mode`/`data-mode-strip`, `MEANING`/`sr-only` y la lógica de `emissionModeTag()` intactos.
+- **Tests (RED confirmado, 7 fallos → verde):** `EmissionModeTag.test.ts` (chips, franjas, Recargar, `modeBarClass`), `emissionModeState.test.ts` (nombre nuevo).
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.224 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `EmissionModeTag.tsx` 90 → 111 (no estaba en H-7, < 150) · `NavBar.tsx` 167 → 167 · `QuickEditDrawer.tsx` 595 → 595 · `emissionModeState.ts` 203 → 203 · `globals.css` 43 → 71.
+
+#### MD3 · Credenciales: tarjetas y diálogo (2026-11-19)
+- **Qué:** `EmissionModeCards.tsx` (nuevo): dos tarjetas con encabezado de color + ícono, «¿Llega a la DIAN?» / «¿Tiene validez legal?» (Sí/No), pie corto y radio real «Usar Pruebas» / «Usar Producción» (`aria-labelledby`); «Modo actual» solo en `initialMode` (`aria-describedby`). `ModeChangeSummary.tsx` (nuevo): origen tenue con borde punteado → destino pleno. `CredentialsForm.tsx` los usa; `onSave`, la confirmación, el `PUT` y los textos de consecuencia no cambian.
+- **Tests (RED confirmado → verde):** `EmissionModeCards.test.ts` (nuevo), `CredentialsForm.test.ts` (ya no fija «no van a la DIAN»; fija «Usar …» y «Modo actual»). **No cubierto:** «sin confirmar no hay guardado» y el literal de la consecuencia (no hay Testing Library; el flujo del diálogo necesita jsdom + react-hook-form). El código de ese flujo no se tocó.
+- **`/code-review high`:** 4 hallazgos; 2 de accesibilidad y 1 test redundante corregidos; el test del diálogo queda **sin aplicar** (arriba).
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `CredentialsForm.tsx` 240 → 179 · `EmissionModeCards.tsx` 94 (nuevo) · `ModeChangeSummary.tsx` 25 (nuevo).
+
+#### MD4 · cierre (2026-11-19)
+- **Qué:** verificación en Chromium real (Postgres 16 local con datos ficticios, `GET /api/emission-mode` interceptado; procedimiento de `docs/ui/captura/README.md`). Barra a 1366, 820 y 390 px en Producción, Pruebas y sin confirmar: `data-mode` correcto, Producción sin franja, Pruebas con franja y borde superior de 3 px `#B45309` (`box-shadow` inset), sin confirmar con «EMISIÓN BLOQUEADA» + **Recargar** (recarga la página); sin scroll horizontal ni errores de página. Credenciales (1366/820): dos radios «Usar Pruebas»/«Usar Producción», «Modo actual» una vez en el modo vigente; flechas cambian de radio con foco visible (contorno 2 px); cambio a Pruebas abre el diálogo (origen → destino, peligro en bloque rojo, textos intactos); **sin confirmar no hay `PUT`**, Escape cierra sin guardar, confirmar envía un solo `PUT`. A 390 px Credenciales sigue oculta con aviso «use un computador» (AJ4, por diseño).
+- **Cubre lo que MD3 dejó sin test unitario:** «sin confirmar no hay guardado» y el literal de la consecuencia, ahora verificados en navegador (no hay test automático).
+- **Docs:** `INVENTARIO.md` (nombre «Pruebas · sin DIAN»), `UI_UX_DESIGN_SPEC.md` §1 (tokens y jerarquía). `README.md` no cita el chip. La ayuda no cambia (H-5).
+- **Observación (no bloquea):** a 390 px el chip dice «Modo sin confirmar» y la franja ocupa 4 líneas; el diseño pedía chip corto y franja de una línea en el teléfono. Los chips de Pruebas/Producción sí caben. Decide Jean si se ajusta.
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔ (corrido al inicio de la sesión sobre el mismo código; este cambio solo toca docs).
+
+#### Cambio de modo sin llaves de Siigo (2026-11-19, fuera del plan MD)
+- **Por qué:** el formulario exigía Partner-Id, usuario y llave para guardar el modo, pero el `PUT /api/emission-mode` no las recibe (solo `mode`, banderas `configured`, `expectedMode`); se descartaban. Era un resto anterior a que el modo viviera en Postgres.
+- **Qué:** `credentialsOptionalSchema` (vacías valen; si se escribe una, formato válido) para guardar; `strictCredentialErrors` hace que **«Probar conexión»** siga exigiendo las tres (errores por campo, sin llamar a la API). Aviso y ayuda («Credenciales y modo») ajustados; `INVENTARIO.md` al día. El diálogo de confirmación, `onSave`, el `PUT` y `src/app/api/**` no cambian.
+- **Tests (RED → verde):** `credentials.test.ts` (+3), `CredentialsForm.test.ts` (aviso nuevo). **Playwright:** con campos vacíos, elegir Pruebas abre el diálogo; confirmar envía un solo `PUT` sin valores de llaves; «Probar conexión» vacía muestra errores de campo.
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 181 · `credentials.ts` 125 → 141.
+- **Textos de ayuda** modificados: `ayuda.ts` (pantalla `credenciales`) sigue `aprobado`; Jean revise la redacción.
+
+### Resolved — Plan AJ
+
+#### AJ5 · cierre (2026-11-19)
+- **Qué:** `ayuda.ts`: `RUTINA_ADMIN` dice «En **Ajustes → Herramientas**, mire **Estado DIAN**»; la pantalla «paneles» cita la ruta y pasa a `estado: "porRevisar"` (no se muestra hasta el «sí» de Jean; `ayuda.test.ts` espera `["pantalla:paneles"]` y `«Ajustes → Herramientas»` entra en `NO_LITERALES`, como «Ajustes → Conexiones»). `README.md` (§ tabla de pantallas y árbol), `docs/ayuda/MANTENIMIENTO.md` y `INVENTARIO.md` apuntan a `settings/tools/page.tsx` y `mappers/settingsNav.ts`.
+- **Playwright (Chromium real, Postgres 16 local con datos ficticios, Provet/Siigo apuntados a un puerto muerto; procedimiento de `docs/ui/captura/README.md`):** admin: 7 secciones, la activa lleva `aria-current`, un solo `<main>`, los 6 paneles en `/settings/tools`, `/settings` sin paneles apilados. Recepción: 3 secciones + nota «solo el administrador»; `/settings/tools|users|credentials|mapping` redirigen a `/`. Contraseña temporal (`mcp`): sin menú ni enlaces; `/settings`, `/settings/profile`, `/settings/tools` → `/settings/password`. Teclado: Tab recorre las 7 secciones con `:focus-visible` y anillo visible; Enter navega. Anchos: 820 px menú lateral (200 px); 767 y 390 px barra superior (49 px alto), sin scroll horizontal; a 390 px los paneles de administración quedan ocultos con aviso.
+- **Observaciones (no son fallos de AJ):** (1) `/settings/password` no lleva menú tampoco con admin: es lo que decidió AJ3 (la página dibuja su marco con «Ajustes»). (2) Tras el login con contraseña temporal la URL sigue en `/` hasta la primera navegación dura (la redirección a `/settings/password` la hace `proxy.ts` al recargar); es anterior a AJ, el login no se tocó.
+- **Fuera de alcance, sin tocar:** los mensajes de `creditNoteQueue.ts` dicen «Ajustes → Emisiones bloqueadas» (ahora en Herramientas; texto fiscal con tests) y `README.md:432` igual; decide Jean.
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.218 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `ayuda.ts` 446 → 447 (en `src/content`, fuera del límite de 150).
+
+#### AJ4 · contenido de `/settings` y `/settings/tools` (2026-11-19)
+- **Qué:** `src/app/settings/tools/page.tsx` (nuevo, servidor): los seis paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas, Pendientes antiguos, Auditoría) en el mismo orden, con `AyudaBoton pantalla="paneles"` y el aviso bajo 640 px (H-5). Redirige: sin sesión → `/login`, `mcp` → `/settings/password`, no admin → `/`. `proxy.ts`: prefijo `/settings/tools` en `ADMIN_ONLY_RULES`. `/settings` queda en Conexiones + «Inicio de la app»; se retiran los paneles y los enlaces apilados (los reemplaza el menú). `src/app/api/**` sin diff.
+- **Tests (RED: proxy daba 200 al empleado; página inexistente):** `proxy.test.ts` (+`/settings/tools` en la prueba de redirección del empleado); `tools/page.test.ts` 4 (sin sesión, `mcp`, empleado, admin con los 6 paneles en orden + ayuda + aviso); `settingsNav.test.ts` ya no exime a `/settings/tools`.
+- **`/code-review high`:** 2 nits. Sin cambio: título repetido en el aviso móvil; los docs `MANTENIMIENTO.md`/`INVENTARIO.md` que citan `settings/page.tsx` los actualiza AJ5.
+- **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.218 tests ✔ · `env -u NODE_ENV npx next build` ✔ (`/settings/tools` en la tabla de rutas).
+- **`wc -l` antes → después:** `settings/page.tsx` 121 → 50 · `proxy.ts` 175 → 177 (fuera del límite; +2). Nuevo: `tools/page.tsx` 54.
+- **Pendiente:** 👤 Jean revisa el menú como administración y como recepción; AJ5 (Playwright + ayuda).
+
+#### AJ3 · marco compartido (2026-11-19)
+- **Qué:** `src/app/settings/layout.tsx` (nuevo, servidor): verifica la sesión y pasa `role`/`mcp` a `SettingsShell` (cliente: un `NavBar`, `SettingsMenu` y el área de contenido; un solo `<main>`). `SettingsMenu` (lateral ≥ 768 px, barra horizontal abajo; la nota de recepción solo ≥ 768 px). `/settings/password` y la sesión `mcp` se pintan **sin marco ni menú** (H-4). Las 5 `page.tsx` (`/settings`, `credentials`, `mapping`, `users`, `profile`) pierden `<main>`, `NavBar` y el botón «Inicio»/«Ajustes»; sus títulos, `AyudaBoton` y avisos bajo 640 px no cambian. `proxy.ts` y `src/app/api/**` sin diff. El menú no es una frontera de seguridad (H-3).
+- **Tests (RED: módulo inexistente):** `SettingsShell.test.ts` 8: un NavBar y un `<main>`, 7 secciones y una activa; recepción sin enlaces de administración y con la nota; rol desconocido ⇒ recepción; password y `mcp` sin marco; ninguna página de `settings/*` (salvo password) importa `NavBar`, dibuja `<main>` ni `ArrowLeft`.
+- **`/code-review high`:** 5 observaciones menores. Corregida: la nota de recepción ya no entra en la barra móvil. Sin cambio: sesión del layout persistente al navegar (los flujos terminan en navegación completa); `mcp` fuera de password sin `<main>` (proxy y páginas ya redirigen); la prueba del layout es de texto; enlaces apilados de `/settings` hasta AJ4.
+- **Gates:** `tsc` 0 · `vitest run` 257 archivos ✔ / 14 saltados, 6.213 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `settings/page.tsx` 130 → 121 · `credentials/page.tsx` 198 → 192 · `mapping/page.tsx` 600 → 594 · `users/page.tsx` 44 → 34 · `profile/page.tsx` 89 → 87 (`src/app`, fuera del límite). Nuevos: `SettingsShell.tsx` 28, `SettingsMenu.tsx` 54, `layout.tsx` 20.
+- **Pendiente:** Playwright en AJ5; AJ4 debe quitar la excepción de `/settings/tools` en `settingsNav.test.ts`.
+
+#### AJ2 · navegación pura (2026-11-19)
+- **Qué:** `src/mappers/settingsNav.ts` (nuevo, 78 líneas): `SETTINGS_SECTIONS` (7 secciones, URL sin cambios), `settingsMenuFor({role, mcp})` (solo `admin` exacto ve Administración; rol ausente/desconocido ⇒ menú de recepción; sesión `mcp` ⇒ sin menú) y `activeSection(pathname)` (prefijo por segmento, gana el más largo). No decide acceso (H-3).
+- **Tests (RED: módulo inexistente):** `settingsNav.test.ts` 20: recepción nunca recibe sección de administración + nota; fail-closed; `mcp` sin menú; nombres de H-6; URL fijas; cada ruta existe como página (`/settings/tools` exenta hasta AJ4: **AJ4 debe quitar la excepción**); activa por ruta.
+- **Gates:** `tsc` 0 · `vitest run` 256 archivos ✔, 6.201 tests ✔ (14 archivos `.pg` omitidos) · `env -u NODE_ENV npx next build` ✔. `wc -l`: 78 + 117 (archivos nuevos).
+
+#### AJ1 · mockup `21-ajustes.html` (2026-11-19)
+- **Qué:** `docs/ui/mockups/21-ajustes.html` (nuevo, solo documentación): A-01 admin/Conexiones, A-02 Herramientas (seis paneles en una página, P-AJ1 default), A-03 recepción, A-04 tablet/teléfono (pestañas arriba), A-05 contraseña temporal sin menú. **Aprobado por Jean: «aprobado todo».** AJ2…AJ5 desbloqueadas.
+- **Gates:** sin código (solo un HTML en `docs/`); renderizado en Chromium sin errores de JS.
+
+### Resolved — Plan UP
+
+#### UP1 · servicio: quitar bloqueo y editar nombre (2026-11-19)
+- **Qué:** `src/services/loginRateLimitClear.ts` (nuevo): `clearEmailLockout(q, email)` borra **solo la fila de correo** del freno (`WHERE email_hash = $1 AND kind = 'email'`, clave por `rateLimitKey`, nunca el formato `rl:email:` a mano) y `readEmailLockoutRows`. `src/services/staffAdminProfile.ts` + `staffAdminProfileSql.ts` (nuevos): `unlockStaffLogin` (busca el correo por id, borra, audita `staff.lockout_cleared`; sin fila ⇒ éxito idempotente, igual auditado), `renameStaffUser` (`parseDisplayName` antes de la BD, `FOR UPDATE`, solo `display_name`, mismo nombre ⇒ `changed: false` sin escritura ni auditoría; `staff.name_changed` sin nombre), `readEmailLockouts` (`lockedUntil` solo si está en el futuro; `locked_until` ilegible ⇒ lanza). Todo en `transaction` con `TX_SETUP_SQL` (`lock_timeout` 5 s).
+- **H-10 resuelto:** `auditEventSchema.event` acepta cualquier `^[a-z_]+(\.[a-z_]+)+$` y un evento sin entrada en `AUDIT_DETAIL_SCHEMAS` queda con `detail: null` ⇒ `auditEvent.ts` **no se tocó**. `staffAdminRules.ts`: +2 eventos.
+- **Fuera de la fila (0 líneas):** `staffAdmin.ts` exporta `transaction`, `audit` y `targetOf` para no copiarlos (reuse-first). `loginRateLimitStore.ts`: solo `export` de `rateLimitKey`.
+- **Tests (RED confirmado: módulos inexistentes):** `staffAdminProfile.test.ts` 19 (fila de correo sí, IP no; clave normalizada; `not_found`; idempotente auditado; correo nulo ⇒ ROLLBACK; 6 nombres inválidos sin tocar la BD; 80 emoji válido; auditoría sin nombre ni correo; lockouts vencidos/ausentes/ilegibles). `staffAdminProfile.pg.test.ts` 7 con **Postgres 16 real** y el login real (`reserveLoginAttempt`): bloqueada ⇒ quitar ⇒ entra, fila IP idéntica; login sosteniendo IP→correo ⇒ el borrado espera y termina; login que no suelta ⇒ `55P03` en < 8 s sin cambios; 10 rondas de logins + unlocks concurrentes sin rechazos ni `[loginRateLimit]` en el log; dos «quitar bloqueo» seguidos y simultáneos sin fallo (4 auditados); rename solo cambia `display_name`.
+- **Evidence gate (plan §2):** (1) documentado en el repo (§13.2-D.6, valores de diseño), sin vía manual previa: función nueva acotada. (2) se reutiliza `login_rate_limits` y `rateLimitKey`. (3) posible: 5 personas, una IP, clave mal escrita en hora pico (H-2). (4) radio: 5 intentos más sobre **una** cuenta, solo admin, auditado, la fila de IP intacta; si falla, se vence sola en 15 min. Ninguna ruta de emisión tocada.
+- **`/code-review high`:** 5 hallazgos. 3 corregidos (el `.pg` de carrera ahora falla si el login registra un deadlock/timeout; nota de los intentos en vuelo que el borrado no recuenta; aserción vacía en el unit). 2 sin cambio: el listado no refleja el bloqueo **de IP** (P-UP3, por diseño; **UP2/UP5 deben decirlo**: si nadie entra, esperar 15 min) y los `export` de `staffAdmin.ts` (anotados arriba).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` con `TEST_PG_URL` (Postgres 16 local) 267 archivos ✔, 6.321 tests ✔ (0 saltados) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `loginRateLimitStore.ts` 236 → 236 · `staffAdmin.ts` 150 → 150 · `staffAdminRules.ts` 100 → 102 · `auditEvent.ts` 829 → 829. Nuevos: `loginRateLimitClear.ts` 60, `staffAdminProfile.ts` 66, `staffAdminProfileSql.ts` 19.
+
+#### UP2 · API: quitar bloqueo, editar nombre (2026-11-19)
+- **Qué:** `src/schemas/staffUserAdmin.ts`: unión discriminada por `action` (`reset|deactivate|reactivate|revoke|unlock` y `rename` con `displayName` por `parseDisplayName`), `.strict()` por acción. El tipo `StaffUserAction` sigue siendo las 4 acciones que envía la pantalla (UP4 lo amplía). `[id]/route.ts`: `unlock` ⇒ `{id, cleared}`; `rename` ⇒ `{id, changed, displayName}` (404 en español si no existe, 400 si el servicio rechaza el nombre); `reset` llama a `unlockStaffLogin` después de la contraseña, dentro de un `try/catch` (solo el SQLSTATE al log) y responde `lockoutCleared`. `route.ts`: `GET` suma `lockedUntil` con `readEmailLockouts`.
+- **H-9 (medido en el código):** `vet_name` se escribe solo en `login/page.tsx` y `settings/password/page.tsx` (`createNameCookie`); el perfil lee la BD (caché ≤ 60 s). Renombrar no actualiza la barra de esa persona hasta que reingrese.
+- **Tests (RED confirmado: 1 en el esquema, 11 en las rutas):** esquema +9; `[id]/route.test.ts`: 401/403 también en `unlock`/`rename`, 400 de `rename` (vacío, 81 caracteres, invisible, sin nombre, `displayName` en `unlock`), 404, `reset` limpia el bloqueo y sobrevive a que falle (sin la clave en el log), el nombre no se registra; `route.test.ts`: `lockedUntil` por correo y 503 si falla la lectura.
+- **Evidence gate (plan §2):** igual que UP1; esta tarea solo expone la función a administración con sesión y 403 a recepción. Radio: 5 intentos más sobre una cuenta, auditado, IP intacta; `reset` nunca pierde la contraseña por este paso.
+- **`/code-review high`:** 3 observaciones menores, sin cambio: `reset` audita `staff.lockout_cleared` aunque no hubiera bloqueo (decisión de UP1: idempotente y auditado); `lockoutCleared: true` significa «no queda bloqueo de correo», no «había uno»; la barra superior (H-9, arriba).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg` sin `TEST_PG_URL`; UP2 no agrega `.pg`), 6.150 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** `route.ts` 74 → 79 · `[id]/route.ts` 91 → 121 · `staffUserAdmin.ts` 35 → 51 (`src/app` fuera del límite; el esquema < 150).
+
+#### UP4 · Pantalla: Quitar bloqueo, Editar nombre, Ocultar desactivadas (2026-11-19)
+- **Qué:** `staffUsersView.ts`: `lockedUntil` obligatorio en la fila, `isLocked`/`formatLockedUntil` (Bogotá), `visibleUsers`/`hiddenCount`, `rowActions` suma «Quitar bloqueo» (solo bloqueadas, primero) y «Editar nombre» (solo activas). `staffAdminClient.ts`: `renameStaffUserRequest`. `useStaffUsers.ts`: `unlock` por `act`, `rename` con mensaje en español. `UsersTable`: insignia «Bloqueada hasta HH:mm». `UserRenameDialog.tsx` (nuevo). `UsersPanel`: casilla «Ocultar desactivadas · N ocultas» (activa por defecto, estado local; sin desactivadas no se muestra). Sin llamadas directas a la API desde componentes; emisión y servidor intactos.
+- **Tests (RED confirmado: 11 fallos):** mapper +7, cliente +3, componentes +4 (fila bloqueada, Editar nombre, diálogo, límites de líneas).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.166 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `UsersTable` 76 → 77 · `UsersPanel` 87 → 108 · `staffUsersView` 87 → 112 · `staffAdminClient` 73 → 85 · `useStaffUsers` 101 → 120 · nuevo `UserRenameDialog` 68. Todos < 150.
+- **Pendiente de Jean:** prueba manual con cuenta de prueba (plan §3). Playwright no corrido.
+
+#### UP5 · Cierre: ayuda y README (2026-11-19)
+- **Qué:** `src/content/ayuda.ts`: 3 términos nuevos del glosario (`quitar-bloqueo`, `editar-nombre`, `ocultar-desactivadas`) con `estado: "porRevisar"` (no se muestran hasta el «sí» de Jean); la pantalla `usuarios` (aprobada, intacta en pasos/viñetas) los cita en `terminos`. Dicen lo medido: el bloqueo se vence a los 15 min, el de IP no lo toca el botón (H-1/P-UP3) y el nombre nuevo se ve al volver a entrar (H-9). README §Cuentas (acciones nuevas, «no se borran usuarios» = H-8 como decisión, `reset` limpia el bloqueo) y §7.6 (fila «Login bloqueado»). `docs/ayuda/TEXTOS.md` con los textos por revisar. P-U4 anotada como **revisada** en `PLAN_USUARIOS_PANEL.md`. `PROJECT_REQUIREMENTS.md` no cita el rename: sin cambio.
+- **Tests (RED confirmado: 2 fallos):** `ayuda.test.ts`: la lista de pendientes ahora son los 3 términos; estado `porRevisar`, citados por la pantalla y con 15 minutos / volver a entrar.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.167 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **Textos:** Jean dio el «sí» el 2026-11-19: los 3 términos pasan a `aprobado` (el glosario ya los muestra).
+- **Pendiente de Jean:** la prueba manual de UP4 (plan §3).
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1698,7 +1860,79 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 `docs/AUDIT_REPORT.md` (1,3 MB) se leyó por secciones (§0–2, §H). Sin credenciales de producción: nada se midió contra
 Siigo/Provet reales.
 
+### Resolved — Plan EM
+
+#### EM3 ✅ (2026-11-19)
+- **Qué:** cierre del plan EM. Solo documentación: `docs/PLAN_EMISOR_AVATAR.md` (EM3 ✅ en «Estado de ejecución») y este bloque. El README no cita la columna «Emitida por» ni la chapa, así que no cambia. La ayuda no cambia. Sin código, sin DDL, sin tocar emisión.
+- **Gates:** `tsc` limpio (exit 0) · `vitest` 255 archivos / 6181 pasan (197 skipped) · `next build` OK (exit 0).
+- **`wc -l` antes → después:** sin archivos de código tocados.
+- **Evidence gate:** no aplica (no es guard).
+- **Pendiente de Jean (no bloquea el cierre):** probar la chapa en el Historial y el cajón con una cuenta real; revisar `docs/README.md` línea 41, que aún dice «borrador 2026-11-19, pendiente de Jean» para el plan EM (ya aprobado).
+
+#### EM2 ✅ (2026-11-19)
+- **Qué:** `src/mappers/staffBadge.ts` (nuevo, 64 líneas): `staffBadge(name)` → `{initials, tone}` o `null`; iniciales de las 2 primeras palabras (tilde conservada, emoji se salta, vacío/solo emoji ⇒ `null`); tono = FNV-1a del nombre normalizado (sin tildes, minúsculas, espacios colapsados) mod 6; `STAFF_TONES` (6 tonos del mockup 22) y `contrastRatio`. `src/components/StaffBadge.tsx` (nuevo, 27 líneas): `StaffName` pinta chapa `rounded-md` 24/20 px + nombre siempre al lado; sin nombre ⇒ «—». Usado en Historial (columnas, notas con prefijo) y cajón (`… por {chapa} nombre`). Servidor y emisión intactos; sin DDL.
+- **Tests:** `staffBadge.test.ts` (10: iniciales, tildes, espacios, una palabra, emoji, vacío, mismo nombre ⇒ mismo tono, 6 tonos, contraste ≥ 4,5:1 de los 6, sin colores de estado) y `StaffBadge.test.ts` (4). RED confirmado antes de implementar.
+- **Gates:** `tsc` limpio · `vitest` 255 archivos / 6181 pasan (197 skipped) · `next build` OK.
+- **`wc -l` antes → después:** `InvoiceHistory.tsx` 533 → 532 · `InvoiceSnapshotDrawer.tsx` 89 → 89.
+- **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
+
 ## Last Update
+### Cambio de modo sin llaves de Siigo ✅ (2026-11-19)
+- El formulario de Credenciales ya no exige las llaves para guardar el modo (el servidor nunca las usó); solo «Probar conexión» las pide. Falta (Jean): revisar el texto de ayuda y probarlo en un entorno de pruebas.
+### Plan MD · MD4 ✅ (2026-11-19) — cierre del plan MD
+- Playwright en Chromium real: los 3 estados en 1366/820/390 px, Credenciales con diálogo y teclado OK; docs al día. Falta (Jean): ver el preview y probar el cambio de modo **en un entorno de pruebas**; luego «mergea». Observación: a 390 px el chip «sin confirmar» no es corto (ver «Resolved — Plan MD»).
+### Plan MD · MD3 ✅ (2026-11-19)
+- Credenciales: tarjetas de modo («¿Llega a la DIAN?» Sí/No, «Modo actual», radios «Usar Pruebas/Producción») y resumen origen → destino del diálogo; `CredentialsForm.tsx` 240 → 179. Confirmación, `onSave` y textos intactos. Falta (Jean): probar el cambio de modo en un entorno de pruebas. Siguiente: **MD4 (Sonnet)** cierre con Playwright. `/clear` y `/subtarea MD4`.
+### Plan MD · MD2 ✅ (2026-11-19)
+- Chip por estado, franja con etiqueta y **Recargar**, borde superior de la barra y nombre «Pruebas · sin DIAN» (barra y pie del cajón). Falta (Jean): ver la barra en Pruebas y Producción en el preview. Siguiente: **MD3 (Sonnet, `/code-review high`)** Credenciales. `/clear` y `/subtarea MD3`.
+### Plan MD · MD0/MD1 ✅ (2026-11-19)
+- Plan **`docs/PLAN_MODOS_VISUAL.md` (MD0…MD4)** aprobado por Jean: dirección del mockup `23-modos.html` y nombre «Pruebas · sin DIAN». Solo UI (emisión, APIs y lógica del modo intactas). Prefijo `MD` registrado en la skill y en `docs/README.md`. Siguiente: **MD2 (Sonnet)** chip, franja, barra y pie del cajón; luego **MD3 (Sonnet, `/code-review high`)** Credenciales; **MD4** cierre con Playwright. `/clear` y `/subtarea MD2`.
+### Plan AJ · AJ5 ✅ (2026-11-19) — cierre del plan AJ
+- Playwright en navegador real (admin, recepción, contraseña temporal; 1366/820/767/390 px; teclado): menú, secciones activas, redirecciones y foco OK. Ayuda: «Ajustes → Herramientas» en la rutina de administración; la pantalla «paneles» pasa a `porRevisar` hasta el «sí» de Jean. README, `MANTENIMIENTO.md` e `INVENTARIO.md` al día. Falta: revisión de Jean del menú y su «sí» al texto; luego «mergea». Detalle en «Resolved — Plan AJ».
+### Plan AJ · AJ4 ✅ (2026-11-19)
+- Los seis paneles pasan a `/settings/tools` (admin, regla en `proxy.ts` + redirección en la página); `/settings` queda en Conexiones. Siguiente: **AJ5 (Sonnet)**. Detalle en «Resolved — Plan AJ».
+### Plan AJ · AJ3 ✅ (2026-11-19)
+- Marco compartido de `/settings/*`: un `NavBar`, menú lateral por rol y contenido; password y sesión `mcp` sin marco. Las 5 páginas pierden su marco y botón «Inicio»/«Ajustes». Siguiente: **AJ4 (Sonnet, `/code-review high`)**. Detalle en «Resolved — Plan AJ».
+### Plan AJ · AJ1 ✅ (2026-11-19)
+- Plan AJ · AJ2 ✅ (2026-11-19): mapper `settingsNav.ts` (menú por rol, sección activa). Siguiente: **AJ3 (Sonnet, `/code-review high`)**.
+- Mockup `21-ajustes.html` aprobado por Jean (A-01…A-05). Solo documentación. Siguiente: **AJ2 (Sonnet)**. Detalle en «Resolved — Plan AJ».
+### Plan AJ · AJ0 ✅ (2026-11-19)
+- Registro del plan AJ (`docs/PLAN_AJUSTES_REDISENO.md`, aprobado por Jean) en la skill `subtarea`, en `docs/README.md` y en este estado. Solo documentación: sin código ni DDL. Gates verdes (tsc OK, vitest 255 archivos / 6181 tests OK, `.pg` omitidos, `next build` OK). Siguiente: **AJ1** (mockup `docs/ui/mockups/21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en el plan, §Estado de ejecución.
+### Plan EM · EM3 ✅ (2026-11-19) — cierre del plan EM
+- Chapa de iniciales de quién emitió/anuló, en Historial y cajón (EM1 mockup aprobado, EM2 código). EM3 solo documentación: README sin cambios (no cita la columna), ayuda sin cambios. Gates verdes (tsc, vitest 6181, next build). Siguiente: **plan AJ, AJ1** (mockup `21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en «Resolved — Plan EM».
+### Plan EM · EM2 ✅ (2026-11-19)
+- Chapa de iniciales en Historial («Emitida por», «Anulada por», notas «Emitió:/Anuló:» bajo 1280 px) y cajón de detalle. `staffBadge.ts` (mapper puro) + `StaffBadge.tsx` (`StaffName`). Siguiente: EM3 (Haiku). Detalle en «Resolved — Plan EM».
+### Plan EM escrito (2026-11-19)
+- **`docs/PLAN_EMISOR_AVATAR.md` (EM0…EM3)** y mockup `docs/ui/mockups/22-emisor.html`: chapa cuadrada de iniciales con 6 tonos fríos (contraste ≥ 4,5:1, sin colores de estado) junto al nombre de quien emitió/anuló, en Historial y cajón; color por nombre, sin tocar el servidor. **Aprobado por Jean (2026-11-19):** plan, mockup y defaults P-EM1…P-EM3. Siguiente: EM2 (Sonnet). Solo documentación. Va antes del plan AJ.
+### Plan UP · UP5 ✅ (2026-11-19)
+- **Plan UP completo en código y docs.** Ayuda de Usuarios (quitar bloqueo, editar nombre, ocultar desactivadas) entra como `porRevisar` hasta el «sí» de Jean; README §Cuentas y §7.6 actualizados; P-U4 revisada; H-8 (no borrar usuarios) queda como decisión. Siguiente: plan AJ (**AJ0**, luego AJ1 mockup `21-ajustes.html`, que necesita el «sí» de Jean). Detalle en «Resolved — Plan UP».
+
+### Plan UP · UP4 ✅ (2026-11-19)
+- **Pantalla de Usuarios:** «Quitar bloqueo» (solo filas bloqueadas, insignia «Bloqueada hasta HH:mm»), «Editar nombre» (diálogo, solo cuentas activas) y casilla «Ocultar desactivadas · N ocultas» (activa por defecto, filtro local). Todo por `staffAdminClient`; emisión y servidor intactos. Siguiente: **UP5 (Haiku)**. Detalle en «Resolved — Plan UP».
+### Plan UP · UP3 ✅ (2026-11-19)
+- **Mockup** (adenda a `docs/ui/mockups/20-usuarios.html`): U-06 fila «Bloqueada hasta 14:32» con «Quitar bloqueo», U-07 diálogo «Editar nombre» (aclara que la barra del usuario se actualiza al reentrar, H-9), U-08 «Ocultar desactivadas» con contador. Solo HTML/docs; `vitest` 6150 verdes. **Aprobado por Jean («sí a todos», 2026-11-19).** Siguiente: UP4 (Sonnet).
+### Plan UP · UP2 ✅ (2026-11-19)
+- **API de «Quitar bloqueo» y «Editar nombre».** `PATCH /api/settings/users/[id]` suma `unlock` y `rename` (solo administración); `reset` también limpia el bloqueo del correo, best-effort (`lockoutCleared`). `GET` suma `lockedUntil` (ISO o `null`) por fila; si leer los bloqueos falla, 503 (no una lista que los oculte). **H-9 medido:** el nombre de la barra es la cookie `vet_name`, que solo se escribe al iniciar sesión y al cambiar la clave; renombrar no la toca, así que la persona ve el nombre viejo hasta volver a entrar (el Historial y el perfil ya muestran el nuevo, ≤ 60 s). UP5 debe decirlo en la ayuda. Siguiente: **UP3 (mockup, Sonnet)**, luego UP4. Detalle en «Resolved — Plan UP».
+### Plan UP · UP1 ✅ (2026-11-19)
+- **Servicio de «Quitar bloqueo» y «Editar nombre».** Borra solo la fila de correo del freno de login (nunca la de IP, la de toda la clínica), con auditoría `staff.lockout_cleared`; cambia solo `display_name` con `staff.name_changed` (sin nombre ni correo); lee «Bloqueada hasta…» para el listado. Probado contra Postgres real con el login real concurrente: sin deadlock, espera acotada a 5 s. Sin DDL, sin tocar emisión. Siguiente: **UP2 (Sonnet)**, la API. Detalle en «Resolved — Plan UP».
+
+### Planes UP y AJ escritos (2026-11-19)
+- **`docs/PLAN_USUARIOS_PULIDO.md` (UP0…UP5)** y **`docs/PLAN_AJUSTES_REDISENO.md` (AJ0…AJ5)**, **pendientes de aprobación de Jean**, prefijos registrados en la skill `subtarea` y en `docs/README.md`. Primero UP (quitar bloqueo del login, editar solo el nombre de pantalla, ocultar desactivadas; sin eliminar usuarios), después AJ (menú lateral en Ajustes; mockup `21-ajustes.html` primero). Hallazgo clave: **restablecer contraseña no limpia el bloqueo de login** (UP1/UP2). Solo documentación; nada de código tocado. Siguiente: aprobar UP y `/clear` + `/subtarea UP1` (Opus).
+
+### Plan U · U4 ✅ (2026-11-19)
+- **Cierre del plan U.** README y requisitos: las cuentas se gestionan en **Ajustes → Usuarios**; el script queda como respaldo de emergencia. Ayuda `usuarios` aprobada por Jean (2026-11-19). Falta: probar el panel con una cuenta de prueba y su «mergea». Detalle en «Resolved — Plan U».
+
+### Plan U · U3 ✅ (2026-11-19)
+- **Pantalla de usuarios.** `/settings/users` (solo administración) con tabla, cajón «Crear usuario», diálogo de contraseña temporal (una sola vez, «Copiar»), confirmación de desactivar y los mensajes de las guardas en español, con esqueleto de carga. Todo va por `staffAdminClient`; ningún componente llama a la API. Enlace «Usuarios» en Ajustes. Sin tocar emisión ni DDL. Falta probarla con una cuenta de prueba (Jean). Siguiente: **U4 (Haiku)**, el cierre: el script queda como respaldo de emergencia y los textos de ayuda entran como `porRevisar`. Detalle en «Resolved — Plan U».
+
+### Plan U · U2 ✅ (2026-11-19)
+- **API de usuarios.** `GET/POST /api/settings/users` y `PATCH /api/settings/users/[id]` (`reset`, `deactivate`, `reactivate`, `revoke`), solo administración (`ADMIN_ONLY_RULES` + `requireAdmin`). La contraseña temporal sale una vez, con `no-store`. Desactivarse a sí mismo o dejar 0 admins ⇒ 409 en español. Auditoría `staff.*` con el admin de la sesión en `actor_user_id`, escrita por el servicio en la misma transacción (H-4: sin `withAudit`). Siguiente: **U3 (Sonnet)**, la pantalla. Detalle en «Resolved — Plan U».
+
+### Plan U · U1 ✅ (2026-11-19)
+- **Servicio compartido.** Lo que el script `scripts/usuarios.ts` hacía en la BD ahora vive en `src/services/staffAdmin.ts` (`createStaffUser`, `resetStaffPassword`, `setStaffActive`, `revokeStaffSessions`, `listStaffUsers`). El script llama a ese servicio con actor `system`; sus textos, códigos de salida y la negativa a imprimir sin terminal no cambian. Las guardas («último admin activo» y la nueva «no desactivarse a sí mismo») están **solo** en `deactivationVerdict` (`src/mappers/staffAdminRules.ts`). Para U2: el actor `admin` escribe la auditoría con `actor_role = 'admin'` y `actor_user_id` (H-4). U2 debe validar el id con Zod y llamar a `invalidateStaffUser`. Detalle en «Resolved — Plan U».
+
+### Plan U · U0 ✅ (2026-11-19)
+- Plan de **usuarios y contraseñas desde la app** (sin terminal): `docs/PLAN_USUARIOS_PANEL.md`, **aprobado por Jean (2026-11-19)** junto con el mockup `docs/ui/mockups/20-usuarios.html` (U-01…U-05) y los defaults de §4. Prefijo `U` registrado en la skill `subtarea` y en `docs/README.md`. Siguiente: **U1 (Opus, `/code-review high`)**: extraer del script el servicio compartido y las guardas; `/clear` y `/subtarea U1`. Nada de código tocado.
 
 ### Plan PC · PC11 ✅ (2026-11-19)
 - **H-5 y cierre del plan PC.** `AUDIT_REPORT.md` (§9.2-C y la tabla §9.2-F) ya no dice que dos pestañas del mismo navegador son un solo puesto: desde M.7 el bloqueo usa `getTabId` (una por carga de página) y se avisan entre sí; `fact_vet.deviceId` solo alimenta `X-Puesto` (PC8). `README.md` §3.7 avisa que en **sandbox** Siigo da 10 req/min por empresa, compartidos por todos los PCs (tres PCs a la vez pueden dar 429). Detalle en el bloque «Plan PC · PC11» más abajo. Plan PC sin código pendiente; falta la lectura del log de PC10 y su «mergea».

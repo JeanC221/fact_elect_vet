@@ -3,7 +3,9 @@ import {
   buildCredentialsRows,
   connectionTestOutcome,
   credentialsConfigSchema,
+  credentialsOptionalSchema,
   credentialsSchema,
+  strictCredentialErrors,
   CREDENTIAL_LABELS,
   environmentModeSchema,
   maskSecret,
@@ -171,5 +173,23 @@ describe("connectionTestOutcome (14.16)", () => {
     }
     expect(connectionTestOutcome(res(false, null))).toBe("unavailable");
     expect(connectionTestOutcome(null)).toBe("unavailable");
+  });
+});
+
+describe("llaves opcionales para cambiar el modo", () => {
+  it("acepta las tres vacías (el cambio de modo no las necesita)", () => {
+    expect(credentialsOptionalSchema.safeParse({ partnerId: "", username: "", accessKey: "" }).success).toBe(true);
+  });
+
+  it("si se escribe una, debe tener formato válido", () => {
+    const r = credentialsOptionalSchema.safeParse({ partnerId: "a-b", username: "", accessKey: "" });
+    expect(r.success).toBe(false);
+    expect(credentialsOptionalSchema.safeParse(validCredentials).success).toBe(true);
+  });
+
+  it("«Probar conexión» sigue exigiendo las tres", () => {
+    expect(strictCredentialErrors(validCredentials)).toBeNull();
+    const e = strictCredentialErrors({ partnerId: "", username: "", accessKey: "" });
+    expect(Object.keys(e ?? {}).sort()).toEqual(["accessKey", "partnerId", "username"]);
   });
 });

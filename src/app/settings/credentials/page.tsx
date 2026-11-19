@@ -1,20 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, LogOut } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, CheckCircle2, Loader2, LogOut } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 import { CredentialsForm } from "@/components/CredentialsForm";
 import { EmissionModeBadge } from "@/components/EmissionModeTag";
 import { Alert } from "@/components/ui/Alert";
 import { AyudaBoton } from "@/components/AyudaBoton";
-import { Button, buttonClasses } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
-import { NavBar } from "@/components/NavBar";
 import { Toast, ToastRegion } from "@/components/ui/Toast";
 import {
   connectionTestOutcome,
-  credentialsSchema,
+  credentialsOptionalSchema,
   parseCredentialsConfig,
   serializeCredentialsConfig,
   type ConnectionTestOutcome,
@@ -85,7 +83,7 @@ export default function CredentialsPage() {
   const handleSave = useCallback(
     async (values: Credentials, nextMode: EnvironmentMode) => {
       // Validate formats before recording the configured flags.
-      credentialsSchema.parse(values);
+      credentialsOptionalSchema.parse(values);
       const nextConfigured: Record<string, boolean> = Object.fromEntries(
         FIELD_KEYS.map((k) => [k, values[k].trim().length > 0 || Boolean(configured[k])]),
       );
@@ -135,10 +133,9 @@ export default function CredentialsPage() {
   const tag = emissionModeTag(loaded && !readWarning ? mode : null);
 
   return (
-    <main className="flex h-screen w-screen flex-col gap-3 overflow-hidden bg-cool-grey p-3 max-sm:p-0">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 max-sm:p-0">
       {/* T16 (R-08): bajo 640 px solo el aviso; el formulario decide si se emite en real y no se usa en el celular. */}
       <div className="flex min-h-0 flex-1 flex-col sm:hidden">
-        <NavBar />
         <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
           <DesktopOnlyNotice title="Credenciales se cambia desde un computador">
             Aquí se configuran las claves de Siigo y si la app factura en <b>Pruebas</b> o en <b>Producción</b>. En una pantalla tan pequeña es fácil equivocarse, y el error afecta facturas reales. Ábrala en un computador o en una tablet.
@@ -146,9 +143,6 @@ export default function CredentialsPage() {
         </div>
       </div>
       <header className="flex items-center gap-3 max-sm:hidden">
-        <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
-        </Link>
         <h1 className="text-lg font-semibold text-slate-text">Credenciales y modo de emisión</h1>
         <span className="flex-1" />
         <AyudaBoton pantalla="credenciales" />
@@ -193,6 +187,6 @@ export default function CredentialsPage() {
           />
         </ToastRegion>
       )}
-    </main>
+    </div>
   );
 }

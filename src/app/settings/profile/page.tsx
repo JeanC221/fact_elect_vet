@@ -2,7 +2,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Clock, LogOut } from "lucide-react";
-import { NavBar } from "@/components/NavBar";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -34,8 +33,7 @@ export default async function ProfilePage() {
   const displayName = await findStaffUserById(sessionUserId(payload)).then((u) => u?.displayName ?? null, () => null);
 
   return (
-    <main className="flex h-screen w-screen flex-col bg-cool-grey">
-      <NavBar />
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
         <section className="w-full max-w-sm rounded-md border border-grid-line bg-pure-white p-4">
           <div className="space-y-3">
@@ -84,6 +82,6 @@ export default async function ProfilePage() {
           </div>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

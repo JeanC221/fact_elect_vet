@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, LogOut, OctagonAlert, Pencil, Save } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, CheckCircle2, Loader2, LogOut, OctagonAlert, Pencil, Save } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 import { CatalogMapping } from "@/components/CatalogMapping";
 import { PaymentMapping } from "@/components/PaymentMapping";
@@ -40,9 +39,8 @@ import { EmissionModeBadge, useEmissionModeTag } from "@/components/EmissionMode
 import { conflictNotice, savedStatus } from "@/components/catalogMappingView";
 import { Alert } from "@/components/ui/Alert";
 import { AyudaBoton } from "@/components/AyudaBoton";
-import { Button, buttonClasses } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
-import { NavBar } from "@/components/NavBar";
 import { Field, fieldAria, inputClasses, selectClasses } from "@/components/ui/Field";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { emissionModeTag } from "@/mappers/emissionModeState";
@@ -458,10 +456,9 @@ export default function MappingPage() {
   const StatusIcon = { loading: Loader2, saving: Loader2, dirty: Pencil, saved: CheckCircle2 }[status.kind];
 
   return (
-    <main className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-cool-grey p-2 max-sm:p-0">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2 max-sm:p-0">
       {/* T16 (R-08): bajo 640 px solo el aviso (el catálogo se edita desde un computador o una tablet). */}
       <div className="flex min-h-0 flex-1 flex-col sm:hidden">
-        <NavBar />
         <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
           <DesktopOnlyNotice title="El catálogo se edita desde un computador">
             Aquí se conecta cada ítem y forma de pago de Provet con Siigo. Un error afecta las facturas que se emiten. Ábralo en un computador o en una tablet.
@@ -469,9 +466,6 @@ export default function MappingPage() {
         </div>
       </div>
       <header className="flex items-center gap-3 px-1 max-sm:hidden">
-        <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
-        </Link>
         <h1 className="text-lg font-semibold text-slate-text">Catálogo: Provet → Siigo</h1>
         <span className="flex-1" />
         <AyudaBoton pantalla="catalogo" />
@@ -595,6 +589,6 @@ export default function MappingPage() {
           </Toast>
         </ToastRegion>
       )}
-    </main>
+    </div>
   );
 }

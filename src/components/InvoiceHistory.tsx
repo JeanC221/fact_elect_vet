@@ -17,13 +17,12 @@ import { ReceiptsPendingTable } from "@/components/ReceiptsPendingTable";
 import { RejectionReason } from "@/components/RejectionReason";
 import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptPaymentMethod } from "@/mappers/receiptsPending";
 import { creditModeBlockView } from "@/mappers/creditModeView";
+import { StaffName } from "@/components/StaffBadge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
-  buildInvoiceHistory,
-  canCheckDian,
-  formatDianCheckedAgo,
+  buildInvoiceHistory, canCheckDian, formatDianCheckedAgo,
   type HistoryStatusFilter,
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
@@ -440,8 +439,8 @@ export function InvoiceHistory({
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
                       <div className={XL_NOTE}>{formatHistoryDate(r.emittedAt)}</div>
-                      {r.emittedByName && <div className={XL_NOTE}>Emitió: {r.emittedByName}</div>}
-                      {r.annulledByName && <div className={XL_NOTE}>Anuló: {r.annulledByName}</div>}
+                      {r.emittedByName && <div className={XL_NOTE}><StaffName name={r.emittedByName} size="sm" prefix="Emitió:" /></div>}
+                      {r.annulledByName && <div className={XL_NOTE}><StaffName name={r.annulledByName} size="sm" prefix="Anuló:" /></div>}
                     </td>
                     <td className={TD}>
                       <div className="max-w-[190px] truncate text-slate-text" title={r.clientName}>{r.clientName}</div>
@@ -458,8 +457,8 @@ export function InvoiceHistory({
                     </td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.paymentMethod}</td>
                     <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
-                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.emittedByName ?? <span className="text-muted">—</span>}</td>
-                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.annulledByName ?? <span className="text-muted">—</span>}</td>
+                    <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
+                    <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>
                     <td className={TD}>
                       <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} />
                     </td>

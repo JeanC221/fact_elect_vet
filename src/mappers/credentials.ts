@@ -30,6 +30,22 @@ export const credentialsSchema = z.object({
 });
 export type Credentials = z.infer<typeof credentialsSchema>;
 
+/** Cambiar el modo no necesita las llaves (el servidor no las recibe): vacías valen; si se escribe una, con formato válido. */
+export const credentialsOptionalSchema = z.object({
+  partnerId: z.union([z.literal(""), credentialsSchema.shape.partnerId]),
+  username: z.union([z.literal(""), credentialsSchema.shape.username]),
+  accessKey: z.union([z.literal(""), credentialsSchema.shape.accessKey]),
+});
+
+/** «Probar conexión» sí las exige: mensaje por campo, o null si están completas. */
+export function strictCredentialErrors(values: Credentials): Partial<Record<keyof Credentials, string>> | null {
+  const r = credentialsSchema.safeParse(values);
+  if (r.success) return null;
+  const out: Partial<Record<keyof Credentials, string>> = {};
+  for (const i of r.error.issues) out[i.path[0] as keyof Credentials] ??= i.message;
+  return out;
+}
+
 /** Persistable config: mode + per-field configured flags (NO secret values). */
 export const credentialsConfigSchema = z.object({
   mode: environmentModeSchema,

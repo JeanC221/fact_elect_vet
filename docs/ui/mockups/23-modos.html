@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modos Pruebas y Producción</title>
+<style>
+:root{--grey:#F4F6F8;--white:#fff;--text:#1A202C;--muted:#5A6A85;--line:#E2E8F0;--line2:#CBD5E1;--blue:#0052CC;--blue-soft:#E8F0FC;--input:#8090A6;
+--ok:#0F5132;--ok-bg:#D1E7DD;--ok-bd:#BADACC;--ok-dot:#198754;
+--warn:#664D03;--warn-bg:#FFF3CD;--warn-bd:#E9C46A;--warn-solid:#B45309;--warn-solid-bg:#FDE9A6;
+--err:#842029;--err-bg:#F8D7DA;--err-bd:#F5C2C7;--danger:#B42318}
+*{box-sizing:border-box}
+body{margin:0;background:#E9EDF2;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:var(--text)}
+.page{max-width:1180px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:36px 0 4px}
+.lead{color:var(--muted);margin:0 0 16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:860px){.pair{grid-template-columns:1fr}}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:6px;margin-bottom:6px}
+.tag.antes{background:#DDE3EA;color:#3B4A63}.tag.despues{background:var(--blue);color:#fff}
+.frame{background:var(--grey);border:1px solid var(--line2);border-radius:6px;overflow:hidden}
+.note{font-size:12px;color:var(--muted);margin:6px 0 0}
+.mut{color:var(--muted)}
+svg.i{width:14px;height:14px;flex:none}
+/* nav */
+.nav{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--white);border-bottom:1px solid var(--line)}
+.nav .brand{font-weight:700;color:var(--blue);font-size:15px;white-space:nowrap}
+.nav a{white-space:nowrap;font-size:13px;font-weight:600;color:var(--muted);padding:6px 10px;border-radius:6px}
+.nav a.on{background:var(--blue-soft);color:var(--blue)}
+.nav .sp{flex:1}.nav .user{font-size:13px;color:var(--muted)}
+.nav.px{box-shadow:inset 0 3px 0 var(--warn-solid)}
+.nav.un{box-shadow:inset 0 3px 0 var(--danger)}
+/* chips actuales */
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:6px;border:1px solid;font-size:12px;font-weight:600;white-space:nowrap}
+.badge.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-bd)}
+.badge.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-bd)}
+.badge.err{color:var(--err);background:var(--err-bg);border-color:var(--err-bd)}
+/* chips propuestos */
+.mode{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:700;white-space:nowrap;border:1px solid}
+.mode .dot{width:8px;height:8px;border-radius:50%}
+.mode.prod{background:var(--white);border-color:var(--line2);color:var(--text)}
+.mode.prod .dot{background:var(--ok-dot);box-shadow:0 0 0 3px #D1E7DD}
+.mode.sbx{background:var(--warn-solid);border-color:var(--warn-solid);color:#fff;letter-spacing:.05em;text-transform:uppercase}
+.mode.unk{background:var(--danger);border-color:var(--danger);color:#fff}
+.mode small{font-weight:500;font-size:11px;opacity:.92;letter-spacing:0;text-transform:none}
+/* strip */
+.strip{display:flex;align-items:center;gap:8px;padding:6px 16px;font-size:13px;border-bottom:1px solid}
+.strip.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bd)}
+.strip.err{background:var(--err-bg);color:var(--err);border-color:var(--err-bd)}
+.strip.px{background:var(--warn-solid-bg);color:#4A3200;border-color:var(--warn-bd);padding:8px 16px}
+.strip.px b{text-transform:uppercase;letter-spacing:.04em;font-size:12px;background:var(--warn-solid);color:#fff;padding:2px 8px;border-radius:6px}
+.strip.px.un{background:var(--err-bg);color:var(--err);border-color:var(--err-bd)}
+.strip.px.un b{background:var(--danger)}
+.body{padding:16px}
+.ghost-rows{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.ghost-rows i{display:block;height:26px;background:#fff;border:1px solid var(--line);border-radius:6px}
+/* credenciales: tarjetas */
+.card{background:var(--white);border:1px solid var(--line);border-radius:6px;padding:16px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.choices{grid-template-columns:1fr}}
+.c-old{display:flex;gap:10px;border:1px solid var(--input);border-radius:6px;padding:12px;background:#fff}
+.c-old.sel{border-color:var(--blue);background:var(--blue-soft);box-shadow:inset 0 0 0 1px var(--blue)}
+.c-old b{font-size:14px}.c-old p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.c-new{border:1px solid var(--input);border-radius:6px;background:#fff;overflow:hidden;display:flex;flex-direction:column}
+.c-new.sel{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.c-new .hd{display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;font-size:13px}
+.c-new.sbx .hd{background:var(--warn-solid-bg);color:#4A3200;border-bottom:1px solid var(--warn-bd)}
+.c-new.prod .hd{background:var(--ok-bg);color:var(--ok);border-bottom:1px solid var(--ok-bd)}
+.c-new .hd .now{margin-left:auto;font-size:11px;font-weight:700;background:var(--blue);color:#fff;border-radius:6px;padding:1px 8px}
+.c-new .bd{padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.c-new .bd .q{display:flex;align-items:center;gap:8px}
+.c-new .bd .q span:first-child{color:var(--muted);min-width:150px}
+.yes{color:var(--ok);font-weight:700}.no{color:var(--warn-solid);font-weight:700}
+.c-new .ft{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--grey)}
+.radio{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;font-weight:600}
+.radio i{width:16px;height:16px;border:2px solid var(--input);border-radius:50%;display:inline-block}
+.radio i.on{border-color:var(--blue);background:radial-gradient(var(--blue) 45%,transparent 50%)}
+/* diálogo */
+.scrim{background:rgba(26,32,44,.45);padding:28px 16px;display:flex;justify-content:center}
+.dlg{background:#fff;border-radius:6px;width:100%;max-width:440px;border:1px solid var(--line2)}
+.dlg .t{padding:14px 16px 4px;font-weight:700;font-size:16px}
+.dlg .b{padding:8px 16px 14px;font-size:13px;display:flex;flex-direction:column;gap:10px}
+.dlg .f{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--line);background:var(--grey)}
+.btn{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:#fff;font:inherit;font-weight:600}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}.btn.d{background:var(--danger);border-color:var(--danger);color:#fff}
+.flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
+.tile{border-radius:6px;padding:8px 10px;border:1px solid;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.tile b{font-size:13px}
+.tile.sbx{background:var(--warn-solid-bg);border-color:var(--warn-bd);color:#4A3200}
+.tile.prod{background:var(--ok-bg);border-color:var(--ok-bd);color:var(--ok)}
+.tile.from{opacity:.75;border-style:dashed}
+.conseq{border-left:3px solid var(--danger);background:var(--err-bg);color:var(--err);padding:8px 10px;border-radius:0 6px 6px 0}
+.phone{width:340px;max-width:100%}
+.rule{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:16px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px 16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+</svg>
+<div class="page">
+<h1>Modos Pruebas y Producción — propuesta visual</h1>
+<p class="lead">Hoy los dos modos son chips del mismo tamaño y peso: <b>Producción</b> (lo normal) grita en verde y <b>Pruebas</b> (lo peligroso) apenas se distingue del resto. La propuesta invierte el énfasis: Producción es discreta, Pruebas y «sin confirmar» son imposibles de pasar por alto. Misma paleta y radios (≤ 6 px), sin sombras grandes, sin color como único indicador (ícono + texto + borde). Solo UI: la emisión y las APIs no cambian.</p>
+
+<div class="legend">
+  <span class="mode prod"><span class="dot"></span>Producción</span>
+  <span class="mode sbx"><svg class="i"><use href="#flask"/></svg>Pruebas <small>· sin DIAN</small></span>
+  <span class="mode unk"><svg class="i"><use href="#help"/></svg>Modo sin confirmar</span>
+  <span class="mut">← tres estados propuestos (A-01)</span>
+</div>
+
+<h2>A-01 · Barra superior: el chip de modo</h2>
+<p class="lead">Es lo que ve todo el personal en cada pantalla.</p>
+<div class="pair">
+  <div><span class="tag antes">Hoy</span>
+    <div class="frame">
+      <div class="nav"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><a>Historial</a><span class="sp"></span><span class="badge ok"><svg class="i"><use href="#check"/></svg>Producción</span><span class="user">Camila</span></div>
+      <div class="nav" style="border-top:1px solid var(--line)"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><a>Historial</a><span class="sp"></span><span class="badge warn"><svg class="i"><use href="#alert"/></svg>Pruebas · no van a la DIAN</span><span class="user">Camila</span></div>
+      <div class="strip warn"><svg class="i"><use href="#alert"/></svg><span><b>Modo Pruebas:</b> nada de lo que emita llega a la DIAN ni tiene validez legal. Úselo solo para practicar.</span></div>
+      <div class="body"><div class="ghost-rows"><i></i><i></i><i></i></div></div>
+    </div>
+    <p class="note">Arriba Producción, debajo Pruebas: mismo tamaño, mismo peso. La franja ámbar es delgada y se ignora tras unos minutos.</p>
+  </div>
+  <div><span class="tag despues">Propuesta</span>
+    <div class="frame">
+      <div class="nav"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><a>Historial</a><span class="sp"></span><span class="mode prod"><span class="dot"></span>Producción</span><span class="user">Camila</span></div>
+      <div class="nav px" style="border-top:1px solid var(--line)"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><a>Historial</a><span class="sp"></span><span class="mode sbx"><svg class="i"><use href="#flask"/></svg>Pruebas <small>· sin DIAN</small></span><span class="user">Camila</span></div>
+      <div class="strip px"><b>Pruebas</b><span>Nada de lo que emita llega a la DIAN ni tiene validez legal. Solo para practicar.</span></div>
+      <div class="body"><div class="ghost-rows"><i></i><i></i><i></i></div></div>
+    </div>
+    <p class="note">Producción: chip blanco con punto verde, sin ruido (es el estado normal). Pruebas: chip sólido ámbar oscuro en mayúsculas, <b>borde superior de 3 px en toda la barra</b> y franja con etiqueta. Contraste de texto blanco sobre #B45309: 5,0:1.</p>
+  </div>
+</div>
+
+<h2>A-02 · «Modo sin confirmar» (el servidor no respondió)</h2>
+<div class="pair">
+  <div><span class="tag antes">Hoy</span>
+    <div class="frame">
+      <div class="nav"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><span class="sp"></span><span class="badge err"><svg class="i"><use href="#help"/></svg>Modo sin confirmar</span></div>
+      <div class="strip err"><svg class="i"><use href="#help"/></svg><span><b>No se pudo confirmar el modo.</b> La emisión queda bloqueada hasta confirmarlo. Recargue la página.</span></div>
+      <div class="body"><div class="ghost-rows"><i></i><i></i></div></div>
+    </div>
+  </div>
+  <div><span class="tag despues">Propuesta</span>
+    <div class="frame">
+      <div class="nav un"><span class="brand">Facturación · 38 Plus</span><a class="on">Por facturar</a><span class="sp"></span><span class="mode unk"><svg class="i"><use href="#help"/></svg>Modo sin confirmar</span></div>
+      <div class="strip px un"><b>Emisión bloqueada</b><span>No se pudo confirmar si la app emite en Pruebas o en Producción. Recargue la página.</span><button class="btn" style="margin-left:auto;height:26px;font-size:12px">Recargar</button></div>
+      <div class="body"><div class="ghost-rows"><i></i><i></i></div></div>
+    </div>
+    <p class="note">La etiqueta dice lo que pasa («Emisión bloqueada») y ofrece la acción. El texto del bloqueo no cambia.</p>
+  </div>
+</div>
+
+<h2>A-03 · Ajustes → Credenciales: elegir el modo</h2>
+<p class="lead">Hoy son dos tarjetas con un párrafo; hay que leer para saber la diferencia. Propuesta: cada modo responde las mismas dos preguntas, una al lado de la otra.</p>
+<div class="pair">
+  <div><span class="tag antes">Hoy</span>
+    <div class="card"><div class="mut" style="font-weight:600;font-size:13px;margin-bottom:6px">Modo de emisión</div>
+      <div class="choices">
+        <div class="c-old sel"><span>◉</span><div><b>Pruebas <span class="badge warn"><svg class="i"><use href="#alert"/></svg>no van a la DIAN</span></b><p>Las facturas se crean en Siigo pero no llegan a la DIAN y no tienen validez legal. Solo para practicar.</p></div></div>
+        <div class="c-old"><span>○</span><div><b>Producción</b><p>Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.</p></div></div>
+      </div></div>
+  </div>
+  <div><span class="tag despues">Propuesta</span>
+    <div class="card"><div class="mut" style="font-weight:600;font-size:13px;margin-bottom:6px">Modo de emisión</div>
+      <div class="choices">
+        <div class="c-new sbx sel"><div class="hd"><svg class="i"><use href="#flask"/></svg>Pruebas<span class="now">Modo actual</span></div>
+          <div class="bd"><div class="q"><span>¿Llega a la DIAN?</span><span class="no">No</span></div><div class="q"><span>¿Tiene validez legal?</span><span class="no">No</span></div></div>
+          <div class="ft">Solo para practicar. Las facturas quedan en Siigo.</div>
+          <div class="radio"><i class="on"></i>Usar Pruebas</div></div>
+        <div class="c-new prod"><div class="hd"><svg class="i"><use href="#shield"/></svg>Producción</div>
+          <div class="bd"><div class="q"><span>¿Llega a la DIAN?</span><span class="yes">Sí</span></div><div class="q"><span>¿Tiene validez legal?</span><span class="yes">Sí</span></div></div>
+          <div class="ft">Es el modo de trabajo normal. No se deshace.</div>
+          <div class="radio"><i></i>Usar Producción</div></div>
+      </div></div>
+    <p class="note">Encabezado de color + ícono + «Sí / No»: se entiende sin leer el párrafo y sin depender solo del color. «Modo actual» separa lo guardado de lo seleccionado.</p>
+  </div>
+</div>
+
+<h2>A-04 · Confirmación al cambiar de modo</h2>
+<div class="pair">
+  <div><span class="tag antes">Pasar a Producción · hoy</span>
+    <div class="frame scrim"><div class="dlg"><div class="t">¿Pasar a Producción?</div><div class="b">
+      <div style="display:flex;gap:8px;align-items:center"><span class="badge warn">Pruebas</span><svg class="i"><use href="#arrow"/></svg><span class="badge ok">Producción</span></div>
+      <ul style="margin:0;padding-left:18px"><li>Desde ahora, cada factura y nota crédito que se emita va a la DIAN y tiene validez legal.</li><li>Aplica a todos los puestos en cuanto recarguen la página.</li><li>Las facturas de prueba que ya existen no cambian.</li></ul></div>
+      <div class="f"><button class="btn">Cancelar</button><button class="btn p">Pasar a Producción</button></div></div></div>
+  </div>
+  <div><span class="tag despues">Pasar a Producción · propuesta</span>
+    <div class="frame scrim"><div class="dlg"><div class="t">¿Pasar a Producción?</div><div class="b">
+      <div class="flow"><div class="tile sbx from"><b>Pruebas</b><span>Sin DIAN</span></div><svg class="i" style="width:20px;height:20px"><use href="#arrow"/></svg><div class="tile prod"><b>Producción</b><span>Con validez legal</span></div></div>
+      <ul style="margin:0;padding-left:18px"><li>Desde ahora, cada factura y nota crédito va a la DIAN y tiene validez legal.</li><li>Aplica a todos los puestos en cuanto recarguen.</li><li>Las facturas de prueba que ya existen no cambian.</li></ul></div>
+      <div class="f"><button class="btn">Cancelar</button><button class="btn p">Pasar a Producción</button></div></div></div>
+  </div>
+  <div><span class="tag antes">Volver a Pruebas · hoy</span>
+    <div class="frame scrim"><div class="dlg"><div class="t">¿Volver a Pruebas?</div><div class="b">
+      <div style="display:flex;gap:8px;align-items:center"><span class="badge ok">Producción</span><svg class="i"><use href="#arrow"/></svg><span class="badge warn">Pruebas · no van a la DIAN</span></div>
+      <p style="margin:0"><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si un técnico se lo pidió.</p></div>
+      <div class="f"><button class="btn">Cancelar</button><button class="btn d">Volver a Pruebas</button></div></div></div>
+  </div>
+  <div><span class="tag despues">Volver a Pruebas · propuesta</span>
+    <div class="frame scrim"><div class="dlg"><div class="t">¿Volver a Pruebas?</div><div class="b">
+      <div class="flow"><div class="tile prod from"><b>Producción</b><span>Con validez legal</span></div><svg class="i" style="width:20px;height:20px"><use href="#arrow"/></svg><div class="tile sbx"><b>Pruebas</b><span>Sin DIAN</span></div></div>
+      <div class="conseq"><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si un técnico se lo pidió.</div></div>
+      <div class="f"><button class="btn">Cancelar</button><button class="btn d">Volver a Pruebas</button></div></div></div>
+  </div>
+</div>
+<p class="note">Origen tenue (borde punteado) y destino pleno: se ve de dónde viene y a dónde va. El peligro («sin validez legal») va en un bloque con borde rojo, no en negrita suelta. Los textos no cambian.</p>
+
+<h2>A-05 · Teléfono y pantallas angostas</h2>
+<div class="pair">
+  <div><span class="tag despues">Pruebas · &lt; 640 px</span>
+    <div class="frame phone"><div class="nav px" style="padding:0 12px"><span class="brand">38 Plus</span><span class="sp"></span><span class="mode sbx"><svg class="i"><use href="#flask"/></svg>Pruebas</span></div>
+    <div class="strip px" style="padding:6px 12px"><span>Nada de lo que emita llega a la DIAN.</span></div><div class="body"><div class="ghost-rows"><i></i><i></i></div></div></div></div>
+  <div><span class="tag despues">Producción · &lt; 640 px</span>
+    <div class="frame phone"><div class="nav" style="padding:0 12px"><span class="brand">38 Plus</span><span class="sp"></span><span class="mode prod"><span class="dot"></span>Producción</span></div>
+    <div class="body"><div class="ghost-rows"><i></i><i></i></div></div></div></div>
+</div>
+
+<h2>Qué cambiaría en el código (si se aprueba)</h2>
+<div class="card"><div class="rule">
+<b>Archivos</b><span><code>EmissionModeTag.tsx</code> (chip y franja), <code>NavBar.tsx</code> (borde de 3 px según el modo), <code>CredentialsForm.tsx</code> (tarjetas y diálogo). Sin DDL, sin tocar APIs ni emisión.</span>
+<b>No cambia</b><span>Los textos de bloqueo, <code>data-mode</code> y <code>data-mode-strip</code> (los usan pruebas y capturas), la lógica de <code>emissionModeTag()</code>.</span>
+<b>Pruebas</b><span>Las de <code>EmissionModeTag</code> y de la ayuda que citan «Pruebas · no van a la DIAN» se actualizan si el nombre del chip cambia. Hoy el mockup lo acorta a «Pruebas · sin DIAN»: <b>decisión tuya</b>.</span>
+<b>Ayuda</b><span>Los términos «Pruebas / Producción» del glosario deben seguir saliendo literal en pantalla.</span>
+</div></div>
+</div>
+</body>
+</html>
