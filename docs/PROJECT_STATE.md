@@ -924,6 +924,11 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Tests:** `ayuda.test.ts` (RED confirmado: 2 fallos): ids admin con `usuarios`, nuevo test «porRevisar», lista de pendientes = `["pantalla:usuarios"]`.
 - **Gates:** `tsc` OK · `vitest` 252 archivos / 6105 tests OK (13 archivos y 190 omitidos, `.pg`) · `next build` OK.
 
+### Resolved — Plan MD
+
+#### MD0 y MD1 (2026-11-19)
+- Plan escrito y aprobado; mockup `docs/ui/mockups/23-modos.html` (+ `.png`) aprobado por Jean. Sin código tocado.
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1845,6 +1850,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan MD · MD0/MD1 ✅ (2026-11-19)
+- Plan **`docs/PLAN_MODOS_VISUAL.md` (MD0…MD4)** aprobado por Jean: dirección del mockup `23-modos.html` y nombre «Pruebas · sin DIAN». Solo UI (emisión, APIs y lógica del modo intactas). Prefijo `MD` registrado en la skill y en `docs/README.md`. Siguiente: **MD2 (Sonnet)** chip, franja, barra y pie del cajón; luego **MD3 (Sonnet, `/code-review high`)** Credenciales; **MD4** cierre con Playwright. `/clear` y `/subtarea MD2`.
 ### Plan AJ · AJ5 ✅ (2026-11-19) — cierre del plan AJ
 - Playwright en navegador real (admin, recepción, contraseña temporal; 1366/820/767/390 px; teclado): menú, secciones activas, redirecciones y foco OK. Ayuda: «Ajustes → Herramientas» en la rutina de administración; la pantalla «paneles» pasa a `porRevisar` hasta el «sí» de Jean. README, `MANTENIMIENTO.md` e `INVENTARIO.md` al día. Falta: revisión de Jean del menú y su «sí» al texto; luego «mergea». Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ4 ✅ (2026-11-19)

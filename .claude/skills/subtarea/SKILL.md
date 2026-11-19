@@ -21,6 +21,7 @@ está en el repo.
 | `U0`…`U4` | `docs/PLAN_USUARIOS_PANEL.md` | `### Resolved — Plan U` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas) · evidence gate §2 (U1, U2) · pendientes manuales §3 · preguntas §4 |
 | `UP0`…`UP5` | `docs/PLAN_USUARIOS_PULIDO.md` | `### Resolved — Plan UP` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas; `staffAdmin.ts` y `loginRateLimitStore.ts` no crecen) · evidence gate §2 (UP1, UP2) · pendientes manuales §3 · decisiones y preguntas §4 |
 | `EM0`…`EM3` | `docs/PLAN_EMISOR_AVATAR.md` | `### Resolved — Plan EM` | hallazgos §0 · diseño §1 · tareas §2 (archivos nuevos < 150 líneas; `InvoiceHistory.tsx` y `InvoiceSnapshotDrawer.tsx` no crecen) · preguntas §3. EM2 solo con el mockup `22-emisor.html` aprobado por Jean; el plan debe decir «aprobado por Jean». Sin DDL; la emisión no cambia |
+| `MD0`…`MD4` | `docs/PLAN_MODOS_VISUAL.md` | `### Resolved — Plan MD` | hallazgos §0 · diseño §1 · tareas §2 (archivos nuevos < 150 líneas; `CredentialsForm.tsx`, `NavBar.tsx`, `QuickEditDrawer.tsx` y `emissionModeState.ts` no crecen) · evidence gate §3 (MD3) · pendientes manuales §4 · decisiones §5. Mockup `23-modos.html` ya aprobado. Solo UI: la emisión, `src/app/api/**` y la lógica de `emissionModeTag()` no cambian; sin DDL; `data-mode`/`data-mode-strip` intactos; el flujo de confirmación de Credenciales no cambia |
 | `AJ0`…`AJ5` | `docs/PLAN_AJUSTES_REDISENO.md` | `### Resolved — Plan AJ` | hallazgos §0 · estructura §1 · tareas §2 (archivos nuevos < 150 líneas) · evidence gate §3 · pendientes manuales §4 · preguntas §5 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
@@ -63,6 +64,7 @@ Detente y dilo en una línea si alguna falla:
 | Postgres real | UP | UP1: el `.pg` (borrado con un login concurrente, orden IP→correo, doble «quitar bloqueo») es parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
 | Textos | UP | UP5: los textos de ayuda entran como `porRevisar` hasta el «sí» de Jean |
 | Orden y mockup | AJ | Cadena `AJ0→AJ1→AJ2→AJ3→AJ4→AJ5`. **AJ1 es el mockup `21-ajustes.html`: sin el «sí» de Jean, AJ2…AJ5 no empiezan.** Además, el plan AJ se ejecuta **después** de UP (UP5 ✅) |
+| Navegador | MD | MD4: la prueba en Playwright es parte del criterio. Si la app no arranca en la sesión (`/run`), «código listo, Playwright sin correr», no ✅ |
 | Navegador | AJ | AJ5: la prueba en Playwright es parte del criterio. Si la app no arranca en la sesión (`/run`), «código listo, Playwright sin correr», no ✅ |
 | Textos | PC | PC3 y PC7: los textos de ayuda entran como `porRevisar` y pasan a `aprobado` solo con el «sí» de Jean en esta sesión |
 | Medición | PC | PC10 solo agrega el id de instancia al log. Leer el log de Vercel lo hace Jean (§3 del plan); no declares cerrada la medición de `AUDIT_REPORT.md:1424` |
