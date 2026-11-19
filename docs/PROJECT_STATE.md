@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC5 ✅ (2026-11-19)
+- El formulario de Credenciales manda `expectedMode` = el modo que **leyó del servidor** al abrir (`null` si el GET devolvió el valor por defecto de 1970 = sin fila); nunca la copia de `localStorage`. Un 409 muestra el mensaje del servidor y recarga el modo vigente; sin lectura del servidor (503, red, respuesta ilegible) «Guardar» queda deshabilitado. Con esto ya se puede desplegar PC4. Detalle en el bloque «Plan PC · PC5» más abajo.
+
 ### Plan PC · PC4 ✅ (2026-11-19)
 - `PUT /api/emission-mode` exige `expectedMode` y compara bajo `SELECT … FOR UPDATE`. Si el modo guardado no coincide responde 409 `emission_mode_conflict` con `currentMode` y no escribe nada. `updated_at` lo pone el reloj del servidor. La auditoría guarda `from`/`to`. **No desplegar sin PC5:** el formulario actual no manda `expectedMode` y recibe 400. Detalle en el bloque «Plan PC · PC4» más abajo.
 
@@ -1828,6 +1831,14 @@ Siigo/Provet reales.
 - **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
 - **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
+
+### Plan PC · PC5 ✅ (2026-11-19)
+- **H-2, cliente:** `src/mappers/emissionModeExpected.ts` (nuevo, 50): `readServerExpectation` (respuesta del GET → modo a mostrar y `expectedMode`; `updatedAt` = `NO_ROW_UPDATED_AT` ⇒ `null`; ilegible ⇒ `null` y sin guardado), `buildModePutBody` y `modeSaveResult` (409 ⇒ mensaje del servidor, o uno propio en español, con `conflict: true`; lo demás delega en `modeSaveOutcome`). `page.tsx` (`src/app`) guarda `expectedMode` en estado solo desde el GET con `cache: "no-store"`, lo manda en el PUT, tras 409 vuelve a leer el servidor (modo y llaves configuradas) y no toca `localStorage` con el intento; tras un guardado correcto `expectedMode` pasa al modo guardado. `CredentialsForm` recibe `canSave` (falso ⇒ «Guardar» deshabilitado); el formulario se remonta con `key` `modo:expectedMode`, así el modo mostrado pasa al del servidor. Sin mockup: el 409 reusa el toast de error. `emissionOptionsStorage.ts` sin cambios (la copia local ya no alimenta el PUT).
+- **Tests (RED: 8 fallaban → GREEN):** `emissionModeExpected.test.ts` (nuevo, 8): fila `sandbox`/`production`, sin fila ⇒ `null`, ilegible; con la copia local en `production` y el servidor en `sandbox` el cuerpo lleva `sandbox`; `null` viaja como `null`; 409 con y sin mensaje; 200, red y 403 sin cambio. `CredentialsForm.test.ts`: «Guardar» deshabilitado sin lectura del servidor y habilitado con ella.
+- **Gates:** `tsc` limpio · `vitest` 241 archivos y 5948 pruebas pasan (12 archivos y 184 omitidos: los `.pg`) · `next build` OK. Sin `.pg` (PC5 es solo cliente). Sin `/code-review high` (la tabla del plan dice No). Sin Playwright: la página no se corrió en el navegador.
+- **Límite del cliente:** el sentinela de «sin fila» es el `updatedAt` de 1970 que devuelve el GET (`DEFAULT_CONFIG` de `route.ts`); si alguien cambia ese valor en el GET, hay que cambiar `NO_ROW_UPDATED_AT`. Ningún test lo ata a la ruta.
+- **`wc -l`:** `CredentialsForm.tsx` 240 → 240 (Δ 0) · `emissionOptionsStorage.ts` 223 → 223 · `emissionModeExpected.ts` 50 (nuevo) · `page.tsx` (`src/app`, fuera del límite).
+- **Siguiente:** PC6 (Sonnet, `/code-review high`).
 
 ### Barra: quién tiene la sesión abierta ✅ (2026-11-18)
 - La barra superior muestra «Nombre · Recepción/Administración» (y en el menú del celular). Cookie legible `vet_name` (solo presentación; la sesión sigue siendo la cookie HttpOnly). Una sesión abierta antes de este cambio no la tiene: no se pinta nada hasta volver a entrar. Detalle en `### Resolved — Barra: quién tiene la sesión`.

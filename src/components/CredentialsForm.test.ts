@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CredentialsForm, TestResult } from "@/components/CredentialsForm";
 
-const render = (initialMode: "sandbox" | "production", configured = false) =>
+const render = (initialMode: "sandbox" | "production", configured = false, canSave?: boolean) =>
   renderToStaticMarkup(
     createElement(CredentialsForm, {
       initialMode,
+      canSave,
       configuredMap: { partnerId: configured, username: configured },
       onSave: () => undefined,
       onTestConnection: async () => "ok" as const,
@@ -51,5 +52,12 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(renderToStaticMarkup(createElement(TestResult, { outcome: "rejected" }))).not.toContain("Redeploy");
     expect(renderToStaticMarkup(createElement(TestResult, { outcome: "unavailable" }))).not.toContain("Redeploy");
     expect(render("production")).not.toContain("Redeploy");
+  });
+
+  it("PC5: sin haber leído el modo del servidor, «Guardar» queda deshabilitado; con lectura, habilitado", () => {
+    const guardar = (html: string) => html.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? "";
+    expect(guardar(render("sandbox", false, false))).toContain(" disabled=\"\"");
+    expect(guardar(render("sandbox", false, true))).not.toContain(" disabled=\"\"");
+    expect(guardar(render("sandbox"))).not.toContain(" disabled=\"\"");
   });
 });
