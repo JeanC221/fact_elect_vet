@@ -1810,6 +1810,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan AJ · AJ0 ✅ (2026-11-19)
+- Registro del plan AJ (`docs/PLAN_AJUSTES_REDISENO.md`, aprobado por Jean) en la skill `subtarea`, en `docs/README.md` y en este estado. Solo documentación: sin código ni DDL. Gates verdes (tsc OK, vitest 255 archivos / 6181 tests OK, `.pg` omitidos, `next build` OK). Siguiente: **AJ1** (mockup `docs/ui/mockups/21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en el plan, §Estado de ejecución.
 ### Plan EM · EM3 ✅ (2026-11-19) — cierre del plan EM
 - Chapa de iniciales de quién emitió/anuló, en Historial y cajón (EM1 mockup aprobado, EM2 código). EM3 solo documentación: README sin cambios (no cita la columna), ayuda sin cambios. Gates verdes (tsc, vitest 6181, next build). Siguiente: **plan AJ, AJ1** (mockup `21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en «Resolved — Plan EM».
 ### Plan EM · EM2 ✅ (2026-11-19)
