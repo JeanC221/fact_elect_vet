@@ -273,8 +273,11 @@ No hay login compartido: cada persona entra con su cuenta. La primera se crea co
 ### Cuentas
 
 Las cuentas viven en `staff_users` (`docs/sql/SQL_T8_identidad.sql`). Un admin las gestiona desde la app, en
-**Ajustes → Usuarios** (`/settings/users`): crear, restablecer contraseña, desactivar, reactivar y cerrar sesiones. La
-contraseña temporal se muestra una sola vez. Roles: `admin` (Administración), `employee` (Recepción; `recepcion` es un
+**Ajustes → Usuarios** (`/settings/users`): crear, restablecer contraseña, desactivar, reactivar, cerrar sesiones,
+**Quitar bloqueo** (libera el freno de login de **ese correo**, nunca el de la IP de la clínica; auditado) y **Editar
+nombre** (solo el nombre de pantalla; el correo no se cambia). «Ocultar desactivadas» viene marcada. **No se borran
+usuarios**: sus facturas y la auditoría apuntan a la cuenta, así que desactivar es el único «eliminar». La contraseña
+temporal se muestra una sola vez; **Restablecer contraseña** también limpia el bloqueo de ese correo. Roles: `admin` (Administración), `employee` (Recepción; `recepcion` es un
 alias).
 
 **`scripts/usuarios.ts` es el respaldo de emergencia**: úselo solo si ningún admin puede entrar a la app (la primera
@@ -420,6 +423,7 @@ desbloquear sin motivo hace falta `absentProven`: dos búsquedas en Siigo con al
 
 | Síntoma | Causa / arreglo |
 | :--- | :--- |
+| Login bloqueado («demasiados intentos») | Se vence solo a los 15 min. Con urgencia: **Ajustes → Usuarios → Quitar bloqueo** (o **Restablecer contraseña**). Si nadie entra desde ese PC, el bloqueo es de la IP compartida: esperar los 15 min |
 | Login: «credenciales inválidas» | Contraseña mal, email desconocido o cuenta desactivada: se responde igual a propósito. Revisar en **Ajustes → Usuarios** (respaldo: `usuarios.ts listar`) |
 | «Recargue la página» al emitir (`emission_mode_mismatch`) | La pestaña tiene el modo viejo; recargar |
 | Toda emisión responde 503 | Falta una tabla o fila de `docs/sql/` (típicamente `app_settings`), o no hay tiempo de presupuesto |

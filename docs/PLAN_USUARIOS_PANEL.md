@@ -63,6 +63,6 @@ Sin DDL: `staff_users` y `audit_events` ya tienen todo. Gates de `.claude/CLAUDE
 | P-U1 | ¿Cómo se entrega la contraseña temporal? | **Se muestra una sola vez en pantalla** al administrador, que la entrega en persona o por un canal privado. No se envía por correo (no hay correo transaccional configurado; **No lo sé** si lo quieren) |
 | P-U2 | ¿Un administrador puede restablecer la contraseña de otro administrador? | **Sí**, con las mismas guardas; así no se depende de una sola persona |
 | P-U3 | ¿Se puede cambiar el rol de una cuenta existente (recepción ↔ administración)? | **No en este plan.** Hoy tampoco hay comando en el script; se crea otra cuenta o se pide después |
-| P-U4 | ¿Se pueden editar nombre y correo? | **No** (igual que hoy): se desactiva y se crea otra |
+| P-U4 | ¿Se pueden editar nombre y correo? | **No** (igual que hoy): se desactiva y se crea otra. **Revisada 2026-11-19 (Plan UP, D-UP2):** el nombre de pantalla sí se edita; el correo no |
 
 **Respuesta de Jean (2026-11-19): defaults de P-U1…P-U4 aprobados.**

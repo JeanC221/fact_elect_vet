@@ -287,3 +287,14 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 - Base legal del plazo de 3 días hábiles (por eso se llama alerta interna).
 - Texto exacto del aviso «Contraseña cambiada».
 - Si el panel de emisión bloquea por falta del comprobante de nota crédito.
+
+---
+
+# POR REVISAR · Usuarios, segunda parte (Plan UP · UP5) — falta el «sí» de Jean
+
+Glosario en `src/content/ayuda.ts` con `estado: "porRevisar"` (no se muestra al personal hasta que Jean lo apruebe); la
+pantalla `usuarios` los cita en `terminos`.
+
+- **Quitar bloqueo:** «Tras 5 claves malas la cuenta se bloquea 15 minutos y se libera sola. Este botón la libera ya; si nadie entra desde ese computador, espere los 15 minutos.»
+- **Editar nombre:** «Cambia solo el nombre que se ve en pantalla, no el correo. La persona lo ve nuevo al volver a entrar.» (H-9: la barra usa la cookie `vet_name`, que solo se escribe al iniciar sesión.)
+- **Ocultar desactivadas:** «Esconde las cuentas desactivadas para ver solo al personal activo. Desmárquela para verlas y reactivarlas.»

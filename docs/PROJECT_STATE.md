@@ -952,6 +952,12 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **`wc -l` antes → después:** `UsersTable` 76 → 77 · `UsersPanel` 87 → 108 · `staffUsersView` 87 → 112 · `staffAdminClient` 73 → 85 · `useStaffUsers` 101 → 120 · nuevo `UserRenameDialog` 68. Todos < 150.
 - **Pendiente de Jean:** prueba manual con cuenta de prueba (plan §3). Playwright no corrido.
 
+#### UP5 · Cierre: ayuda y README (2026-11-19)
+- **Qué:** `src/content/ayuda.ts`: 3 términos nuevos del glosario (`quitar-bloqueo`, `editar-nombre`, `ocultar-desactivadas`) con `estado: "porRevisar"` (no se muestran hasta el «sí» de Jean); la pantalla `usuarios` (aprobada, intacta en pasos/viñetas) los cita en `terminos`. Dicen lo medido: el bloqueo se vence a los 15 min, el de IP no lo toca el botón (H-1/P-UP3) y el nombre nuevo se ve al volver a entrar (H-9). README §Cuentas (acciones nuevas, «no se borran usuarios» = H-8 como decisión, `reset` limpia el bloqueo) y §7.6 (fila «Login bloqueado»). `docs/ayuda/TEXTOS.md` con los textos por revisar. P-U4 anotada como **revisada** en `PLAN_USUARIOS_PANEL.md`. `PROJECT_REQUIREMENTS.md` no cita el rename: sin cambio.
+- **Tests (RED confirmado: 2 fallos):** `ayuda.test.ts`: la lista de pendientes ahora son los 3 términos; estado `porRevisar`, citados por la pantalla y con 15 minutos / volver a entrar.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.167 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **Pendiente de Jean:** dar el «sí» a los 3 textos (pasan a `aprobado`) y la prueba manual de UP4 (plan §3).
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1787,6 +1793,8 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+### Plan UP · UP5 ✅ (2026-11-19)
+- **Plan UP completo en código y docs.** Ayuda de Usuarios (quitar bloqueo, editar nombre, ocultar desactivadas) entra como `porRevisar` hasta el «sí» de Jean; README §Cuentas y §7.6 actualizados; P-U4 revisada; H-8 (no borrar usuarios) queda como decisión. Siguiente: plan AJ (**AJ0**, luego AJ1 mockup `21-ajustes.html`, que necesita el «sí» de Jean). Detalle en «Resolved — Plan UP».
 
 ### Plan UP · UP4 ✅ (2026-11-19)
 - **Pantalla de Usuarios:** «Quitar bloqueo» (solo filas bloqueadas, insignia «Bloqueada hasta HH:mm»), «Editar nombre» (diálogo, solo cuentas activas) y casilla «Ocultar desactivadas · N ocultas» (activa por defecto, filtro local). Todo por `staffAdminClient`; emisión y servidor intactos. Siguiente: **UP5 (Haiku)**. Detalle en «Resolved — Plan UP».

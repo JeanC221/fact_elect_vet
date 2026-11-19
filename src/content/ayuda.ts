@@ -346,6 +346,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Si se perdió la contraseña temporal, pulse **Restablecer contraseña**: la anterior ya no sirve.",
       "Si nadie de Administración puede entrar, avise al técnico: tiene un respaldo de emergencia.",
     ],
+    terminos: ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"],
   },
 ];
 
@@ -387,6 +388,10 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "comprobante-cambio", termino: "Recargar", globo: "Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre.", estado: "aprobado", fiscal: true },
   // Plan PC · PC7 — por revisar: Jean lo aprueba en la sesión (docs/ayuda/TEXTOS.md). No se renderiza hasta entonces.
   { id: "usted-otro-puesto", termino: "Usted la tiene abierta", globo: "Es su propia sesión, abierta en otro computador. Ciérrela allá o siga aquí: si emite desde los dos, solo vale la primera.", estado: "aprobado", fiscal: false },
+  // Plan UP · UP5 — por revisar: Jean lo aprueba en la sesión (docs/ayuda/TEXTOS.md). No se renderizan hasta entonces.
+  { id: "quitar-bloqueo", termino: "Quitar bloqueo", globo: "Tras 5 claves malas la cuenta se bloquea 15 minutos y se libera sola. Este botón la libera ya; si nadie entra desde ese computador, espere los 15 minutos.", estado: "porRevisar", fiscal: false },
+  { id: "editar-nombre", termino: "Editar nombre", globo: "Cambia solo el nombre que se ve en pantalla, no el correo. La persona lo ve nuevo al volver a entrar.", estado: "porRevisar", fiscal: false },
+  { id: "ocultar-desactivadas", termino: "Ocultar desactivadas", globo: "Esconde las cuentas desactivadas para ver solo al personal activo. Desmárquela para verlas y reactivarlas.", estado: "porRevisar", fiscal: false },
   { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 
