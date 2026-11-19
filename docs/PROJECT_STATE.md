@@ -935,6 +935,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc` 0 · `vitest run` 258 archivos ✔ / 14 saltados, 6.224 tests ✔ · `env -u NODE_ENV npx next build` ✔.
 - **`wc -l` antes → después:** `EmissionModeTag.tsx` 90 → 111 (no estaba en H-7, < 150) · `NavBar.tsx` 167 → 167 · `QuickEditDrawer.tsx` 595 → 595 · `emissionModeState.ts` 203 → 203 · `globals.css` 43 → 71.
 
+#### MD3 · Credenciales: tarjetas y diálogo (2026-11-19)
+- **Qué:** `EmissionModeCards.tsx` (nuevo): dos tarjetas con encabezado de color + ícono, «¿Llega a la DIAN?» / «¿Tiene validez legal?» (Sí/No), pie corto y radio real «Usar Pruebas» / «Usar Producción» (`aria-labelledby`); «Modo actual» solo en `initialMode` (`aria-describedby`). `ModeChangeSummary.tsx` (nuevo): origen tenue con borde punteado → destino pleno. `CredentialsForm.tsx` los usa; `onSave`, la confirmación, el `PUT` y los textos de consecuencia no cambian.
+- **Tests (RED confirmado → verde):** `EmissionModeCards.test.ts` (nuevo), `CredentialsForm.test.ts` (ya no fija «no van a la DIAN»; fija «Usar …» y «Modo actual»). **No cubierto:** «sin confirmar no hay guardado» y el literal de la consecuencia (no hay Testing Library; el flujo del diálogo necesita jsdom + react-hook-form). El código de ese flujo no se tocó.
+- **`/code-review high`:** 4 hallazgos; 2 de accesibilidad y 1 test redundante corregidos; el test del diálogo queda **sin aplicar** (arriba).
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `CredentialsForm.tsx` 240 → 179 · `EmissionModeCards.tsx` 94 (nuevo) · `ModeChangeSummary.tsx` 25 (nuevo).
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1856,6 +1863,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan MD · MD3 ✅ (2026-11-19)
+- Credenciales: tarjetas de modo («¿Llega a la DIAN?» Sí/No, «Modo actual», radios «Usar Pruebas/Producción») y resumen origen → destino del diálogo; `CredentialsForm.tsx` 240 → 179. Confirmación, `onSave` y textos intactos. Falta (Jean): probar el cambio de modo en un entorno de pruebas. Siguiente: **MD4 (Sonnet)** cierre con Playwright. `/clear` y `/subtarea MD4`.
 ### Plan MD · MD2 ✅ (2026-11-19)
 - Chip por estado, franja con etiqueta y **Recargar**, borde superior de la barra y nombre «Pruebas · sin DIAN» (barra y pie del cajón). Falta (Jean): ver la barra en Pruebas y Producción en el preview. Siguiente: **MD3 (Sonnet, `/code-review high`)** Credenciales. `/clear` y `/subtarea MD3`.
 ### Plan MD · MD0/MD1 ✅ (2026-11-19)
