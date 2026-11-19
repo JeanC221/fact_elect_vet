@@ -86,7 +86,7 @@ Gates de `.claude/CLAUDE.md` en todas. «Δ ≤ 0» = el archivo, si ya pasa de 
 | PC4 | Opus | Sí | ✅ (`.pg` corrido en Postgres 16) | 2026-11-19 | este commit |
 | PC5 | Sonnet | No | ✅ | 2026-11-19 | este commit |
 | PC6 | Sonnet | Sí | ✅ (`.pg` corrido en Postgres 16) | 2026-11-19 | este commit |
-| PC7 | Sonnet | No | | | |
+| PC7 | Sonnet | No | ✅ (texto de ayuda `porRevisar`: falta el «sí» de Jean) | 2026-11-19 | este commit |
 | PC8 | Sonnet | Sí | | | |
 | PC9 | Opus | Sí | | | (solo con P-PC1 «sí») |
 | PC10 | Sonnet | No | | | |

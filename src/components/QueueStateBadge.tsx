@@ -6,9 +6,12 @@ import { formatQueueTime, type QueueStateWire } from "@/mappers/queueStateWire";
 export function queueStateDetail(queueState: QueueStateWire): string | null {
   // T8 (8.14): with a name, «En edición por <nombre>» replaces the role-only message; without one, as before.
   const editor = queueState.reason === "editing_elsewhere" ? queueState.editing?.name?.trim() : undefined;
+  // PC7: the same person on another PC. «En proceso» only says «usted»: the claim does not store the workstation (PC6), so «otro puesto» would be a guess.
+  const sameEditor = queueState.reason === "editing_elsewhere" && queueState.editing?.sameUser === true;
+  const sameAttempt = queueState.attemptSameUser === true;
   // M.6b: «Emitiendo · Andrea · desde 10:42»; without a name the server's message stands.
-  const doing = queueState.state === "EN_PROCESO" && queueState.attemptName ? ({ emitting: "Emitiendo", annulling: "Anulando" } as Record<string, string>)[queueState.reason ?? ""] : undefined;
-  const base = editor ? `En edición por ${editor}` : doing ? `${doing} · ${queueState.attemptName}` : queueState.message;
+  const doing = queueState.state === "EN_PROCESO" && (queueState.attemptName || sameAttempt) ? ({ emitting: "Emitiendo", annulling: "Anulando" } as Record<string, string>)[queueState.reason ?? ""] : undefined;
+  const base = sameEditor ? "Usted la tiene abierta en otro puesto" : editor ? `En edición por ${editor}` : doing ? `${doing} · ${sameAttempt ? "usted" : queueState.attemptName}` : queueState.message;
   if (!base) return null;
   if (doing) {
     const at = formatQueueTime(queueState.since);
@@ -59,7 +62,7 @@ export function queueStatusView(queueState: QueueStateWire | null | undefined): 
       const editor = queueState.editing?.name?.trim();
       const since = sinceNote(queueState);
       return {
-        label: editor ? `La está revisando ${editor}` : "La está revisando otro puesto",
+        label: queueState.editing?.sameUser === true ? "Usted la tiene abierta en otro puesto" : editor ? `La está revisando ${editor}` : "La está revisando otro puesto",
         tone: "warn",
         icon: "pencil",
         note: [since, "puede abrirla igual"].filter(Boolean).join(" · "),
@@ -68,7 +71,7 @@ export function queueStatusView(queueState: QueueStateWire | null | undefined): 
     }
     case "EN_PROCESO": {
       const verb = reason === "annulling" ? "Anulando" : "Emitiendo";
-      const who = queueState.attemptName?.trim();
+      const who = queueState.attemptSameUser === true ? "usted" : queueState.attemptName?.trim();
       return { label: who ? `${verb} · ${who}` : verb, tone: "info", icon: "loader", spin: true, note: sinceNote(queueState), technical: null };
     }
     case "FUERA_DE_CORTE":

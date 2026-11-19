@@ -100,6 +100,19 @@ describe("EditLockController", () => {
     expect(t.posts()).toHaveLength(1);
   });
 
+  it("PC7: the holder keeps `sameUser` only when the server sent a literal true", async () => {
+    const withSame = (sameUser: unknown): EditLockResponse => ({
+      ok: true,
+      data: { held: false, holder: { role: "employee", since: "2026-10-05T15:30:00.000Z", until: "2026-10-05T15:31:30.000Z", sameUser } },
+    });
+    for (const [sent, kept] of [[true, true], [false, undefined], ["true", undefined], [1, undefined], [undefined, undefined]] as const) {
+      const t = setup([withSame(sent)]);
+      t.controller.open("C-1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.controller.getSnapshot().holder?.sameUser).toBe(kept);
+    }
+  });
+
   it("another workstation holds it: status other with the holder, takeover re-posts", async () => {
     const t = setup([OTHER]);
     t.controller.open("C-1");

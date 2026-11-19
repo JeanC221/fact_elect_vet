@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC7 ✅ (2026-11-19)
+- La cola y el panel de edición dicen «**Usted** la tiene abierta en otro puesto» cuando el otro puesto es la misma persona (`sameUser`). En proceso dice «Emitiendo · usted» / «Anulando · usted», **sin** «otro puesto» (el claim no guarda el puesto; desvío deliberado de la fila del plan, que pedía «desde otro puesto»). El texto de ayuda nuevo queda `porRevisar`: **Jean debe aprobarlo** (`usted-otro-puesto`). Detalle en el bloque «Plan PC · PC7» más abajo.
+
 ### Plan PC · PC6 ✅ (2026-11-19)
 - La cola y el bloqueo de edición dicen si la persona de la sesión es la misma que la del bloqueo o del intento en curso (`sameUser`, `attemptSameUser`). Se calcula en el mismo SELECT; nunca sale un id. **Ojo para PC7:** el claim no guarda el puesto, así que `attemptSameUser` es verdadero también en el mismo PC; no se puede escribir «desde otro puesto» a partir de él. Detalle en el bloque «Plan PC · PC6» más abajo.
 
@@ -1834,6 +1837,13 @@ Siigo/Provet reales.
 - **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
 - **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
+
+### Plan PC · PC7 ✅ (2026-11-19)
+- **H-3b, textos:** `EditLockNotice.editLockMessage`: con `holder.sameUser` verdadero, «Usted la tiene abierta en otro puesto desde HH:MM» (estado `other`) y «Usted la tomó en otro puesto desde HH:MM» (`lost`); no se muestra el nombre propio en tercera persona. `QueueStateBadge`: `queueStatusView` y `queueStateDetail` dicen «Usted la tiene abierta en otro puesto» con `editing.sameUser`, y «Emitiendo · usted» / «Anulando · usted» con `attemptSameUser` (solo «usted»: el claim no guarda el puesto, PC6). Falso o ausente ⇒ el texto de hoy; estado, tono e icono no dependen del campo. Archivo fuera de la fila del plan, necesario: `hooks/editLockController.ts` (`parseHolder` conserva `sameUser` solo si es el literal `true`; sin él el cliente nunca lo veía). Ayuda: término `usted-otro-puesto` `porRevisar` (`ayuda.ts`, `TEXTOS.md`); no se renderiza hasta que Jean diga «sí».
+- **Tests (RED: 7 fallaban → GREEN):** `sameUserText.test.ts` (nuevo, 9: aviso con verdadero/falso/ausente, render, fila en edición, fila en proceso, ayuda `porRevisar` oculta en la cola); `editLockController.test.ts` (`sameUser` solo con `true` literal); `ayuda.test.ts` (`pendientesDeRevision()` = `["termino:usted-otro-puesto"]`).
+- **Gates:** `tsc` limpio · `vitest` 243 archivos y 5981 pruebas pasan (12 archivos y 186 omitidos: los `.pg`; PC7 no tiene `.pg`) · `next build` OK. Sin `/code-review high` (la tabla dice No). Sin Playwright.
+- **`wc -l`:** `EditLockNotice.tsx` 66 → 75 · `QueueStateBadge.tsx` 126 → 129 (ambos < 150 o ya sobre: `QueueStateBadge` queda en 129) · `ayuda.ts` 417 → 419 · `editLockController.ts` (src/hooks, fuera del límite) 233 → 235.
+- **Siguiente:** PC8 (Sonnet, `/code-review high`).
 
 ### Plan PC · PC6 ✅ (2026-11-19)
 - **H-3b, servidor:** `readQueueState(ids, deviceId, deadline, userId)`; `QUEUE_STATE_SQL` agrega `attempt_same_user` y `lock_same_user` (`COALESCE(x = $3::uuid, false)`, mismo SELECT). Un `userId` que no es uuid (`STAFF_ID_PATTERN`) o nulo ⇒ `$3` NULL ⇒ `false`. `LOCK_EDIT_LOCK_ROW_SQL` y `READ_EDIT_LOCK_HOLDER_SQL` agregan `same_user`; `holder.sameUser` sale en la respuesta de `POST /api/consultations/[id]/editing`. El mapper pone `editing.sameUser` (nunca verdadero si `mine`) y `attemptSameUser` (solo filas en curso). `crossQueueState` recibe `userId`; `consultations` y `queue-state` pasan `sessionUserId(guard.payload)`. `QueueStateWire.editing.sameUser` es opcional (el cliente lo tolera ausente). El claim, el estado fiscal y los archivos de claims no se tocaron.
