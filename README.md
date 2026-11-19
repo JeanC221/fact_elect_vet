@@ -229,7 +229,7 @@ npm run dev                  # http://localhost:3000
 ```
 
 No hay login compartido: cada persona entra con su cuenta. La primera se crea con `scripts/usuarios.ts`
-([Cuentas](#cuentas)) antes de abrir la app.
+([Cuentas](#cuentas)) antes de abrir la app; las demás, desde **Ajustes → Usuarios**.
 
 > **Cuidado con `.env.local`.** Con credenciales de Siigo de producción y la base de producción, una emisión local es una
 > factura real. Si se usan credenciales de producción para medir algo, se borran al terminar (C-19 del corte).
@@ -272,9 +272,14 @@ No hay login compartido: cada persona entra con su cuenta. La primera se crea co
 
 ### Cuentas
 
-Las cuentas viven en `staff_users` (`docs/sql/SQL_T8_identidad.sql`). No hay panel web: un admin las gestiona desde su
-máquina con `scripts/usuarios.ts`. Necesita `DATABASE_URL` y `SUPABASE_DB_CA_CERT`, y la salida tiene que ser una
-terminal. Roles: `admin`, `employee` (`recepcion` es un alias).
+Las cuentas viven en `staff_users` (`docs/sql/SQL_T8_identidad.sql`). Un admin las gestiona desde la app, en
+**Ajustes → Usuarios** (`/settings/users`): crear, restablecer contraseña, desactivar, reactivar y cerrar sesiones. La
+contraseña temporal se muestra una sola vez. Roles: `admin` (Administración), `employee` (Recepción; `recepcion` es un
+alias).
+
+**`scripts/usuarios.ts` es el respaldo de emergencia**: úselo solo si ningún admin puede entrar a la app (la primera
+cuenta, o todas bloqueadas). Comparte el servicio `src/services/staffAdmin.ts` con el panel, así que aplica las mismas
+guardas. Necesita `DATABASE_URL` y `SUPABASE_DB_CA_CERT`, y la salida tiene que ser una terminal.
 
 ```bash
 npx tsx scripts/usuarios.ts crear --email ana@clinica.co --nombre "Ana Pérez" --rol recepcion
@@ -288,7 +293,7 @@ npx tsx scripts/usuarios.ts listar
 - `crear` y `resetear` imprimen una contraseña temporal una sola vez. La persona la cambia en su primer login (10–128
   caracteres); hasta entonces, toda página la lleva a `/settings/password`.
 - Al cerrar T8 (2026-10-13) había **un solo `admin`**. Conviene un segundo para no depender de una persona
-  (`usuarios.ts listar` lo confirma).
+  (**Ajustes → Usuarios** lo muestra).
 
 ---
 
@@ -405,8 +410,9 @@ desbloquear sin motivo hace falta `absentProven`: dos búsquedas en Siigo con al
 ### 7.5 Rotación de credenciales
 
 - `JWT_SECRET`: se cambia en Vercel y se redespliega. Se invalidan todas las sesiones.
-- Contraseña de una persona o dispositivo perdido: la persona la cambia en `/settings/password`, o un admin corre
-  `usuarios.ts resetear` / `cerrar-sesiones`.
+- Contraseña de una persona o dispositivo perdido: la persona la cambia en `/settings/password`, o un admin usa
+  **Ajustes → Usuarios** (**Restablecer contraseña** / **Cerrar sesiones**). Sin admin que pueda entrar: `usuarios.ts
+  resetear` / `cerrar-sesiones` (respaldo de emergencia).
 - Llaves de Siigo y Provet: se regeneran en el proveedor, se actualizan las variables en Vercel y se redespliega. El
   token de Siigo vive en memoria y su clave incluye el hash de usuario:llave, así que no hay caché que limpiar.
 
@@ -414,7 +420,7 @@ desbloquear sin motivo hace falta `absentProven`: dos búsquedas en Siigo con al
 
 | Síntoma | Causa / arreglo |
 | :--- | :--- |
-| Login: «credenciales inválidas» | Contraseña mal, email desconocido o cuenta desactivada: se responde igual a propósito. Revisar con `usuarios.ts listar` |
+| Login: «credenciales inválidas» | Contraseña mal, email desconocido o cuenta desactivada: se responde igual a propósito. Revisar en **Ajustes → Usuarios** (respaldo: `usuarios.ts listar`) |
 | «Recargue la página» al emitir (`emission_mode_mismatch`) | La pestaña tiene el modo viejo; recargar |
 | Toda emisión responde 503 | Falta una tabla o fila de `docs/sql/` (típicamente `app_settings`), o no hay tiempo de presupuesto |
 | 409 `billing_start_missing` | Producción sin fecha de corte: Ajustes → «Inicio de la app» |

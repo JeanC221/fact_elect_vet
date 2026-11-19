@@ -37,7 +37,7 @@ Sin DDL: `staff_users` y `audit_events` ya tienen todo. Gates de `.claude/CLAUDE
 | U1 | Opus | Sí | ✅ | 2026-11-19 | este commit |
 | U2 | Opus | Sí | ✅ | 2026-11-19 | este commit |
 | U3 | Sonnet | No | ✅ | 2026-11-19 | este commit |
-| U4 | Haiku | No | | | |
+| U4 | Haiku | No | ✅ | 2026-11-19 | este commit |
 
 ## 2. Evidence gate (U1, U2: guardas nuevas)
 

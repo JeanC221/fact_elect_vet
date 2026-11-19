@@ -31,7 +31,7 @@ const FUENTES = archivos(SRC);
 const CODIGO = FUENTES.map((f) => readFileSync(f, "utf8")).join("\n");
 
 /** Pantallas cuya ayuda no cuelga de un botón propio: se leen en el panel de otra pantalla y en /ayuda. */
-const SOLO_EN_LA_GUIA = ["anular", "pagos"];
+const SOLO_EN_LA_GUIA = ["anular", "pagos", "usuarios"];
 
 const TODOS_LOS_TEXTOS = (): string[] => [
   ...DIA_RECEPCION,
@@ -47,7 +47,7 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
     const ids = PANTALLAS.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(pantallasDe("recepcion").map((p) => p.id)).toEqual(["cola", "facturar", "historial", "anular", "notas", "entrar"]);
-    expect(pantallasDe("admin").map((p) => p.id)).toEqual(["conexiones", "inicio", "credenciales", "catalogo", "paneles", "pagos"]);
+    expect(pantallasDe("admin").map((p) => p.id)).toEqual(["conexiones", "inicio", "credenciales", "catalogo", "paneles", "pagos", "usuarios"]);
   });
 
   it("toda pantalla (salvo las de la guía) tiene su botón «¿Cómo funciona?» montado en el código", () => {
@@ -68,6 +68,14 @@ describe("ayuda · cada pantalla tiene su ayuda", () => {
       expect(p.fallas.length, `${p.id} fallas`).toBeGreaterThanOrEqual(1);
       expect(p.fallas.length, `${p.id} fallas`).toBeLessThanOrEqual(3);
     }
+  });
+
+  it("usuarios: entra como «porRevisar» hasta el «sí» de Jean (U4) y cita los botones reales", () => {
+    const u = PANTALLAS.find((p) => p.id === "usuarios")!;
+    expect(u.audiencia).toBe("admin");
+    expect(u.estado).toBe("porRevisar");
+    expect(pendientesDeRevision()).toContain("pantalla:usuarios");
+    expect(u.pasos.join(" ")).toContain("Crear usuario");
   });
 
   it("pagos y formas de pago: escrita y aprobada (A2, Jean 2026-11-16)", () => {
@@ -148,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; PC3, PC7 y NC4 ya aprobados)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: solo «usuarios», U4; PC3, PC7 y NC4 ya aprobados)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:usuarios"]);
   });
 
   it("Plan PC · PC3: «Recargar» está aprobado y sale en la cola", () => {

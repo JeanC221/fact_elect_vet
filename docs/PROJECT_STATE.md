@@ -918,6 +918,12 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Sin correr en navegador:** la sesión no tiene la base ni las credenciales para entrar a la app; la pantalla se probó con `renderToStaticMarkup`. Jean la prueba con una cuenta de recepción de prueba (§3 del plan).
 - **`wc -l`:** `src/app/settings/page.tsx` 129 → 131 y `src/proxy.ts` 173 → 175 (ambos fuera del límite). Archivos nuevos: todos < 150.
 
+#### U4 · cierre (2026-11-19)
+- **Docs:** `README.md` (§3.1 inicio, «Cuentas», §7.5, §7.6) y `PROJECT_REQUIREMENTS.md` (T8) ahora dicen que las cuentas se gestionan en **Ajustes → Usuarios**; `scripts/usuarios.ts` queda como **respaldo de emergencia** (ningún admin puede entrar).
+- **Ayuda:** pantalla nueva `usuarios` en `src/content/ayuda.ts`, `estado: "porRevisar"` (no se muestra hasta el «sí» de Jean). No lleva `AyudaBoton` (U4 no toca componentes): va en `SOLO_EN_LA_GUIA`. `NOTA_PERSONAL_ADMIN` **no se cambió** (sigue diciendo que lo hace el técnico con el script): Jean decide su texto nuevo.
+- **Tests:** `ayuda.test.ts` (RED confirmado: 2 fallos): ids admin con `usuarios`, nuevo test «porRevisar», lista de pendientes = `["pantalla:usuarios"]`.
+- **Gates:** `tsc` OK · `vitest` 252 archivos / 6105 tests OK (13 archivos y 190 omitidos, `.pg`) · `next build` OK.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1753,6 +1759,9 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Plan U · U4 ✅ (2026-11-19)
+- **Cierre del plan U.** README y requisitos: las cuentas se gestionan en **Ajustes → Usuarios**; el script queda como respaldo de emergencia. Ayuda `usuarios` entra como `porRevisar` (pendiente del «sí» de Jean). Falta: probar el panel con una cuenta de prueba, aprobar el texto y su «mergea». Detalle en «Resolved — Plan U».
 
 ### Plan U · U3 ✅ (2026-11-19)
 - **Pantalla de usuarios.** `/settings/users` (solo administración) con tabla, cajón «Crear usuario», diálogo de contraseña temporal (una sola vez, «Copiar»), confirmación de desactivar y los mensajes de las guardas en español, con esqueleto de carga. Todo va por `staffAdminClient`; ningún componente llama a la API. Enlace «Usuarios» en Ajustes. Sin tocar emisión ni DDL. Falta probarla con una cuenta de prueba (Jean). Siguiente: **U4 (Haiku)**, el cierre: el script queda como respaldo de emergencia y los textos de ayuda entran como `porRevisar`. Detalle en «Resolved — Plan U».

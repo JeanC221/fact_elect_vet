@@ -326,6 +326,27 @@ export const PANTALLAS: AyudaPantalla[] = [
     nota: "No elija «Anticipo de clientes» ni «Clientes Extranjero»: van a otras cuentas contables.",
     terminos: ["factura-credito", "recibo-hecho"],
   },
+  {
+    // U4 — texto NUEVO, pendiente del «sí» de Jean (Plan U). No se muestra hasta pasar a «aprobado».
+    id: "usuarios",
+    audiencia: "admin",
+    titulo: "Usuarios",
+    estado: "porRevisar",
+    fiscal: false,
+    paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda al técnico.",
+    pasos: [
+      "En **Ajustes**, abra **Usuarios**.",
+      "Para una persona nueva, pulse **Crear usuario**, escriba su nombre y correo, y elija el rol.",
+      "Copie la **Contraseña temporal** y entréguesela en persona: no se vuelve a mostrar.",
+      "Si olvidó su clave, pulse **Restablecer contraseña** y entregue la nueva.",
+      "Si alguien se va, pulse **Desactivar**. Sus facturas y la auditoría se conservan.",
+    ],
+    fallas: [
+      "No se puede desactivar la propia cuenta ni a la última persona de Administración: cree otra primero.",
+      "Si se perdió la contraseña temporal, pulse **Restablecer contraseña**: la anterior ya no sirve.",
+      "Si nadie de Administración puede entrar, avise al técnico: tiene un respaldo de emergencia.",
+    ],
+  },
 ];
 
 export const GLOSARIO: AyudaTermino[] = [
