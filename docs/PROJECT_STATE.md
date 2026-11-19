@@ -1846,7 +1846,7 @@ Siigo/Provet reales.
 - **Evidence gate:** no hay guard sobre la emisión; solo se agrega un campo opcional a `detail` (jsonb, sin DDL). El `X-Puesto` lo declara el navegador (falsificable por un usuario con sesión): es informativo, no prueba.
 - **Tests:** `auditPuesto.test.ts` (nuevo), `withAudit.test.ts` (válido ⇒ `detail.puesto`; ausente/inválido ⇒ evento igual y respuesta idéntica), `apiClient.test.ts` (3 nuevas; 2 existentes pasan de `toEqual` a `toMatchObject` porque ahora el POST lleva `X-Puesto`).
 - **Gates:** `tsc` limpio · `vitest` 244 archivos y 5990 pruebas pasan (12 omitidos: `.pg`; PC8 no tiene `.pg`) · `next build` OK. `/code-review high`: 4 hallazgos `nit`; aplicados el guard de `window` y el `afterEach`; quedan (aceptados) el import service→hooks, que el plan nombra, y el carácter declarado del puesto.
-- **`wc -l`:** `apiClient.ts` 82 → 99 · `withAudit.ts` 132 → 131 · `auditEvent.ts` 829 → 829 · `auditPuesto.ts` nuevo 31 · `deviceIdStorage.ts` 50 (sin cambio).
+- **`wc -l`:** `apiClient.ts` 82 → 97 · `withAudit.ts` 132 → 131 · `auditEvent.ts` 829 → 829 · `auditPuesto.ts` nuevo 31 · `deviceIdStorage.ts` 50 (sin cambio).
 - **Siguiente:** PC10 (Sonnet).
 
 ### Plan PC · PC7 ✅ (2026-11-19)
