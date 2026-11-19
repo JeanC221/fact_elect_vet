@@ -1,6 +1,6 @@
 # Plan AJ — Rediseño de Ajustes (navegación lateral en vez de una columna larga)
 
-- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean**. Ejecución: `/subtarea AJ<n>` (prefijo `AJ` = *Ajustes*). **Se ejecuta después del plan UP** (`docs/PLAN_USUARIOS_PULIDO.md`): primero se termina Usuarios.
+- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean** (2026-11-19). Ejecución: `/subtarea AJ<n>` (prefijo `AJ` = *Ajustes*). **Se ejecuta después del plan UP** (`docs/PLAN_USUARIOS_PULIDO.md`): primero se termina Usuarios.
 - **Origen:** Jean (2026-11-19): «ese Ajustes en una sola columna larga lo veo raro». Hoy `/settings` apila 9 bloques y, aparte, 5 pantallas con su propio marco.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **No lo sé**.
 
