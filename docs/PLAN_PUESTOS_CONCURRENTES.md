@@ -63,7 +63,7 @@ Gates de `.claude/CLAUDE.md` en todas. «Δ ≤ 0» = el archivo, si ya pasa de 
 
 | # | Pregunta | Default |
 | :--- | :--- | :--- |
-| P-PC1 | ¿Se cambia el límite de login por cuenta compartida (PC9)? | **No.** 5 fallos/15 min por email es defensa de fuerza bruta y la solución correcta es una cuenta por persona (§3). PC9 no se hace |
+| P-PC1 | ¿Se cambia el límite de login por cuenta compartida (PC9)? | **No.** 5 fallos/15 min por email es defensa de fuerza bruta y la solución correcta es una cuenta por persona (§3). PC9 no se hace <br>**Respuesta de Jean (2026-11-19): No.** Cada cuenta es individual (una por persona); PC9 no aplica |
 | P-PC2 | ¿La cabecera `X-Puesto` (8 caracteres del id aleatorio del navegador) puede guardarse en la auditoría (PC8)? | Sí: no es IP ni dato personal; sin ella la auditoría no distingue PCs |
 | P-PC3 | ¿Cuántas corridas de medición (PC10) se esperan antes de decidir si hace falta un coordinador compartido? | Una semana de uso real; solo si se ven 429 de Siigo o más de 3 instancias por minuto |
 
@@ -88,6 +88,6 @@ Gates de `.claude/CLAUDE.md` en todas. «Δ ≤ 0» = el archivo, si ya pasa de 
 | PC6 | Sonnet | Sí | ✅ (`.pg` corrido en Postgres 16) | 2026-11-19 | este commit |
 | PC7 | Sonnet | No | ✅ (texto de ayuda `porRevisar`: falta el «sí» de Jean) | 2026-11-19 | este commit |
 | PC8 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
-| PC9 | Opus | Sí | | | (solo con P-PC1 «sí») |
+| PC9 | Opus | Sí | ⛔ No aplica: P-PC1 = No, cuentas individuales (Jean) | 2026-11-19 | este commit |
 | PC10 | Sonnet | No | | | |
 | PC11 | Haiku | No | | | |

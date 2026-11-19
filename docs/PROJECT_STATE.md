@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC9 ⛔ no aplica (2026-11-19)
+- Jean respondió P-PC1 = **No**: cada cuenta es individual (una por persona), así que el límite de login (5 fallos/15 min por email) no bloquea a otros puestos. `loginRateLimit.ts` no cambia; sin código ni tests. Siguiente: PC10.
+
 ### Plan PC · PC8 ✅ (2026-11-19)
 - La auditoría de emisión, NC parcial, anulación y toma de bloqueo guarda `detail.puesto` (8 primeros caracteres del id persistente del navegador). Falta o formato inválido ⇒ el evento se escribe igual sin él; la respuesta de la ruta no cambia. Sin IP ni dato personal, sin DDL. Detalle en el bloque «Plan PC · PC8» más abajo.
 
