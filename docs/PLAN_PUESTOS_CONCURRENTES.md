@@ -1,6 +1,6 @@
 # Plan PC — Puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs
 
-- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente de aprobación de Jean** (se ejecuta con los defaults de §4 cuando escriba «aprobado»). Ejecución: `/subtarea PC<n>`. Prefijo `PC` = *Puestos Concurrentes*; no confundir con las `M.*` de `AUDIT_REPORT.md` §16.
+- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean** (2026-11-19; defaults de §4: PC9 no se hace). Ejecución: `/subtarea PC<n>`. Prefijo `PC` = *Puestos Concurrentes*; no confundir con las `M.*` de `AUDIT_REPORT.md` §16.
 - **Origen:** auditoría de lectura del 2026-11-19 sobre emisión simultánea desde 2–3 PCs y una cuenta usada en 3 PCs. Sin ejecutar nada contra Siigo, Provet ni Postgres: los tests `*.pg.test.ts` existentes no se corrieron en esa auditoría.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **No lo sé**.
 
