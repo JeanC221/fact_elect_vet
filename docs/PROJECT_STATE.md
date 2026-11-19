@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC8 ✅ (2026-11-19)
+- La auditoría de emisión, NC parcial, anulación y toma de bloqueo guarda `detail.puesto` (8 primeros caracteres del id persistente del navegador). Falta o formato inválido ⇒ el evento se escribe igual sin él; la respuesta de la ruta no cambia. Sin IP ni dato personal, sin DDL. Detalle en el bloque «Plan PC · PC8» más abajo.
+
 ### Plan PC · PC7 ✅ (2026-11-19)
 - La cola y el panel de edición dicen «**Usted** la tiene abierta en otro puesto» cuando el otro puesto es la misma persona (`sameUser`). En proceso dice «Emitiendo · usted» / «Anulando · usted», **sin** «otro puesto» (el claim no guarda el puesto; desvío deliberado de la fila del plan, que pedía «desde otro puesto»). El texto de ayuda nuevo queda `porRevisar`: **Jean debe aprobarlo** (`usted-otro-puesto`). Detalle en el bloque «Plan PC · PC7» más abajo.
 
@@ -1837,6 +1840,14 @@ Siigo/Provet reales.
 - **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
 - **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
+
+### Plan PC · PC8 ✅ (2026-11-19)
+- **H-3c, puesto en la auditoría:** `apiRequest` manda `X-Puesto` (`puestoFromDeviceId(getDeviceId())`) en toda llamada no GET a `/api/` en navegador (cubre emisión, NC parcial, anulación y bloqueo; sin storage o sin `window` no manda nada). `withAudit` lo pasa por `withPuesto` (`src/mappers/auditPuesto.ts`, nuevo): `^[0-9a-f]{8}$` y solo en `invoice.emit`, `partial_credit_note.emit`, `annulment.emit`, `queue.edit_takeover`; `sanitizeDetail` admite la clave `puesto` solo en esos eventos. Si falta o no cumple, se devuelve el mismo objeto (sin clave `detail` nueva).
+- **Evidence gate:** no hay guard sobre la emisión; solo se agrega un campo opcional a `detail` (jsonb, sin DDL). El `X-Puesto` lo declara el navegador (falsificable por un usuario con sesión): es informativo, no prueba.
+- **Tests:** `auditPuesto.test.ts` (nuevo), `withAudit.test.ts` (válido ⇒ `detail.puesto`; ausente/inválido ⇒ evento igual y respuesta idéntica), `apiClient.test.ts` (3 nuevas; 2 existentes pasan de `toEqual` a `toMatchObject` porque ahora el POST lleva `X-Puesto`).
+- **Gates:** `tsc` limpio · `vitest` 244 archivos y 5990 pruebas pasan (12 omitidos: `.pg`; PC8 no tiene `.pg`) · `next build` OK. `/code-review high`: 4 hallazgos `nit`; aplicados el guard de `window` y el `afterEach`; quedan (aceptados) el import service→hooks, que el plan nombra, y el carácter declarado del puesto.
+- **`wc -l`:** `apiClient.ts` 82 → 99 · `withAudit.ts` 132 → 131 · `auditEvent.ts` 829 → 829 · `auditPuesto.ts` nuevo 31 · `deviceIdStorage.ts` 50 (sin cambio).
+- **Siguiente:** PC10 (Sonnet).
 
 ### Plan PC · PC7 ✅ (2026-11-19)
 - **H-3b, textos:** `EditLockNotice.editLockMessage`: con `holder.sameUser` verdadero, «Usted la tiene abierta en otro puesto desde HH:MM» (estado `other`) y «Usted la tomó en otro puesto desde HH:MM» (`lost`); no se muestra el nombre propio en tercera persona. `QueueStateBadge`: `queueStatusView` y `queueStateDetail` dicen «Usted la tiene abierta en otro puesto» con `editing.sameUser`, y «Emitiendo · usted» / «Anulando · usted» con `attemptSameUser` (solo «usted»: el claim no guarda el puesto, PC6). Falso o ausente ⇒ el texto de hoy; estado, tono e icono no dependen del campo. Archivo fuera de la fila del plan, necesario: `hooks/editLockController.ts` (`parseHolder` conserva `sameUser` solo si es el literal `true`; sin él el cliente nunca lo veía). Ayuda: término `usted-otro-puesto` `porRevisar` (`ayuda.ts`, `TEXTOS.md`); no se renderiza hasta que Jean diga «sí».

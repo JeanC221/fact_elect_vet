@@ -10,6 +10,7 @@ import type { ReconcileCode } from "@/mappers/claimReconciliation";
 import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
 import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
 import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "@/services/directEmission";
+import { puestoShape } from "@/mappers/auditPuesto";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -125,8 +126,7 @@ export const auditEventSchema = z.object({
   amount_cents: z.number().int().safe().nullable(),
   detail: z.record(z.string(), z.unknown()).nullable(),
   vercel_id: z.string().min(1).max(200).nullable(),
-  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared
-  // login, anonymous or system. 8.12 fills it on every other event.
+  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared login, anonymous or system.
   actor_user_id: z.string().regex(STAFF_ID_PATTERN).transform((id) => id.toLowerCase()).nullable(),
 });
 
@@ -143,7 +143,7 @@ function sanitizeDetail(event: string, raw: unknown): Record<string, unknown> | 
   const schema = (AUDIT_DETAIL_SCHEMAS as Record<string, z.ZodObject<Record<string, z.ZodType>>>)[event];
   if (!schema || typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const clean: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(schema.shape)) {
+  for (const [key, field] of Object.entries({ ...schema.shape, ...puestoShape(event) })) {
     if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
     const parsed = field.safeParse((raw as Record<string, unknown>)[key]);
     if (parsed.success && parsed.data !== undefined) clean[key] = parsed.data;

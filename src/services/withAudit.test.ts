@@ -85,6 +85,24 @@ describe("withAudit", () => {
     });
   });
 
+  it("PC8: a valid X-Puesto lands in detail.puesto; a missing or invalid one leaves the event and the response untouched", async () => {
+    const withDetail: AuditDescriber = (x) => ({ ...describeEcho(x)!, detail: { persisted: true } });
+    const run = async (headers: Record<string, string>) => {
+      const response = NextResponse.json({ code: "Accepted" });
+      const res = await withAudit(withDetail, async () => response)(post(adminCookie, headers));
+      await settle();
+      expect(res).toBe(response);
+    };
+    await run({ "x-puesto": "0a1b2c3d" });
+    expect(vi.mocked(writeAuditEvent).mock.calls[0][0].detail).toEqual({ persisted: true, puesto: "0a1b2c3d" });
+    for (const bad of [{}, { "x-puesto": "10.0.0.1" }, { "x-puesto": "ZZZZZZZZ" }] as Record<string, string>[]) {
+      vi.mocked(writeAuditEvent).mockClear();
+      await run(bad);
+      expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(writeAuditEvent).mock.calls[0][0].detail).toEqual({ persisted: true });
+    }
+  });
+
   it("the role comes from the session cookie", async () => {
     await withAudit(describeEcho, async () => NextResponse.json({}))(post(employeeCookie));
     await settle();
