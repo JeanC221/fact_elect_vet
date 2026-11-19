@@ -23,3 +23,9 @@ describe("ErrorBanner · avisos de conexión (Q-06)", () => {
   });
   it("sin onRetry no hay botón", () => expect(render(false)).not.toContain("Reintentar"));
 });
+
+describe("ErrorBanner · acción «Recargar» (PC3)", () => {
+  const stale = { code: "emission_setting_mismatch", message: "El comprobante o el vendedor de Ajustes cambió.", severity: "warning" as const, quickAction: "reload" as const, retryable: true };
+  const html = renderToStaticMarkup(createElement(ErrorBanner, { error: stale, retryAttempt: 0, maxRetries: 5, onQuickAction: () => {}, onDismiss: () => {} }));
+  it("muestra el botón Recargar", () => expect(html).toContain("Recargar"));
+});

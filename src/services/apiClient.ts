@@ -1,3 +1,6 @@
+import { getDeviceId } from "@/hooks/deviceIdStorage";
+import { puestoFromDeviceId } from "@/mappers/auditPuesto";
+
 /**
  * H-8 — thin `fetch` wrapper that removes only the boilerplate every one of
  * the 18 raw `fetch` call sites duplicated identically: header construction
@@ -68,6 +71,7 @@ export async function apiRequest<T = unknown>(
     if (!("Content-Type" in headers)) headers["Content-Type"] = "application/json";
   }
   if (options.idempotencyKey) headers["X-Idempotency-Key"] = options.idempotencyKey;
+  tagPuesto(path, options.method, headers);
 
   const res = await fetch(path, {
     method: options.method,
@@ -79,4 +83,15 @@ export async function apiRequest<T = unknown>(
   const data = (await res.json().catch(() => null)) as T | null;
   notifySessionExpired(res.status);
   return { ok: res.ok, status: res.status, data };
+}
+
+/** PC8 — mutating `/api` calls say which PC sent them (`X-Puesto`, audit only; never blocks or changes a request). */
+function tagPuesto(path: string, method: string | undefined, headers: Record<string, string>): void {
+  if (typeof window === "undefined" || !path.startsWith("/api/") || !method || method === "GET" || "X-Puesto" in headers) return;
+  try {
+    const puesto = puestoFromDeviceId(getDeviceId());
+    if (puesto) headers["X-Puesto"] = puesto;
+  } catch {
+    /* no storage, no window: the event is simply written without a puesto */
+  }
 }

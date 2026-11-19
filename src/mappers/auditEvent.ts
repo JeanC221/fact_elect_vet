@@ -10,6 +10,7 @@ import type { ReconcileCode } from "@/mappers/claimReconciliation";
 import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
 import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
 import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "@/services/directEmission";
+import { puestoShape } from "@/mappers/auditPuesto";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -79,7 +80,7 @@ export const AUDIT_DETAIL_SCHEMAS = {
   // `trigger`/`persistent` only on the reconciliation pass's repairs (6.12): `persistent` is what its backoff counts.
   "history.repair": z.object({ kind: shortText, trigger: z.enum(RECONCILE_TRIGGERS), persistent: bool }).partial().strict(),
   "config.catalog_mapping": z.object({ versionFrom: count, versionTo: count }).partial().strict(),
-  "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
+  "config.emission_mode": z.object({ from: z.enum(["sandbox", "production"]).nullable(), to: z.enum(["sandbox", "production"]) }).partial().strict(),
   // F.1 — the billing cutoff before and after the save (`from` null = there was none).
   "config.billing_start": z.object({ from: isoInstant.nullable(), to: isoInstant }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
@@ -125,8 +126,7 @@ export const auditEventSchema = z.object({
   amount_cents: z.number().int().safe().nullable(),
   detail: z.record(z.string(), z.unknown()).nullable(),
   vercel_id: z.string().min(1).max(200).nullable(),
-  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared
-  // login, anonymous or system. 8.12 fills it on every other event.
+  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared login, anonymous or system.
   actor_user_id: z.string().regex(STAFF_ID_PATTERN).transform((id) => id.toLowerCase()).nullable(),
 });
 
@@ -143,7 +143,7 @@ function sanitizeDetail(event: string, raw: unknown): Record<string, unknown> | 
   const schema = (AUDIT_DETAIL_SCHEMAS as Record<string, z.ZodObject<Record<string, z.ZodType>>>)[event];
   if (!schema || typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const clean: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(schema.shape)) {
+  for (const [key, field] of Object.entries({ ...schema.shape, ...puestoShape(event) })) {
     if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
     const parsed = field.safeParse((raw as Record<string, unknown>)[key]);
     if (parsed.success && parsed.data !== undefined) clean[key] = parsed.data;
@@ -238,6 +238,7 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   payment_mode_changed: { status: 409, outcome: "blocked" },
   missing_emission_setting: { status: 409, outcome: "blocked" },
   payment_mode_unavailable: { status: 503, outcome: "blocked" },
+  emission_setting_mismatch: { status: 409, outcome: "blocked" }, // Plan PC · PC2 — comprobante/vendedor vs the saved ones
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
   // Siigo POST answers them with 502 too, after the claim. (A failed
@@ -276,12 +277,11 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
 };
 
 function invoiceEmitOutcome(status: number, code: string | null): AuditOutcome {
-  // `requests_limit` has two statuses: the Provet 429 surfaces as 502 (row
-  // above, before the claim); a Siigo POST 429 keeps its 429 → claim released.
+  // Two statuses: `requests_limit` (Provet 429 → 502, row above; a Siigo POST 429 keeps its 429 → claim released) and
+  // `missing_emission_setting` (409 credit form, T6; 503 comprobante/vendedor absent, PC2 — both before the claim).
   if (status === 429 && code === "requests_limit") return "failed";
-  const rule = code !== null && Object.prototype.hasOwnProperty.call(INVOICE_EMIT_CODE_OUTCOMES, code)
-    ? INVOICE_EMIT_CODE_OUTCOMES[code]
-    : undefined;
+  if (status === 503 && code === "missing_emission_setting") return "blocked";
+  const rule = code !== null && Object.prototype.hasOwnProperty.call(INVOICE_EMIT_CODE_OUTCOMES, code) ? INVOICE_EMIT_CODE_OUTCOMES[code] : undefined;
   if (!rule) return "uncertain";
   const matches = rule.status === "4xx" ? status >= 400 && status < 500 : rule.status === status;
   return matches ? rule.outcome : "uncertain";
@@ -646,7 +646,7 @@ export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
 };
 export const EMISSION_MODE_REFUSALS: Readonly<Record<string, number>> = {
-  invalid_payload: 400,
+  invalid_payload: 400, emission_mode_conflict: 409, config_corrupt: 503, // PC4: both rolled back, nothing written
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
 };
 
@@ -691,12 +691,12 @@ function paymentModeChange(body: Record<string, unknown>): Record<string, unknow
 /** Plan D · D3b (§2.2): the «Facturar directo» switch before and after, only when the 200 shows a change. */
 const directEmissionChange = (b: Record<string, unknown>) => (!("previousDirectEmissionEnabled" in b) || b.previousDirectEmissionEnabled === b.directEmissionEnabled ? {} : { directEmissionFrom: b.previousDirectEmissionEnabled, directEmissionTo: b.directEmissionEnabled });
 
-/** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
+/** `config.emission_mode` (§7.2-A1, PC4): the mode before (`null` = no row) and after, as the 200 echoes them. */
 export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {
   const base = { event: "config.emission_mode", http_status: status };
   if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
   const body = asRecord(response);
-  if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { mode: body.mode } };
+  if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { from: body.previousMode, to: body.mode } };
   return describeConfigRefusal(EMISSION_MODE_REFUSALS, base, status, body);
 };
 

@@ -3819,8 +3819,8 @@ historial (`hasRows`, `hasLiveInvoice` = alguna fila no `Annulled`, `rejected` =
 
 **C. Identidad del bloqueo hoy y migración a T8.**
 - `editing_by` = **id de puesto**: 32 hex (UUID v4 sin guiones, como `generateIdempotencyKey`) generado una vez por
-  navegador y guardado en `localStorage` (`fact_vet.deviceId`). Dos pestañas del mismo navegador = mismo puesto
-  (no se avisan entre sí: es la misma persona). Lo envía el cliente en `X-Device-Id`; el servidor valida la forma
+  navegador y guardado en `localStorage` (`fact_vet.deviceId`). **[Obsoleto desde M.7: el bloqueo usa `getTabId`
+  (`deviceIdStorage.ts:21`), uno por carga de página; dos pestañas = dos puestos y se avisan.]** Lo envía el cliente en `X-Device-Id`; el servidor valida la forma
   (Zod) y **no** confía en él para nada fiscal: falsificarlo solo altera avisos.
 - `editing_role` lo pone el **servidor** desde el JWT (`admin` → `admin`, si no `employee`).
 - La UI nunca recibe el `editing_by` ajeno: solo `editing.mine` (comparado en el servidor), `role` y `until`.
@@ -3896,7 +3896,7 @@ historial (`hasRows`, `hasLiveInvoice` = alguna fila no `Annulled`, `rejected` =
 | El bloqueo expira a mitad de edición (red caída > 90 s, pestaña oculta) | El siguiente latido lo re-adquiere si nadie lo tomó; si otro lo tomó → aviso como arriba. La emisión no se ve afectada |
 | Se cierra el navegador / la pestaña | `pagehide` → `sendBeacon` de liberación; si no llega, expira en ≤ 90 s |
 | Emisión correcta | No se toca el bloqueo en la ruta fiscal; el drawer se cierra → `DELETE`. Aunque quedara, la fila pasa a FACTURADO (el claim domina) |
-| Mismo navegador, dos pestañas | Mismo puesto → sin aviso entre ellas (el claim sigue protegiendo) |
+| Mismo navegador, dos pestañas | **Desde M.7 son dos puestos (`getTabId`): se avisan entre sí.** El claim sigue protegiendo |
 | BD caída | Cola: estado `unavailable` + filtro por historial. Bloqueo: aviso «no se pudo comprobar». Emisión: falla en el claim como hoy |
 
 **G. Interacciones.**

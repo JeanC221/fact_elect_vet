@@ -1,9 +1,34 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+const { queryMock, releaseMock } = vi.hoisted(() => ({ queryMock: vi.fn(), releaseMock: vi.fn() }));
 vi.mock("@/services/db", () => ({
-  getPool: () => ({ query: queryMock }),
+  getPool: () => ({ query: queryMock, connect: async () => ({ query: queryMock, release: releaseMock }) }),
 }));
+
+/**
+ * Plan PC · PC4 — a one-row `credentials_config` behind the PUT's transaction,
+ * answering the statements by their SQL. `null` = no row. The server clock is
+ * `SERVER_NOW`, so a test can tell it apart from the body's `updatedAt`.
+ */
+const SERVER_NOW = new Date("2026-11-19T15:04:05.678Z");
+function fakeRow(initial: { mode: string; configured?: unknown } | null) {
+  const state = { row: initial ? { configured: {}, updated_at: new Date("2026-11-01T00:00:00Z"), ...initial } : null };
+  queryMock.mockImplementation(async (sql: string, params: unknown[] = []) => {
+    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rowCount: 0, rows: [] };
+    if (/INSERT INTO credentials_config/.test(sql)) {
+      if (state.row) return { rowCount: 0, rows: [] };
+      state.row = { mode: params[0] as string, configured: JSON.parse(params[1] as string), updated_at: SERVER_NOW };
+      return { rowCount: 1, rows: [state.row] };
+    }
+    if (/FOR UPDATE/.test(sql)) return state.row ? { rowCount: 1, rows: [{ mode: state.row.mode }] } : { rowCount: 0, rows: [] };
+    if (/^UPDATE credentials_config/.test(sql)) {
+      state.row = { mode: params[0] as string, configured: JSON.parse(params[1] as string), updated_at: SERVER_NOW };
+      return { rowCount: 1, rows: [state.row] };
+    }
+    throw new Error(`SQL inesperado en el fake: ${sql}`);
+  });
+  return state;
+}
 
 /**
  * Task 3.7 — the audit side of the route (same harness as the claim routes).
@@ -90,6 +115,10 @@ const validConfig = {
   updatedAt: "2026-08-31T00:00:00.000Z",
 };
 
+/** PC4 — the PUT body: the config plus the mode the admin's screen showed. */
+const putBody = { ...validConfig, expectedMode: "sandbox" as const };
+const savedConfig = { ...validConfig, updatedAt: SERVER_NOW.toISOString(), previousMode: "sandbox" };
+
 const DEFAULT_CONFIG = { mode: "sandbox", configured: {}, updatedAt: "1970-01-01T00:00:00.000Z" };
 
 function rowOf(config: typeof validConfig) {
@@ -98,6 +127,7 @@ function rowOf(config: typeof validConfig) {
 
 beforeEach(() => {
   queryMock.mockReset();
+  releaseMock.mockReset();
 });
 
 describe("GET /api/emission-mode", () => {
@@ -155,39 +185,108 @@ describe("GET /api/emission-mode", () => {
 });
 
 describe("PUT /api/emission-mode", () => {
-  it("validates and overwrites the shared config on success", async () => {
-    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
-    const req = authed("http://localhost/api/emission-mode", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validConfig),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
+  const send = (body: unknown) => PUT(authed("http://localhost/api/emission-mode", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+
+  it("PC4 — matching expectedMode: writes in one transaction under FOR UPDATE with the server's clock", async () => {
+    fakeRow({ mode: "sandbox" });
+    const res = await send(putBody);
     expect(res.status).toBe(200);
-    expect(json).toEqual(validConfig);
-    expect(queryMock).toHaveBeenCalledWith(
-      expect.stringMatching(/INSERT INTO credentials_config/),
-      [validConfig.mode, JSON.stringify(validConfig.configured), validConfig.updatedAt],
-    );
+    expect(await res.json()).toEqual(savedConfig);
+    const sqls = queryMock.mock.calls.map(([sql]) => String(sql));
+    expect(sqls[0]).toBe("BEGIN");
+    expect(sqls.at(-1)).toBe("COMMIT");
+    expect(sqls.some((q) => /SELECT mode FROM credentials_config WHERE id = 1 FOR UPDATE/.test(q))).toBe(true);
+    const update = queryMock.mock.calls.find(([sql]) => /^UPDATE credentials_config/.test(String(sql)));
+    expect(update?.[0]).toMatch(/updated_at = date_trunc\('milliseconds', now\(\)\)/);
+    // The body's updatedAt is accepted and ignored: it is never a parameter.
+    expect(update?.[1]).toEqual([validConfig.mode, JSON.stringify(validConfig.configured)]);
+    expect(releaseMock).toHaveBeenCalled();
+  });
+
+  it("PC4 — a body without expectedMode is a 400, before the database", async () => {
+    const res = await send(validConfig);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("PC4 — an expectedMode outside the enum is a 400", async () => {
+    expect((await send({ ...validConfig, expectedMode: "prod" })).status).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("PC4 — the body's updatedAt is optional (accepted and ignored)", async () => {
+    fakeRow({ mode: "sandbox" });
+    const { updatedAt: _ignored, ...withoutClock } = putBody;
+    const res = await send(withoutClock);
+    expect(res.status).toBe(200);
+    expect((await res.json()).updatedAt).toBe(SERVER_NOW.toISOString());
+  });
+
+  it("PC4 — stale expectedMode ⇒ 409 emission_mode_conflict naming the mode in force; the row is intact and the transaction rolled back", async () => {
+    const state = fakeRow({ mode: "production" });
+    const res = await send({ ...validConfig, mode: "sandbox", expectedMode: "sandbox" });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body).toEqual({
+      error: { code: "emission_mode_conflict", message: expect.stringContaining("Producción") },
+      currentMode: "production",
+    });
+    expect(state.row?.mode).toBe("production");
+    const sqls = queryMock.mock.calls.map(([sql]) => String(sql));
+    expect(sqls).toContain("ROLLBACK");
+    expect(sqls).not.toContain("COMMIT");
+    expect(sqls.some((q) => /^UPDATE/.test(q))).toBe(false);
+  });
+
+  it("PC4 — no row + expectedMode null ⇒ 200, the row is created (previousMode null)", async () => {
+    const state = fakeRow(null);
+    const res = await send({ ...validConfig, expectedMode: null });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ...savedConfig, previousMode: null });
+    expect(state.row?.mode).toBe("production");
+    const insert = queryMock.mock.calls.find(([sql]) => /INSERT INTO credentials_config/.test(String(sql)));
+    expect(insert?.[0]).toMatch(/ON CONFLICT \(id\) DO NOTHING/);
+  });
+
+  it("PC4 — no row + expectedMode 'sandbox' ⇒ 409 (currentMode null), nothing created", async () => {
+    fakeRow(null);
+    const res = await send(putBody);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { code: "emission_mode_conflict" }, currentMode: null });
+    expect(queryMock.mock.calls.map(([sql]) => String(sql))).toContain("ROLLBACK");
+  });
+
+  it("PC4 — a row + expectedMode null ⇒ 409 with the mode in force", async () => {
+    fakeRow({ mode: "sandbox" });
+    const res = await send({ ...validConfig, expectedMode: null });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ currentMode: "sandbox" });
+  });
+
+  it("PC4 — a stored mode outside the enum ⇒ 503 config_corrupt, nothing written", async () => {
+    const state = fakeRow({ mode: "nope" });
+    const res = await send(putBody);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("config_corrupt");
+    expect(state.row?.mode).toBe("nope");
   });
 
   it("returns 400 for a schema-invalid config without touching the database", async () => {
-    const req = authed("http://localhost/api/emission-mode", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "nope" }),
-    });
-    const res = await PUT(req);
+    const res = await send({ mode: "nope" });
     expect(res.status).toBe(400);
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it("returns 500 when the write fails", async () => {
+  it("returns 500 when the write fails, and the connection is discarded", async () => {
     queryMock.mockRejectedValue(new Error("connection terminated"));
-    const req = authed("http://localhost/api/emission-mode", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validConfig),
-    });
-    const res = await PUT(req);
+    const res = await send(putBody);
     expect(res.status).toBe(500);
     // F-02 — the raw database text stays in the server log.
     expect((await res.json()).error.message).not.toContain("connection terminated");
+    expect(releaseMock).toHaveBeenCalledWith(true);
   });
 
   it("F-02 — a body that is not JSON is a 400 in Spanish, not a 500 with the parser's English text", async () => {
@@ -243,20 +342,40 @@ describe("GET/PUT /api/emission-mode — role asymmetry enforced by the handler 
 /** Task 3.7 (§7.2-A1) — the events `PUT /api/emission-mode` writes after answering. */
 describe("PUT /api/emission-mode — config audit events", () => {
 
-  const put = (body: unknown = validConfig, cookie = sessionCookie) =>
+  const put = (body: unknown = putBody, cookie = sessionCookie) =>
     PUT(requestWithCookie("http://localhost/api/emission-mode", cookie, {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     }));
 
-  it("saves: same 200 body, event with the mode in force and nothing else", async () => {
-    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+  it("saves: same 200 body, event with the mode before and after and nothing else", async () => {
+    fakeRow({ mode: "sandbox" });
     const res = await put();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(validConfig);
+    expect(await res.json()).toEqual(savedConfig);
     expect(await auditedEvents()).toEqual([{
       event: "config.emission_mode", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
-      detail: { mode: "production" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
+      detail: { from: "sandbox", to: "production" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
+  });
+
+  it("PC4 — first save on an empty table: from null", async () => {
+    fakeRow(null);
+    expect((await put({ ...validConfig, expectedMode: null })).status).toBe(200);
+    expect((await auditedEvents())[0]).toMatchObject({ outcome: "ok", detail: { from: null, to: "production" } });
+  });
+
+  it("PC4 — 409 emission_mode_conflict → blocked, no mode recorded", async () => {
+    fakeRow({ mode: "production" });
+    expect((await put()).status).toBe(409);
+    const [event] = await auditedEvents();
+    expect(event).toEqual(expect.objectContaining({ outcome: "blocked", http_status: 409, code: "emission_mode_conflict" }));
+    expect(event).not.toHaveProperty("detail");
+  });
+
+  it("PC4 — 503 config_corrupt (rolled back) → blocked", async () => {
+    fakeRow({ mode: "nope" });
+    expect((await put()).status).toBe(503);
+    expect((await auditedEvents())[0]).toEqual(expect.objectContaining({ outcome: "blocked", http_status: 503, code: "config_corrupt" }));
   });
 
   it("400 invalid payload → blocked, no mode recorded, no database", async () => {
@@ -298,9 +417,9 @@ describe.each(["throws", "hangs"] as const)("PUT /api/emission-mode — audit wr
   });
 
   it("answers exactly as without the audit", async () => {
-    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    fakeRow({ mode: "sandbox" });
     const res = await PUT(requestWithCookie("http://localhost/api/emission-mode", sessionCookie, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validConfig),
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(putBody),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ mode: "production" });

@@ -22,7 +22,8 @@ import {
   type CredentialsConfig,
   type EnvironmentMode,
 } from "@/mappers/credentials";
-import { emissionModeTag, modeSaveOutcome } from "@/mappers/emissionModeState";
+import { emissionModeTag } from "@/mappers/emissionModeState";
+import { buildModePutBody, modeSaveResult, readServerExpectation } from "@/mappers/emissionModeExpected";
 import { apiRequest } from "@/services/apiClient";
 
 const STORAGE_KEY = "fact_vet.credentialsConfig";
@@ -42,38 +43,44 @@ export default function CredentialsPage() {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
   const [readWarning, setReadWarning] = useState(false);
+  // PC5 (H-2): lo que el servidor tenía al leer (`null` = sin fila). `undefined` = no se pudo leer: «Guardar» queda deshabilitado.
+  // Nunca sale de la copia de localStorage.
+  const [expectedMode, setExpectedMode] = useState<EnvironmentMode | null | undefined>(undefined);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const { ok, status, data } = await apiRequest("/api/emission-mode");
-        if (status === 503) {
-          // Storage read genuinely failed — do NOT treat this as "confirmed
-          // sandbox". Fall through to the local cache below and warn.
-          setReadWarning(true);
-        } else if (ok) {
-          const parsed = parseCredentialsConfig(JSON.stringify(data));
-          setMode(parsed.mode);
-          setConfigured(parsed.configured);
-          window.localStorage.setItem(STORAGE_KEY, serializeCredentialsConfig(parsed));
-          setLoaded(true);
-          return;
-        }
-      } catch { /* network error → fall back to local cache below */ }
-      const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        try {
-          const parsed = parseCredentialsConfig(stored);
-          setMode(parsed.mode);
-          setConfigured(parsed.configured);
-        } catch {
-          // corrupt blob → keep seeded sandbox defaults
-        }
+  // Lee el modo del servidor. Tras un 409 se vuelve a llamar para mostrar el modo vigente.
+  const loadFromServer = useCallback(async () => {
+    try {
+      const { ok, status, data } = await apiRequest("/api/emission-mode", { cache: "no-store" });
+      const read = ok ? readServerExpectation(data) : null;
+      if (status === 503) {
+        // Storage read genuinely failed — do NOT treat this as "confirmed
+        // sandbox". Fall through to the local cache below and warn.
+        setReadWarning(true);
+      } else if (read) {
+        setReadWarning(false);
+        setMode(read.mode);
+        setConfigured(read.config.configured);
+        setExpectedMode(read.expectedMode);
+        window.localStorage.setItem(STORAGE_KEY, serializeCredentialsConfig(read.config));
+        setLoaded(true);
+        return;
       }
-      setLoaded(true);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    } catch { /* network error → fall back to local cache below */ }
+    setExpectedMode(undefined); // sin lectura del servidor no hay `expectedMode`: «Guardar» queda deshabilitado
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      try {
+        const parsed = parseCredentialsConfig(stored);
+        setMode(parsed.mode);
+        setConfigured(parsed.configured);
+      } catch {
+        // corrupt blob → keep seeded sandbox defaults
+      }
+    }
+    setLoaded(true);
   }, []);
+
+  useEffect(() => { void loadFromServer(); }, [loadFromServer]);
 
   const handleSave = useCallback(
     async (values: Credentials, nextMode: EnvironmentMode) => {
@@ -91,19 +98,23 @@ export default function CredentialsPage() {
       // Only a 2xx from the server counts: the mode lives in Postgres, and a
       // toast claiming "Producción" after a failed PUT is how a cutover goes
       // wrong silently. Nothing local changes unless the server stored it.
+      if (expectedMode === undefined) return; // el botón ya está deshabilitado; defensa de la ruta del servidor
       const response = await apiRequest("/api/emission-mode", {
         method: "PUT",
-        body: serializeCredentialsConfig(config),
+        body: buildModePutBody(config, expectedMode),
       }).catch(() => null);
-      const outcome = modeSaveOutcome(response, nextMode);
+      const outcome = modeSaveResult(response, nextMode);
       if (outcome.saved) {
         window.localStorage.setItem(STORAGE_KEY, serializeCredentialsConfig(config));
         setMode(nextMode);
         setConfigured(nextConfigured);
+        setExpectedMode(nextMode);
+      } else if (outcome.conflict) {
+        await loadFromServer(); // PC5: 409 ⇒ mostrar el modo vigente del servidor; nada local cambia con el intento
       }
       setToast({ ok: outcome.saved, text: outcome.message });
     },
-    [configured],
+    [configured, expectedMode, loadFromServer],
   );
 
   // Live credential validation: POSTs values to /api/credentials/health (never persisted).
@@ -159,7 +170,7 @@ export default function CredentialsPage() {
         )}
         <section className="w-full max-w-[640px] rounded-md border border-grid-line bg-pure-white p-4">
           {loaded ? (
-            <CredentialsForm initialMode={mode} configuredMap={configured} onSave={handleSave} onTestConnection={handleTestConnection} />
+            <CredentialsForm key={`${mode}:${expectedMode}`} initialMode={mode} canSave={expectedMode !== undefined && !readWarning} configuredMap={configured} onSave={handleSave} onTestConnection={handleTestConnection} />
           ) : (
             <div aria-busy="true" className="space-y-3">
               <p role="status" className="flex items-center gap-2 text-[13px] text-muted">

@@ -43,9 +43,10 @@ export async function crossQueueState(
   deadline: Deadline,
   cutoffOf: CutoffLookup,
   logTag: string,
+  userId: string | null = null,
 ): Promise<QueueStateCross> {
   try {
-    const { serverNow, rows, billingStartAt: cutoff } = await readQueueState(ids, deviceId, deadline);
+    const { serverNow, rows, billingStartAt: cutoff } = await readQueueState(ids, deviceId, deadline, userId);
     // No ids → no query → no clock, and nothing to age.
     if (!serverNow) return { states: new Map(), serverNow: null };
     const minAgeMinutes = minAgeMinutesSetting();

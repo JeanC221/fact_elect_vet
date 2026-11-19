@@ -63,6 +63,7 @@ import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { CREDIT_PAYMENT_LABEL } from "@/mappers/paymentMode";
 import { checkPayloadPaymentMode, parsePaymentModeSetting } from "@/mappers/paymentModeCheck";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
+import { checkPayloadDocumentSeller, type SavedEmissionSettings } from "@/mappers/payloadSettingsGuard";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
@@ -91,17 +92,26 @@ export const maxDuration = 300;
  * Plan D · D3b — and the Ajustes switch for «Facturar directo»: on only when
  * the column is exactly `true`. No row, NULL, absent or anything else = off
  * (fail-closed: only `origin: "direct"` reads it; the drawer never does).
+ *
+ * Plan PC · PC2 — and the saved comprobante and seller, unparsed, for
+ * `checkPayloadDocumentSeller` (`null` = no row: the check refuses it).
  */
 async function readCatalogMapping(): Promise<{
   payments: PaymentMapping[];
   items: ItemMapping[] | null;
   paymentMode: ReturnType<typeof parsePaymentModeSetting>;
   directEmission: boolean;
+  emissionSettings: SavedEmissionSettings;
 }> {
-  const result = await getPool().query<{ payments: unknown; items: unknown; invoice_payment_mode: unknown; credit_payment_type_id: unknown; direct_emission_enabled: unknown }>(
-    "SELECT payments, items, invoice_payment_mode, credit_payment_type_id, direct_emission_enabled FROM catalog_mapping WHERE id = 1",
+  const result = await getPool().query<{
+    payments: unknown; items: unknown; invoice_payment_mode: unknown; credit_payment_type_id: unknown; direct_emission_enabled: unknown;
+    document_type_id: unknown; seller_id: unknown;
+  }>(
+    "SELECT payments, items, invoice_payment_mode, credit_payment_type_id, direct_emission_enabled, document_type_id, seller_id FROM catalog_mapping WHERE id = 1",
   );
-  if (result.rowCount === 0) return { payments: [], items: [], paymentMode: parsePaymentModeSetting(undefined), directEmission: false };
+  if (result.rowCount === 0) {
+    return { payments: [], items: [], paymentMode: parsePaymentModeSetting(undefined), directEmission: false, emissionSettings: null };
+  }
   const payments = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
   if (!payments.success) {
     console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
@@ -113,6 +123,7 @@ async function readCatalogMapping(): Promise<{
     items: items.success ? items.data : null,
     paymentMode: parsePaymentModeSetting(result.rows[0]),
     directEmission: directEmissionSetting(result.rows[0].direct_emission_enabled),
+    emissionSettings: { documentTypeId: result.rows[0].document_type_id, sellerId: result.rows[0].seller_id },
   };
 }
 
@@ -743,7 +754,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // without the database there would be no claim either, so a failure here
     // is a clean 503 with nothing sent. P4/A2 T6 — the same read decides the
     // payment mode (below) and blocks the emission: never make it fail-open.
-    const { payments: paymentMappings, items: itemMappings, paymentMode: savedPaymentMode, directEmission } = await readCatalogMapping().catch((dbErr: unknown) => {
+    const { payments: paymentMappings, items: itemMappings, paymentMode: savedPaymentMode, directEmission, emissionSettings } = await readCatalogMapping().catch((dbErr: unknown) => {
       throw new CatalogMappingUnavailableError(dbErr);
     });
 
@@ -751,6 +762,20 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // flips in Ajustes: off ⇒ E.2's own 409, before the claim and before Siigo
     // (nothing held, no Idempotency-Key spent). The drawer never reads it.
     if (origin === "direct" && !directEmission) return directEmissionDisabled();
+
+    // Plan PC · PC2 (H-1) — the comprobante and the seller are the server's
+    // too: the payload was built from a mapping polled every ≤ 60 s, so a PC
+    // can still carry the ones an admin just replaced in Ajustes. Before the
+    // claim and before Siigo's auth: nothing held, no Idempotency-Key spent.
+    // Saved row absent or unreadable ⇒ 503, like the payment mode below.
+    const settingsCheck = checkPayloadDocumentSeller(payload, emissionSettings);
+    if (!settingsCheck.ok) {
+      console.error(`[invoices] ${settingsCheck.code}: comprobante o vendedor del payload contra catalog_mapping; se bloquea la emisión.`);
+      return NextResponse.json(
+        { error: { code: settingsCheck.code, message: settingsCheck.message } },
+        { status: settingsCheck.code === "emission_setting_mismatch" ? 409 : 503 },
+      );
+    }
 
     // P4/A2 T6 (plan §3.3) — the server decides the payment mode: the payload
     // was built in the browser from a mapping cached up to 60 s (V-1). Before

@@ -16,6 +16,15 @@ export function editLockMessage(status: EditLockSnapshot["status"], holder: Edit
   const since = holder ? formatQueueTime(holder.since) : null;
   const from = since ? ` desde ${since}` : "";
   const name = holder?.name;
+  // PC7: the holder is the caller's own person (PC6 `sameUser`, never true on this very PC): say «Usted», never their name as a third person.
+  if (holder?.sameUser === true && (status === "other" || status === "lost")) {
+    return {
+      title: status === "other" ? `Usted la tiene abierta en otro puesto${from}` : `Usted la tomó en otro puesto${from}`,
+      text: status === "other"
+        ? "Si la emite desde los dos puestos, solo vale la primera; la segunda queda bloqueada. Cierre una de las dos."
+        : "Puede seguir y emitir, pero revise que no la esté emitiendo en el otro puesto.",
+    };
+  }
   if (status === "other") {
     return {
       title: name ? `${name} tiene abierta esta consulta${from}` : `Esta consulta está abierta en otro puesto (${roleLabel})${from}`,

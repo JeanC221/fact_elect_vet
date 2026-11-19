@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiRequest } from "./apiClient";
+import { DEVICE_ID_KEY, resetDeviceIdMemory } from "@/hooks/deviceIdStorage";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -51,7 +52,7 @@ describe("apiRequest — request construction", () => {
   it("respects a caller-supplied Content-Type instead of overwriting it", async () => {
     fetchMock.mockResolvedValue(res({}));
     await apiRequest("/api/x", { method: "POST", body: "raw", headers: { "Content-Type": "text/plain" } });
-    expect(fetchMock.mock.calls[0][1].headers).toEqual({ "Content-Type": "text/plain" });
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Content-Type": "text/plain" });
   });
 
   it("adds X-Idempotency-Key only when supplied", async () => {
@@ -63,7 +64,7 @@ describe("apiRequest — request construction", () => {
   it("merges caller headers with the Content-Type/idempotency headers it adds", async () => {
     fetchMock.mockResolvedValue(res({}));
     await apiRequest("/api/x", { method: "POST", body: {}, idempotencyKey: "IDEM-1", headers: { "X-Custom": "1" } });
-    expect(fetchMock.mock.calls[0][1].headers).toEqual({
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
       "X-Custom": "1",
       "Content-Type": "application/json",
       "X-Idempotency-Key": "IDEM-1",
@@ -124,5 +125,39 @@ describe("apiRequest — sesión vencida (T14 14.7)", () => {
     off();
     await apiRequest("/api/x");
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("apiRequest — X-Puesto (PC8)", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    resetDeviceIdMemory();
+    vi.stubGlobal("window", { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } });
+    fetchMock.mockResolvedValue(res({}));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it("sends the first 8 chars of the device id on mutating /api calls", async () => {
+    store.set(DEVICE_ID_KEY, "0123456789abcdef0123456789abcdef");
+    await apiRequest("/api/invoices", { method: "POST", body: {} });
+    expect(fetchMock.mock.calls[0][1].headers["X-Puesto"]).toBe("01234567");
+  });
+
+  it("does not tag a GET, nor a non-/api path", async () => {
+    store.set(DEVICE_ID_KEY, "0123456789abcdef0123456789abcdef");
+    await apiRequest("/api/consultations", { cache: "no-store" });
+    await apiRequest("/other", { method: "POST" });
+    expect(fetchMock.mock.calls[0][1].headers).toBeUndefined();
+    expect(fetchMock.mock.calls[1][1].headers).toBeUndefined();
+  });
+
+  it("still sends the request when storage is unavailable", async () => {
+    vi.stubGlobal("window", { localStorage: { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } } });
+    await apiRequest("/api/invoices", { method: "POST", body: {} });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

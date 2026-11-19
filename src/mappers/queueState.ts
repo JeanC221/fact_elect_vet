@@ -4,16 +4,13 @@ import type { BillingCutoffClass } from "@/mappers/billingCutoff";
 
 /**
  * Task 5.3 — the billing state of one queue row (`docs/AUDIT_REPORT.md` §9.2-B).
- * Pure: no I/O, no clock of its own — `now` is the server's (Postgres) clock
- * that 5.4 reads, so every workstation and lambda ages a claim the same way.
+ * Pure: no I/O, no clock of its own — `now` is the server's (Postgres) clock that 5.4 reads.
  *
- * Precedence: claim > history without a claim > soft lock > pending. The claim
- * is the only real lock; the soft lock only ever turns a billable row into
- * EN_EDICION (rows 2 and 13, reason `editing_elsewhere`) and is dropped entirely
+ * Precedence: claim > history without a claim > soft lock > pending. The claim is the only real
+ * lock; the soft lock only turns a billable row into EN_EDICION (rows 2 and 13) and is dropped
  * everywhere else, so it can never hide, unblock or block a claim state.
  *
- * An unrecognised claim status is ERROR (row 14), never "no claim": reading it
- * as absent would offer a consultation that may already hold a DIAN document.
+ * An unrecognised claim status is ERROR (row 14), never "no claim": it may already hold a DIAN document.
  */
 
 export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR" | "FUERA_DE_CORTE";
@@ -46,6 +43,8 @@ export interface QueueClaimInput {
   attemptStartedAt: Date;
   /** M.6a — `display_name` of whoever started that attempt; `null`/absent = shared login, system or pre-T8. */
   attemptName?: string | null;
+  /** PC6 — the caller's own person started it, on THIS or another PC (the claim stores no puesto). Decoration only. */
+  attemptSameUser?: boolean;
 }
 
 export interface QueueHistoryInput {
@@ -69,6 +68,8 @@ export interface QueueLockInput {
   mine: boolean;
   /** `display_name` of the OTHER workstation's person; `null` for the shared login, a pre-T8 lock or our own. */
   name?: string | null;
+  /** PC6 — the holder is the caller's person on ANOTHER workstation. */
+  sameUser?: boolean;
 }
 
 export interface QueueStateInput {
@@ -97,8 +98,10 @@ export interface QueueRowState {
    * Absent when nobody is named: the desk says «otro puesto» (§16.6 Q6). A name, never an id.
    */
   attemptName?: string;
-  /** Only present where the lock counts (rows 1–3 and 13). The holder's id never leaves the server. */
-  editing?: { mine: boolean; role: CredentialRole; until: Date; name: string | null };
+  /** PC6 — in-flight rows only: the caller's person started that attempt (this PC or another). */
+  attemptSameUser?: boolean;
+  /** Only where the lock counts (rows 1–3 and 13); `sameUser` (PC6) is never true for `mine`. No id leaves the server. */
+  editing?: { mine: boolean; role: CredentialRole; until: Date; name: string | null; sameUser: boolean };
 }
 
 /** «Facturar» enabled; EN_EDICION is enabled with a warning (§9.2-E). */
@@ -130,9 +133,8 @@ function withInvoice(row: QueueRowState, invoiceId: string | null): QueueRowStat
 /** Rows 1–3 and 13: a billable row, unless another workstation holds a live lock. */
 function billable(base: QueueRowState, lock: QueueLockInput | null, now: Date): QueueRowState {
   if (!lock || lock.until.getTime() <= now.getTime()) return base;
-  const editing = { mine: lock.mine, role: lock.role, until: lock.until, name: lock.mine ? null : (lock.name ?? null) };
+  const editing = { mine: lock.mine, role: lock.role, until: lock.until, name: lock.mine ? null : (lock.name ?? null), sameUser: !lock.mine && lock.sameUser === true };
   if (lock.mine) return { ...base, editing };
-  // The warning wins over row 13's «puede refacturarse»; `creditNoteId` still says it was annulled.
   return {
     ...base,
     state: "EN_EDICION",
@@ -146,12 +148,12 @@ function billable(base: QueueRowState, lock: QueueLockInput | null, now: Date): 
 /** M.6a — the reasons whose attempt may still be running: only these name who started it. */
 const IN_FLIGHT_REASONS: ReadonlySet<QueueStateReason> = new Set(["emitting", "orphan_pending", "annulling", "orphan_annulling"]);
 
-/** M.6a — a `display_name` bounded like any other cell; blank stays absent («otro puesto»). */
+/** M.6a — name bounded like any cell, blank stays absent («otro puesto»); PC6 adds `attemptSameUser`. */
 function fromClaim(claim: QueueClaimInput, history: QueueHistoryInput, stale: boolean): QueueRowState {
   const row = fromClaimStatus(claim, history, stale);
   if (row.reason === null || !IN_FLIGHT_REASONS.has(row.reason)) return row;
   const name = trimMessage(claim.attemptName ?? null, "");
-  return name ? { ...row, attemptName: name } : row;
+  return { ...row, ...(name ? { attemptName: name } : {}), attemptSameUser: claim.attemptSameUser === true };
 }
 
 function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, stale: boolean): QueueRowState {
@@ -204,7 +206,7 @@ function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, sta
         );
       }
       if (!stale) return withInvoice({ state: "EN_PROCESO", reason: "annulling", message: "Anulación en curso", since }, claim.invoiceId);
-      // The reconciler skips an `annulling` without its invoice (`decideClaim`'s `notOurs`): do not promise a review.
+      // The reconciler skips an `annulling` without its invoice (`notOurs`): do not promise a review.
       return withInvoice(
         {
           state: "ERROR",
@@ -236,11 +238,9 @@ function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, sta
 }
 
 /**
- * F.2 (§19.2-A) — the cutoff only ever takes a row OUT of billing: it replaces
- * the billable outcomes (PENDIENTE, `rebill` included, and EN_EDICION) and
- * leaves every claim/history state alone, so it can never hide an invoice in
- * flight, an error or a FACTURADO. `creditNoteId` (an app invoice annulled
- * earlier) and `editing` (a soft lock still held) are facts, so they are kept.
+ * F.2 (§19.2-A) — the cutoff only takes a row OUT of billing: it replaces the billable outcomes
+ * (PENDIENTE, `rebill` included, and EN_EDICION) and leaves claim/history states alone.
+ * `creditNoteId` and `editing` (a soft lock still held) are facts, so they are kept.
  */
 const CUTOFF_ROWS: Record<Exclude<BillingCutoffClass, "after">, QueueRowState> = {
   before: {

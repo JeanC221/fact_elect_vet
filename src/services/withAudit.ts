@@ -4,6 +4,7 @@ import { StaffUserStoreError, sessionUserId, verifySession } from "@/services/au
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { writeAuditEvent } from "@/services/auditLog";
 import type { AuditActorRole, AuditDescriber } from "@/mappers/auditEvent";
+import { withPuesto } from "@/mappers/auditPuesto";
 
 /**
  * Audit envelope (task 3.3, docs/AUDIT_REPORT.md §7.2-A7/A8).
@@ -11,9 +12,9 @@ import type { AuditActorRole, AuditDescriber } from "@/mappers/auditEvent";
  * The handler runs unchanged and its response is returned as the SAME object.
  * The event is built from copies (`req.clone()` before, `res.clone()` after)
  * and written with `after()` — once the response is sent, outside any
- * transaction — so an audit `INSERT` can never roll back a claim. Every audit
- * step is inside a try/catch: nothing here can change, delay or fail a fiscal
- * response. A handler exception is recorded as `uncertain` and rethrown as is.
+ * transaction — so an audit `INSERT` can never roll back a claim. Every audit step
+ * is in a try/catch: nothing here can change, delay or fail a fiscal response.
+ * A handler exception is recorded as `uncertain` and rethrown as is.
  */
 export function withAudit<A extends unknown[], R extends Response>(
   describe: AuditDescriber,
@@ -21,8 +22,7 @@ export function withAudit<A extends unknown[], R extends Response>(
 ): (req: NextRequest, ...args: A) => Promise<R> {
   return async (req, ...args) => {
     const requestCopy = cloneQuietly(req);
-    // Started now, not awaited: the actor is the session's as the request began
-    // (one that expires during a 280 s emission still gets its event).
+    // Started now, not awaited: the actor is the session's as the request began.
     const actor = resolveActor(req);
     let res: R;
     try {
@@ -112,9 +112,8 @@ async function record(
   let event = "desconocido";
   try {
     const { role, userId } = await actorPromise;
-    // Every wrapped route sits behind requireSession/requireAdmin: without a
-    // session the guard refused it before anything happened, and recording it
-    // would let anyone fill the table (§7.2-A5).
+    // Wrapped routes sit behind requireSession/requireAdmin: no session means the guard
+    // refused it, and recording that would let anyone fill the table (§7.2-A5).
     if (role === "anonymous") return;
     const described = describe({
       request: await readJson(requestCopy),
@@ -125,7 +124,7 @@ async function record(
     if (!described) return;
     event = described.event;
     // Role and id always come from the session; whatever the describer set is overwritten.
-    await writeAuditEvent({ ...described, actor_role: role, actor_user_id: userId, vercel_id: req.headers.get("x-vercel-id") });
+    await writeAuditEvent({ ...withPuesto(described, req.headers.get("x-puesto")), actor_role: role, actor_user_id: userId, vercel_id: req.headers.get("x-vercel-id") });
   } catch {
     console.error("[audit] no se pudo construir el evento", event);
   }

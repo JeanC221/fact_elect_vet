@@ -15,6 +15,8 @@ import {
 
 interface CredentialsFormProps {
   initialMode: EnvironmentMode;
+  /** PC5: false hasta que la pantalla leyó el modo del servidor; sin esa lectura no hay `expectedMode` y no se guarda. */
+  canSave?: boolean;
   configuredMap: Record<string, boolean>;
   onSave: (values: Credentials, mode: EnvironmentMode) => void | Promise<void>;
   onTestConnection: (values: Credentials) => Promise<ConnectionTestOutcome>;
@@ -22,7 +24,6 @@ interface CredentialsFormProps {
 
 const FIELD_ORDER: (keyof Credentials)[] = ["partnerId", "username", "accessKey"];
 const MODE_ORDER: EnvironmentMode[] = ["sandbox", "production"];
-
 /** Mismo modo, mismos colores que la barra de la app (A-05): Producción verde, Pruebas ámbar. */
 const MODE_INFO: Record<EnvironmentMode, { name: string; badge: string; tone: "ok" | "warn"; text: string }> = {
   sandbox: {
@@ -40,7 +41,6 @@ const MODE_INFO: Record<EnvironmentMode, { name: string; badge: string; tone: "o
 };
 
 const ICON = "h-4 w-4 shrink-0";
-
 function ModeBadge({ mode }: { mode: EnvironmentMode }) {
   const info = MODE_INFO[mode];
   const Icon = info.tone === "ok" ? CheckCircle2 : AlertTriangle;
@@ -74,7 +74,7 @@ export function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
 
 /** Presentational credentials form (client): Zod validation, secret masking, Pruebas/Producción choice cards and a confirmation
  * before the mode changes (A-06/A-07). Delegates persistence to onSave. */
-export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConnection }: CredentialsFormProps) {
+export function CredentialsForm({ initialMode, canSave = true, configuredMap, onSave, onTestConnection }: CredentialsFormProps) {
   const [mode, setMode] = useState<EnvironmentMode>(initialMode);
   const [showSecret, setShowSecret] = useState<Record<string, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -185,7 +185,7 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
       </fieldset>
 
       <div className="flex gap-3">
-        <Button type="submit" variant="primary" size="lg" disabled={isSubmitting} className="flex-1">
+        <Button type="submit" variant="primary" size="lg" disabled={isSubmitting || !canSave} className="flex-1">
           {isSubmitting ? (
             <><Loader2 className={`${ICON} motion-safe:animate-spin`} aria-hidden="true" /> Guardando…</>
           ) : (

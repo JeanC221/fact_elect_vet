@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchConsultations, fetchInvoiceRowsForInvoices } from "./provetApi";
-import { withPollMetrics, recordProvetCall, summarizePoll } from "./provetMetrics";
+import { withPollMetrics, recordProvetCall, summarizePoll, INSTANCE_ID } from "./provetMetrics";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -65,5 +65,20 @@ describe("provetMetrics (2.14)", () => {
 
   it("records nothing outside a poll scope", () => {
     expect(() => recordProvetCall("/invoice/", 5, 200)).not.toThrow();
+  });
+
+  it("PC10: the poll line carries the instance id, 6 hex, and nothing else personal", () => {
+    expect(INSTANCE_ID).toMatch(/^[0-9a-f]{6}$/);
+    const line = summarizePoll({ endpoints: {} }, { provetConsultations: 0, totalMs: 1, ok: true });
+    expect(line.instance).toBe(INSTANCE_ID);
+  });
+
+  it("PC10: a reloaded module (a new process) gets another instance id", async () => {
+    const ids = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      vi.resetModules();
+      ids.add((await import("./provetMetrics")).INSTANCE_ID);
+    }
+    expect(ids.size).toBeGreaterThan(1);
   });
 });

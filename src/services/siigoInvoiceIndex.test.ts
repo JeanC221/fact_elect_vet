@@ -20,6 +20,7 @@ import {
 } from "./siigoInvoiceIndex";
 import { toIndexedInvoice } from "@/mappers/siigoExternalMatch";
 import { createDeadline } from "./httpTimeout";
+import { INSTANCE_ID } from "./provetMetrics";
 import { SiigoApiError } from "./siigoApi";
 import { getSiigoAccessToken } from "./siigoAuth";
 import { buildEmissionMarker } from "@/mappers/emissionMarker";
@@ -73,6 +74,17 @@ describe("siigoIndexWindow", () => {
   it("uses Colombia days: 23:30 COT is still that day, so the end is the next one", () => {
     const lateCot = Date.parse("2026-10-22T04:30:00.000Z"); // 2026-10-21 23:30 COT
     expect(siigoIndexWindow(5, lateCot)).toEqual({ start: "2026-10-15", end: "2026-10-22" });
+  });
+});
+
+describe("createSiigoInvoiceIndex — PC10 instance id", () => {
+  it("the read log carries the instance id and no customer data", async () => {
+    const info = vi.spyOn(console, "info");
+    const reader = vi.fn<SiigoIndexReader>(async () => ({ invoices: [fv()], complete: true }));
+    await createSiigoInvoiceIndex(reader, clock().now).read(5, far());
+    const line = info.mock.calls.map((c) => String(c[0])).find((l) => l.includes("siigo_index_read"));
+    expect(JSON.parse(line!).instance).toBe(INSTANCE_ID);
+    expect(line).not.toContain(DOC);
   });
 });
 

@@ -111,6 +111,11 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     [422, "invalid_reference", "failed"],
     [429, "requests_limit", "failed"], // Siigo POST 429: claim released
     [502, "requests_limit", "blocked"], // Provet 429 before the claim
+    // Plan PC · PC2 — comprobante/vendedor of the payload vs `catalog_mapping`, before the claim.
+    [409, "emission_setting_mismatch", "blocked"],
+    [409, "missing_emission_setting", "blocked"], // T6: credito without its payment form
+    [503, "missing_emission_setting", "blocked"], // PC2: comprobante/vendedor absent or unreadable
+    [502, "missing_emission_setting", "uncertain"],
     [400, "duplicated_document", "uncertain"], // a document DOES exist
     [400, "already_exists", "uncertain"],
     [404, "default", "uncertain"], // also a reconciliation GET 4xx after an ambiguous POST
@@ -620,24 +625,39 @@ describe("describeBillingStartChange (F.1)", () => {
 describe("describeEmissionModeChange (task 3.7)", () => {
   const err = (code: string) => ({ error: { code, message: "m" } });
 
-  it("200 → ok with the mode the response echoes, and nothing else of the configuration", () => {
+  it("200 → ok with the mode before and after (PC4), and nothing else of the configuration", () => {
     const described = describeEmissionModeChange({
-      request: { mode: "production" }, status: 200,
-      response: { mode: "production", configured: { clientSecret: true }, updatedAt: "2026-01-01T00:00:00.000Z" },
+      request: { mode: "production", expectedMode: "sandbox" }, status: 200,
+      response: { mode: "production", previousMode: "sandbox", configured: { clientSecret: true }, updatedAt: "2026-01-01T00:00:00.000Z" },
     });
     expect(described).toEqual({
-      event: "config.emission_mode", outcome: "ok", http_status: 200, code: "saved", detail: { mode: "production" },
+      event: "config.emission_mode", outcome: "ok", http_status: 200, code: "saved", detail: { from: "sandbox", to: "production" },
     });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toEqual({ from: "sandbox", to: "production" });
   });
 
-  it.each([[400, "invalid_payload"], [401, "unauthorized"], [403, "forbidden"]])("%i %s → blocked, no mode", (status, code) => {
+  it("PC4 — `from` is null on the first save (no row before), and survives the sanitizer", () => {
+    const described = describeEmissionModeChange({ request: undefined, status: 200, response: { mode: "sandbox", previousMode: null } });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toEqual({ from: null, to: "sandbox" });
+  });
+
+  it("PC4 — `from` is read from the 200, never from the request's expectedMode", () => {
+    const described = describeEmissionModeChange({
+      request: { mode: "production", expectedMode: "production" }, status: 200, response: { mode: "production", previousMode: "sandbox" },
+    });
+    expect(described?.detail).toEqual({ from: "sandbox", to: "production" });
+  });
+
+  it.each([[400, "invalid_payload"], [401, "unauthorized"], [403, "forbidden"], [409, "emission_mode_conflict"], [503, "config_corrupt"]])("%i %s → blocked, no mode", (status, code) => {
     expect(describeEmissionModeChange({ request: { mode: "production" }, status, response: err(code) })).toEqual({
       event: "config.emission_mode", outcome: "blocked", http_status: status, code,
     });
   });
 
   it("every refusal is listed at exactly one status", () => {
-    expect(EMISSION_MODE_REFUSALS).toEqual({ invalid_payload: 400, unauthorized: 401, forbidden: 403 });
+    expect(EMISSION_MODE_REFUSALS).toEqual({
+      invalid_payload: 400, emission_mode_conflict: 409, config_corrupt: 503, unauthorized: 401, forbidden: 403,
+    });
   });
 
   it.each([

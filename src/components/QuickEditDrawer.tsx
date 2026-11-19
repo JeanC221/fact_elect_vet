@@ -96,8 +96,8 @@ const ROW_ALERT = { amber: "warn", red: "err", green: "ok" } as const;
 /** Quick-fix buttons of an error: label and the field they take the cursor to. */
 const QUICK_FIX: Partial<Record<QuickAction, { label: string; field: string }>> = {
   edit_identification: { label: "Corregir documento", field: "identificationNumber" },
-  edit_payments: { label: "Ajustar el pago", field: "paidAmount" },
-  edit_email: { label: "Corregir el correo", field: "email" },
+  edit_payments: { label: "Ajustar el pago", field: "paidAmount" }, edit_email: { label: "Corregir el correo", field: "email" },
+  reload: { label: "Recargar", field: "" },
 };
 
 /** «No sabemos si la factura se creó. No la vuelva…» → the first sentence as a title and the rest as its text. */
@@ -259,7 +259,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const quickFix = QUICK_FIX[errorQuickAction];
   const fixField = () => {
     onQuickAction?.(errorQuickAction);
-    if (!quickFix) return;
+    if (!quickFix?.field) return;
     if (quickFix.field === "paidAmount") setIsEditingAmount(true);
     setTimeout(() => document.getElementById(fieldId(quickFix.field))?.focus(), 0);
   };

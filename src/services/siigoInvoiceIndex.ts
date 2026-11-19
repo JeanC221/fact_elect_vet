@@ -2,6 +2,7 @@ import { getSiigoAccessToken } from "@/services/siigoAuth";
 import { getSiigoJson, windowQuery, type ReconcileWindow } from "@/services/invoiceReconciliation";
 import { createDeadline, type Deadline } from "@/services/httpTimeout";
 import { ttlFlight } from "@/services/ttlFlight";
+import { INSTANCE_ID } from "@/services/provetMetrics";
 import { SiigoApiError } from "@/services/siigoApi";
 import { formatColombiaDate } from "@/schemas/provet";
 import { InvalidInvoiceListingError, readInvoicePages } from "@/services/siigoLiveMatch";
@@ -10,9 +11,7 @@ import {
   finalizedDay,
   matchExternalInvoices,
   MATCH_DAY_TOLERANCE,
-  type ExternalMatch,
-  type ExternalMatchRow,
-  type SiigoIndexedInvoice,
+  type ExternalMatch, type ExternalMatchRow, type SiigoIndexedInvoice,
 } from "@/mappers/siigoExternalMatch";
 
 /**
@@ -142,7 +141,7 @@ export function createSiigoInvoiceIndex(
             const readAt = now();
             const window = siigoIndexWindow(syncWindowDays, readAt);
             const { invoices, complete } = await reader(window, deadline);
-            console.info(JSON.stringify({ event: "siigo_index_read", invoices: invoices.length, complete, ms: now() - readAt }));
+            console.info(JSON.stringify({ event: "siigo_index_read", instance: INSTANCE_ID, invoices: invoices.length, complete, ms: now() - readAt }));
             return Object.freeze({ invoices: Object.freeze(invoices), readAt, complete, coversFrom: window.start });
           },
           {

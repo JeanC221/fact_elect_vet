@@ -18,6 +18,8 @@ export interface EditLockHolder {
   role: "admin" | "employee";
   /** `display_name` of the person; absent for the shared login or a lock from before T8 (Q6: «otro puesto»). */
   name?: string;
+  /** PC7: the holder is the caller's own person on another PC (the server compares ids; none reaches the browser). Only a literal `true`. */
+  sameUser?: boolean;
   since: string;
   until: string;
 }
@@ -65,7 +67,7 @@ function parseHolder(value: unknown): EditLockHolder | null {
     return null;
   }
   const name = typeof h.name === "string" ? h.name.trim().slice(0, 200) : "";
-  return { role: h.role, ...(name !== "" ? { name } : {}), since: h.since, until: h.until };
+  return { role: h.role, ...(name !== "" ? { name } : {}), ...(h.sameUser === true ? { sameUser: true } : {}), since: h.since, until: h.until };
 }
 
 type Outcome =

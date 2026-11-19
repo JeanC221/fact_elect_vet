@@ -567,7 +567,7 @@ export default function HomePage() {
   }, [selectedId, selectedDetail, submitInvoice]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setDrawerFocus(undefined); resetEmission(); } }, [isSubmitting, resetEmission]);
-  const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) clearEmissionError(); }, [clearEmissionError]);
+  const handleQuickAction = useCallback((action: QuickAction) => { if (action === "reload") window.location.reload(); else if (action.startsWith("edit_")) clearEmissionError(); }, [clearEmissionError]);
 
   const emissionHeld = selectedId !== null && emissionHolds.has(selectedId);
   // E-08: the drawer of a consultation this tab saw rejected keeps saying so after a close (D9), never «Emitir» again.

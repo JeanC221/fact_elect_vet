@@ -180,7 +180,10 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     // Sandbox mode: the fixture payload sends `stamp.send: false` (task 10.14).
     await pool!.query(`INSERT INTO ${SCHEMA}.credentials_config VALUES (1, 'sandbox', '{}', now())`);
     // Task 10.12 — a saved mapping that covers the line's code; Provet item 100 ↔ SERV-CG-01.
-    await pool!.query(`INSERT INTO ${SCHEMA}.catalog_mapping (id, payments, items) VALUES (1, $1, $2)`, [
+    // Plan PC · PC2 — and the fixture payload's comprobante (2372) and seller (62). The
+    // harness's table lacks these two production columns (`catalog-mapping/route.pg.test.ts` adds its own).
+    await pool!.query(`ALTER TABLE ${SCHEMA}.catalog_mapping ADD COLUMN document_type_id int, ADD COLUMN seller_id int`);
+    await pool!.query(`INSERT INTO ${SCHEMA}.catalog_mapping (id, payments, items, document_type_id, seller_id) VALUES (1, $1, $2, 2372, 62)`, [
       JSON.stringify([{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }]),
       JSON.stringify([
         { provetCode: "100", siigoProductId: "prod-SERV-CG-01", siigoProductCode: "SERV-CG-01", siigoTaxIds: [] },
@@ -709,5 +712,84 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
         client.release();
       }
     });
+  });
+
+  /**
+   * Plan PC · PC2 (docs/PLAN_PUESTOS_CONCURRENTES.md H-1) — an admin changes
+   * the comprobante or the seller in Ajustes while two PCs emit: the PC still on
+   * the old mapping (`CATALOG_POLL_MS`, ≤ 60 s) is refused with 409
+   * `emission_setting_mismatch` BEFORE the claim — no claim row, no POST — and
+   * the one on the saved mapping emits. Real `catalog_mapping` columns.
+   */
+  describe("PC2 — two PCs, one with the old comprobante or seller", () => {
+    const saved = (documentTypeId: number | null, sellerId: number | null) =>
+      pool!.query("UPDATE catalog_mapping SET document_type_id = $1, seller_id = $2 WHERE id = 1", [documentTypeId, sellerId]);
+    const emitPayload = (consultationId: string, key: string, body: typeof payload, admin: boolean, origin?: "direct") =>
+      sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
+        method: "POST",
+        body: { consultationId, expectedTotal: 80000, payload: body, ...(origin && { origin }) },
+      }).then((req) => {
+        req.headers.set("X-Idempotency-Key", key);
+        return POST(req).then(bodyOf);
+      });
+    let envBefore: string | undefined;
+    beforeEach(() => {
+      envBefore = process.env.DIRECT_EMISSION_ENABLED;
+      process.env.DIRECT_EMISSION_ENABLED = "true";
+    });
+    afterEach(async () => {
+      if (envBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+      else process.env.DIRECT_EMISSION_ENABLED = envBefore;
+      await saved(2372, 62);
+    });
+
+    it.each([
+      ["comprobante changed (2372 → 2380), drawer", 2380, 62, undefined],
+      ["seller changed (62 → 63), drawer", 2372, 63, undefined],
+      ["seller changed (62 → 63), direct", 2372, 63, "direct"],
+    ] as const)("%s: the fresh PC emits, the stale PC → 409 before the claim — 1 POST (both send orders)", async (_l, documentTypeId, sellerId, origin) => {
+      await saved(documentTypeId, sellerId);
+      const fresh = { ...payload, document: { id: documentTypeId }, seller: sellerId };
+      siigo.latencyMs = () => 300;
+      for (const order of [0, 1]) {
+        const cid = nextConsultation();
+        const postsBefore = siigo.posts.length;
+        const runs = [() => emitPayload(cid, keyFor(cid, 0), fresh, false, origin), () => emitPayload(cid, keyFor(cid, 1), payload, true, origin)];
+        const [ok, refused] = order === 0
+          ? await Promise.all([runs[0](), runs[1]()])
+          : await Promise.all([runs[1](), runs[0]()]).then(([r, o]) => [o, r]);
+        expect(ok.status).toBe(200);
+        expect(refused).toEqual({ status: 409, json: { error: { code: "emission_setting_mismatch", message: expect.stringContaining("Recargue la página") } } });
+        expect(siigo.posts.slice(postsBefore)).toEqual([keyFor(cid, 0)]);
+        expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, 0), invoice_id: ok.json.id });
+        const audits = await emitAudits(cid, 2);
+        expect(audits.map((a) => a.outcome).sort()).toEqual(["blocked", "ok"]);
+        expect(audits.find((a) => a.outcome === "blocked")?.code).toBe("emission_setting_mismatch");
+      }
+    });
+
+    it("stale PC alone → 409, 0 claim rows, 0 POSTs; the same consultation then emits from the fresh PC", async () => {
+      await saved(2380, 62);
+      const cid = nextConsultation();
+      const stale = await emitPayload(cid, keyFor(cid, 0), payload, true);
+      expect([stale.status, stale.json.error?.code]).toEqual([409, "emission_setting_mismatch"]);
+      expect(await claimCount(cid)).toBe(0);
+      expect(siigo.posts).toHaveLength(0);
+      const fresh = await emitPayload(cid, keyFor(cid, 1), { ...payload, document: { id: 2380 } }, false);
+      expect(fresh.status).toBe(200);
+      expect(siigo.posts).toEqual([keyFor(cid, 1)]);
+    });
+
+    it.each([["comprobante NULL", null, 62], ["seller NULL", 2372, null]] as const)(
+      "%s in Ajustes: both PCs → 503 missing_emission_setting, 0 claims, 0 POSTs",
+      async (_l, documentTypeId, sellerId) => {
+        await saved(documentTypeId, sellerId);
+        const cid = nextConsultation();
+        const results = await Promise.all([emitPayload(cid, keyFor(cid, 0), payload, false), emitPayload(cid, keyFor(cid, 1), payload, true)]);
+        for (const r of results) expect([r.status, r.json.error?.code]).toEqual([503, "missing_emission_setting"]);
+        expect(siigo.posts).toHaveLength(0);
+        expect(await claimCount(cid)).toBe(0);
+      },
+    );
   });
 });

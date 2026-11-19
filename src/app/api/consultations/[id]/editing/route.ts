@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
  *
  * - `POST` `{ takeover?: boolean }` — acquire or renew (heartbeat); `takeover`
  *   displaces another workstation's live lock. Always 200 on a database
- *   answer: `held: false` names the holder (role, name and times, never its id or email).
+ *   answer: `held: false` names the holder (role, name, times and `sameUser`, never its id or email).
  * - `DELETE`, or `POST ?release=1` for `navigator.sendBeacon` — release only
  *   this workstation's lock.
  *
@@ -144,6 +144,7 @@ async function acquireOrRelease(req: NextRequest, props: Params): Promise<NextRe
         name: result.holder.name,
         since: result.holder.since.toISOString(),
         until: result.holder.until.toISOString(),
+        sameUser: result.holder.sameUser,
       },
       ...timing,
     });

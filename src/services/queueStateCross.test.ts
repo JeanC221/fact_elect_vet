@@ -131,3 +131,13 @@ describe("queueCutoffFacts / cutoffFromFacts (F.2b)", () => {
     expect(cutoffFromFacts("5", CUTOFF)).toBeUndefined();
   });
 });
+
+describe("crossQueueState — PC6 passes the session's person to the read", () => {
+  it("userId is the 4th argument of readQueueState; omitted ⇒ null", async () => {
+    snapshot({ "1": NO_CLAIM }, null);
+    const USER = "00000000-0000-4000-8000-00000000000a";
+    await crossQueueState(["1"], null, createDeadline(10_000), () => null, "test", USER);
+    await crossQueueState(["1"], null, createDeadline(10_000), () => null, "test");
+    expect(vi.mocked(readQueueState).mock.calls.map((c) => c[3])).toEqual([USER, null]);
+  });
+});
