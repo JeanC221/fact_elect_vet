@@ -12,6 +12,7 @@ import {
 } from "@/services/provetApi";
 import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { provetFailureMessage } from "@/services/routeErrors";
 import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
 import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
@@ -124,6 +125,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         return row ? rowCutoffClass(row, cutoff) : undefined;
       },
       "queue",
+      sessionUserId(guard.payload), // PC6: only decides `sameUser`
     );
     // F.6 — per request over EVERY row of the window (F.5's collision rule
     // only sees the rows it gets); `null` = «no verificado».

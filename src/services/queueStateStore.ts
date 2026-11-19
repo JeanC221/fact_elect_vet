@@ -2,37 +2,34 @@ import { getPool } from "@/services/db";
 import type { Deadline } from "@/services/httpTimeout";
 import type { CredentialRole } from "@/services/auth";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
+import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
 import type { QueueClaimInput, QueueHistoryInput, QueueLockInput } from "@/mappers/queueState";
 
 /**
  * Task 5.4 — the claims × history × soft-lock cross for one queue poll
- * (`docs/AUDIT_REPORT.md` §9.2-D). Read-only, ONE SELECT for N ids, outside
- * the queue cache. It returns raw typed rows plus Postgres' `now()`; the state
- * itself is `queueRowState` (5.3) — nothing here decides what the desk sees.
- *
- * Postgres' clock, not the lambda's: the lock's validity and the age of a claim
- * are judged by one clock for every workstation and lambda (`now()` is fixed for
- * the transaction, so `serverNow` is the instant the lock filter used).
+ * (`docs/AUDIT_REPORT.md` §9.2-D). Read-only, ONE SELECT for N ids, outside the
+ * queue cache: raw typed rows plus Postgres' `now()` (one clock for every
+ * workstation and lambda); the state itself is `queueRowState` (5.3).
  */
 
 /** §9.2-D: the cross never holds a poll longer than this, nor past the request deadline. */
 export const QUEUE_STATE_TIMEOUT_MS = 5_000;
 
 /**
- * `editing_by` and `editing_user_id` never leave the server: only `mine` (compared in SQL) and
- * the OTHER workstation's `display_name` (`editing_name`, T8) do — never an id or an email.
+ * `editing_by` and `editing_user_id` never leave the server: only `mine`, PC6's `*_same_user` (both compared in SQL;
+ * `$3` = the session's person, NULL ⇒ false) and the OTHER person's `display_name` do — never an id or an email.
  * `$2` may be NULL (a GET without `X-Device-Id`) → `mine` is false, never NULL.
  * An expired lock is filtered here and 5.3 checks `until` again against `serverNow`.
- * M.6a — `attempt_name`: `display_name` of whoever started the claim's current attempt
- * (`attempt_by`, T8); NULL for a shared login, the system or a pre-T8 claim. A name only.
+ * M.6a — `attempt_name`: `display_name` of whoever started the claim's attempt (`attempt_by`, T8);
+ * NULL for a shared login, the system or a pre-T8 claim. A name only.
  * F.2b — `has_settings` / `billing_start_at`: the billing cutoff (`app_settings`, F.1), in the
- * same statement so it shares the snapshot, the connection and the server-side bound. A
- * missing row (`docs/sql/SQL_F_fecha_corte.sql` not run) is `has_settings = false`, never «no cutoff».
+ * same statement (same snapshot and bound). A missing row (`docs/sql/SQL_F_fecha_corte.sql` not run) is `has_settings = false`, never «no cutoff».
  */
 export const QUEUE_STATE_SQL = `SELECT q.id,
        now() AS server_now,
        c.consultation_id IS NOT NULL AS has_claim,
        c.status, c.invoice_id, c.last_error, c.attempt_started_at, a.display_name AS attempt_name,
+       COALESCE(c.attempt_by = $3::uuid, false) AS attempt_same_user, COALESCE(l.editing_user_id = $3::uuid, false) AS lock_same_user,
        h.has_rows, h.claim_row_status, h.claim_row_stamp_requested,
        l.editing_role, l.editing_since, l.editing_until,
        COALESCE(l.editing_by = $2, false) AS mine,
@@ -54,7 +51,7 @@ LEFT JOIN LATERAL (SELECT true AS has_settings, billing_start_at FROM app_settin
 /** `settings_missing` (F.2b): no `app_settings` row — the billing cutoff cannot be known. */
 export type QueueStateReadErrorCode = "budget_exhausted" | "timeout" | "query_failed" | "invalid_row" | "settings_missing";
 
-/** Every failure of the cross. The route (5.5) answers 200 with `queueState: "unavailable"`; log `code` only. */
+/** Every failure of the cross: the route (5.5) answers 200 `unavailable`; log `code` only. */
 export class QueueStateReadError extends Error {
   readonly code: QueueStateReadErrorCode;
   constructor(code: QueueStateReadErrorCode, message: string, options?: { cause?: unknown }) {
@@ -74,7 +71,6 @@ export interface QueueStateRow {
 export interface QueueStateSnapshot {
   /** Postgres `now()` of the statement; `null` when there was nothing to read (no ids → no query). */
   serverNow: Date | null;
-  /** One entry per distinct requested id. */
   rows: Map<string, QueueStateRow>;
   /**
    * F.2b — `app_settings.billing_start_at`; `null` = no cutoff saved. Also `null`
@@ -92,6 +88,8 @@ interface RawRow {
   last_error: string | null;
   attempt_started_at: Date | string | null;
   attempt_name?: string | null;
+  attempt_same_user?: boolean | null;
+  lock_same_user?: boolean | null;
   has_rows: boolean;
   claim_row_status: string | null;
   claim_row_stamp_requested: boolean | null;
@@ -128,22 +126,22 @@ function toRow(raw: RawRow): QueueStateRow {
       status: raw.status,
       invoiceId: raw.invoice_id,
       lastError: raw.last_error,
-      // `NOT NULL` since 6.2; a NULL would age the claim from 1970 — refuse it.
       attemptStartedAt: toDate(raw.attempt_started_at, "Inicio del intento"),
       attemptName: typeof raw.attempt_name === "string" ? raw.attempt_name : null,
+      attemptSameUser: raw.attempt_same_user === true,
     };
   }
 
   let lock: QueueLockInput | null = null;
   if (raw.editing_until !== null) {
-    // The `CHECK` admits only these two; anything else is a schema drift, not a lock to show.
-    if (!isRole(raw.editing_role)) throw invalid("Rol de bloqueo no reconocido en el estado de la cola.");
+      if (!isRole(raw.editing_role)) throw invalid("Rol de bloqueo no reconocido en el estado de la cola.");
     lock = {
       role: raw.editing_role,
       since: toDate(raw.editing_since, "Inicio del bloqueo"),
       until: toDate(raw.editing_until, "Vencimiento del bloqueo"),
       mine: raw.mine === true,
       name: typeof raw.editing_name === "string" ? raw.editing_name : null,
+      sameUser: raw.lock_same_user === true,
     };
   }
 
@@ -170,7 +168,7 @@ const STATEMENT_TIMEOUT_SQLSTATE = "57014";
  * an abandoned statement does not keep running on one of the pool's 5
  * connections the fiscal routes need (same pattern as `listAuditEvents`).
  */
-async function runCross(ids: string[], deviceId: string | null, timeoutMs: number): Promise<RawRow[]> {
+async function runCross(ids: string[], deviceId: string | null, userId: string | null, timeoutMs: number): Promise<RawRow[]> {
   const startedAt = Date.now();
   let abandoned = false;
   const work = (async (): Promise<RawRow[]> => {
@@ -182,7 +180,7 @@ async function runCross(ids: string[], deviceId: string | null, timeoutMs: numbe
     try {
       const left = Math.max(1, timeoutMs - (Date.now() - startedAt));
       await client.query(`BEGIN READ ONLY; SET LOCAL statement_timeout = ${left}`);
-      const { rows } = await client.query<RawRow>(QUEUE_STATE_SQL, [ids, deviceId]);
+      const { rows } = await client.query<RawRow>(QUEUE_STATE_SQL, [ids, deviceId, userId]);
       await client.query("COMMIT");
       client.release();
       return rows;
@@ -218,15 +216,15 @@ async function runCross(ids: string[], deviceId: string | null, timeoutMs: numbe
 }
 
 /**
- * One poll's cross. Throws `QueueStateReadError` on every failure; `RangeError`
- * only for a caller bug (malformed `deviceId`, non-string id): the route (5.5)
- * validates `X-Device-Id` and passes `null` when it is absent. One SELECT for N
- * ids, inside a read-only transaction that bounds it on the server too.
+ * One poll's cross. Throws `QueueStateReadError` on every failure; `RangeError` only for a caller
+ * bug (malformed `deviceId`, non-string id): the route (5.5) passes `null` when `X-Device-Id` is absent.
+ * `userId` (PC6): the session's person; anything but a uuid reads as «no person».
  */
 export async function readQueueState(
   ids: readonly string[],
   deviceId: string | null,
   deadline: Deadline,
+  userId: string | null = null,
 ): Promise<QueueStateSnapshot> {
   if (deviceId !== null && !DEVICE_ID_PATTERN.test(deviceId)) {
     throw new RangeError("Identificador de puesto inválido.");
@@ -242,7 +240,7 @@ export async function readQueueState(
     throw new QueueStateReadError("budget_exhausted", "Sin tiempo para leer el estado de la cola.");
   }
 
-  const rawRows = await runCross(unique, deviceId, timeoutMs);
+  const rawRows = await runCross(unique, deviceId, userId !== null && STAFF_ID_PATTERN.test(userId) ? userId : null, timeoutMs);
 
   const rows = new Map<string, QueueStateRow>();
   let serverNow: Date | null = null;

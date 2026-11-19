@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { createDeadline } from "@/services/httpTimeout";
 import { crossQueueState, cutoffFromFacts } from "@/services/queueStateCross";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
@@ -81,7 +82,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!parsed.ok) return parsed.response;
   const { ids } = parsed;
 
-  const { states, serverNow } = await crossQueueState(ids, deviceIdOf(req), deadline, cutoffFromFacts, "queue-state");
+  const { states, serverNow } = await crossQueueState(ids, deviceIdOf(req), deadline, cutoffFromFacts, "queue-state", sessionUserId(guard.payload));
 
   return NextResponse.json(
     {

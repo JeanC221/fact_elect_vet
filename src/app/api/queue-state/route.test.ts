@@ -22,7 +22,7 @@ vi.mock("@/services/queueStateStore", async (importOriginal) => {
 
 import { GET, MAX_QUEUE_STATE_IDS } from "./route";
 import { readQueueState, QueueStateReadError, type QueueStateRow } from "@/services/queueStateStore";
-import { TEST_JWT_SECRET, EMPLOYEE_SESSION, ADMIN_SESSION, issueSessionCookie, requestWithCookie, anonymousRequest } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, EMPLOYEE_SESSION, ADMIN_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie, anonymousRequest } from "@/test/sessionRequest";
 import { SRC, reachableFrom } from "@/test/importGraph";
 import { queueCutoffFacts } from "@/services/queueStateCross";
 
@@ -131,6 +131,7 @@ describe("GET /api/queue-state — the state", () => {
       message: "Emitiéndose",
       since: new Date(NOW.getTime() - 60_000).toISOString(),
       attemptName: "Andrea",
+      attemptSameUser: false,
     });
   });
 
@@ -139,6 +140,19 @@ describe("GET /api/queue-state — the state", () => {
     const res = await get("?ids=5");
     expect(res.body.rows[0].queueState.state).toBe("EN_PROCESO");
     expect(res.body.rows[0].queueState).not.toHaveProperty("attemptName");
+  });
+
+  it("PC6: the read gets the session's person; the row carries attemptSameUser, never an id", async () => {
+    vi.mocked(readQueueState).mockResolvedValueOnce({
+      serverNow: NOW, billingStartAt: null,
+      rows: new Map([["5", { ...pending("Andrea"), claim: { ...pending("Andrea").claim!, attemptSameUser: true } }]]),
+    });
+    const res = await get("?ids=5", { cookie: employee });
+    expect(vi.mocked(readQueueState).mock.calls[0][3]).toBe(FIXTURE_STAFF_IDS.employee);
+    expect(res.body.rows[0].queueState.attemptSameUser).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain(FIXTURE_STAFF_IDS.employee);
+    await get("?ids=5", { cookie: admin });
+    expect(vi.mocked(readQueueState).mock.calls[1][3]).toBe(FIXTURE_STAFF_IDS.admin);
   });
 
   it("passes a valid X-Device-Id through and drops a malformed one", async () => {

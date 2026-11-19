@@ -24,6 +24,7 @@ vi.mock("@/services/db", () => ({ getPool: () => pool }));
 const { readQueueState } = await import("./queueStateStore");
 const { acquireInvoiceClaim, acquireAnnulmentClaim, markClaimEmitted } = await import("./invoiceClaims");
 const { queueRowState } = await import("@/mappers/queueState");
+const { acquireEditLock } = await import("./editLockStore");
 const { createDeadline } = await import("./httpTimeout");
 
 const ANDREA = "00000000-0000-4000-8000-00000000000a";
@@ -124,6 +125,49 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
     expect(await stateOf("a-1")).toEqual({ state: "FACTURADO", reason: null, message: null, invoiceId: "INV-a1" });
     await acquireAnnulmentClaim("a-1", "INV-a1", JEAN);
     expect(await stateOf("a-1")).toMatchObject({ state: "EN_PROCESO", reason: "annulling", attemptName: "Jean" });
+  });
+
+  it("PC6: sameUser = the session's person, in the same SELECT; NULL person or NULL holder ⇒ false; the state never changes", async () => {
+    await pool!.query(
+      `INSERT INTO invoice_claims (consultation_id, status, idempotency_key, attempt_by)
+       VALUES ('s-1', 'pending', 'k1', $1), ('s-2', 'pending', 'k2', $2), ('s-3', 'pending', 'k3', NULL)`,
+      [ANDREA, JEAN],
+    );
+    await pool!.query(
+      `INSERT INTO consultation_edit_locks (consultation_id, editing_by, editing_role, editing_until, editing_user_id)
+       VALUES ('s-4', $1, 'employee', now() + interval '90 seconds', $2), ('s-5', $1, 'employee', now() + interval '90 seconds', NULL)`,
+      [DEVICE_A, ANDREA],
+    );
+    const ids = ["s-1", "s-2", "s-3", "s-4", "s-5", "s-6"];
+    const as = async (user: string | null) => (await readQueueState(ids, DEVICE_B, createDeadline(10_000), user)).rows;
+    const andrea = await as(ANDREA);
+    expect(ids.map((id) => andrea.get(id)!.claim?.attemptSameUser)).toEqual([true, false, false, undefined, undefined, undefined]);
+    expect(ids.map((id) => andrea.get(id)!.lock?.sameUser)).toEqual([undefined, undefined, undefined, true, false, undefined]);
+    const jean = await as(JEAN);
+    expect(ids.map((id) => jean.get(id)!.claim?.attemptSameUser)).toEqual([false, true, false, undefined, undefined, undefined]);
+    expect(jean.get("s-4")!.lock!.sameUser).toBe(false);
+    const nobody = await as(null);
+    expect(ids.flatMap((id) => [nobody.get(id)!.claim?.attemptSameUser, nobody.get(id)!.lock?.sameUser]).filter((v) => v === true)).toEqual([]);
+    // The fiscal state is the same whoever asks.
+    const stateFor = async (user: string | null) => {
+      const snap = await readQueueState(ids, DEVICE_B, createDeadline(10_000), user);
+      return ids.map((id) => { const { attemptSameUser: _a, editing: _e, ...rest } = queueRowState({ ...snap.rows.get(id)!, now: snap.serverNow!, minAgeMinutes: 15 }); return rest; });
+    };
+    expect(await stateFor(ANDREA)).toEqual(await stateFor(null));
+    expect(await stateFor(JEAN)).toEqual(await stateFor(null));
+  });
+
+  it("PC6: a refused acquireEditLock says whether the holder is the same person (Andrea on two PCs, Jean, nobody)", async () => {
+    const base = { consultationId: "e-1", role: "employee" as const, takeover: false };
+    expect(await acquireEditLock({ ...base, deviceId: DEVICE_A, userId: ANDREA })).toMatchObject({ held: true });
+    const refused = async (userId: string | null) => {
+      const r = await acquireEditLock({ ...base, deviceId: DEVICE_B, userId });
+      if (r.held) throw new Error("expected a refusal");
+      return r.holder;
+    };
+    expect(await refused(ANDREA)).toMatchObject({ name: "Andrea", sameUser: true });
+    expect(await refused(JEAN)).toMatchObject({ name: "Andrea", sameUser: false });
+    expect(await refused(null)).toMatchObject({ sameUser: false });
   });
 
   it("5 PCs race acquireInvoiceClaim while 3 others poll: every poll sees «no claim» or the WINNER's name, 30 rounds", async () => {

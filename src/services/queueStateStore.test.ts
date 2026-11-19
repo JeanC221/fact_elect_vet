@@ -58,6 +58,8 @@ function raw(id: string, extra: Record<string, unknown> = {}) {
     attempt_started_at: null,
     has_rows: false,
     claim_row_status: null,
+    attempt_same_user: false,
+    lock_same_user: false,
     editing_role: null,
     editing_since: null,
     editing_until: null,
@@ -95,7 +97,7 @@ describe("readQueueState — one statement", () => {
     expect(queryMock).toHaveBeenCalledTimes(1);
     const [sql, params] = queryMock.mock.calls[0];
     expect(sql).toBe(QUEUE_STATE_SQL);
-    expect(params).toEqual([ids, DEVICE]);
+    expect(params).toEqual([ids, DEVICE, null]);
     expect(Array.isArray(params[0])).toBe(true);
     expect([...snap.rows.keys()]).toEqual(ids);
     expect(snap.serverNow).toEqual(SERVER_NOW);
@@ -133,7 +135,7 @@ describe("readQueueState — one statement", () => {
   it("repeated ids are queried once and answered once", async () => {
     answer();
     const snap = await readQueueState(["7", "8", "7"], null, createDeadline(60_000));
-    expect(queryMock.mock.calls[0][1]).toEqual([["7", "8"], null]);
+    expect(queryMock.mock.calls[0][1]).toEqual([["7", "8"], null, null]);
     expect(snap.rows.size).toBe(2);
   });
 
@@ -244,12 +246,12 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     });
     const { rows } = await readQueueState(["1", "2"], DEVICE, createDeadline(60_000));
     expect(rows.get("1")).toEqual({
-      claim: { status: "emitted", invoiceId: "INV-1", lastError: null, attemptStartedAt: STARTED, attemptName: null },
+      claim: { status: "emitted", invoiceId: "INV-1", lastError: null, attemptStartedAt: STARTED, attemptName: null, attemptSameUser: false },
       history: { hasRows: true, claimRowStatus: "Accepted", claimRowStampRequested: null },
       lock: null,
     });
     // A string timestamp (pg type parser off) is still a Date.
-    expect(rows.get("2")?.claim).toEqual({ status: "whatever", invoiceId: null, lastError: "x", attemptStartedAt: STARTED, attemptName: null });
+    expect(rows.get("2")?.claim).toEqual({ status: "whatever", invoiceId: null, lastError: "x", attemptStartedAt: STARTED, attemptName: null, attemptSameUser: false });
   });
 
   it("M.6a — `attempt_name`: a string passes, anything else is null; the SQL joins it from `attempt_by`", async () => {
@@ -299,8 +301,8 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
       other: { editing_role: "admin", editing_since: since, editing_until: until, mine: false, editing_by: "f".repeat(32) },
     });
     const snap = await readQueueState(["own", "other"], DEVICE, createDeadline(60_000));
-    expect(snap.rows.get("own")!.lock).toEqual({ role: "employee", since, until, mine: true, name: null });
-    expect(snap.rows.get("other")!.lock).toEqual({ role: "admin", since, until, mine: false, name: null });
+    expect(snap.rows.get("own")!.lock).toEqual({ role: "employee", since, until, mine: true, name: null, sameUser: false });
+    expect(snap.rows.get("other")!.lock).toEqual({ role: "admin", since, until, mine: false, name: null, sameUser: false });
     expect(JSON.stringify([...snap.rows.values()])).not.toContain("f".repeat(32));
     const state = (id: string) => queueRowState({ ...snap.rows.get(id)!, now: snap.serverNow!, minAgeMinutes: 15 }).state;
     expect(state("own")).toBe("PENDIENTE");
@@ -315,7 +317,9 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     expect(snap.rows.get("other")!.lock).toMatchObject({ mine: false, name: "Ana Pérez" });
     expect(QUEUE_STATE_SQL).toContain("LEFT JOIN staff_users u ON u.id = l.editing_user_id");
     expect(QUEUE_STATE_SQL).toMatch(/CASE WHEN COALESCE\(l\.editing_by = \$2, false\) THEN NULL ELSE u\.display_name END AS editing_name/);
-    expect(QUEUE_STATE_SQL).not.toMatch(/SELECT[^]*editing_user_id[^]*FROM unnest/);
+    // PC6: the id is only ever COMPARED in the select list (`lock_same_user`), never returned.
+    const selectList = QUEUE_STATE_SQL.split("FROM unnest")[0].replace(/COALESCE\((l\.editing_user_id|c\.attempt_by) = \$3::uuid, false\)/g, "");
+    expect(selectList).not.toMatch(/editing_user_id|attempt_by/);
   });
 
   it("a NULL `mine` (no device id) reads as false", async () => {
@@ -385,5 +389,40 @@ describe("readQueueState — the billing cutoff in the same statement (F.2b)", (
     const snap = await readQueueState([], DEVICE, createDeadline(60_000));
     expect(snap.billingStartAt).toBeNull();
     expect(connectMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("PC6 — sameUser (the person, compared in SQL; an id never leaves)", () => {
+  const USER = "00000000-0000-4000-8000-00000000000a";
+  const LIVE = { editing_role: "employee", editing_since: SERVER_NOW, editing_until: new Date(SERVER_NOW.getTime() + 60_000) };
+
+  it("the session's person is $3, a text-cast uuid compared with editing_user_id and attempt_by", async () => {
+    answer();
+    await readQueueState(["1"], DEVICE, createDeadline(60_000), USER);
+    expect(queryMock.mock.calls[0][1]).toEqual([["1"], DEVICE, USER]);
+    expect(QUEUE_STATE_SQL).toMatch(/COALESCE\(l\.editing_user_id = \$3::uuid, false\) AS lock_same_user/);
+    expect(QUEUE_STATE_SQL).toMatch(/COALESCE\(c\.attempt_by = \$3::uuid, false\) AS attempt_same_user/);
+  });
+
+  it.each([[null], [undefined], ["not-a-uuid"], [""]])("no usable person (%j) ⇒ $3 is NULL, never a cast error", async (userId) => {
+    answer();
+    await readQueueState(["1"], DEVICE, createDeadline(60_000), userId as string | null | undefined);
+    expect(queryMock.mock.calls[0][1][2]).toBeNull();
+  });
+
+  it("maps lock_same_user and attempt_same_user; only a literal true counts", async () => {
+    answer({
+      "1": { ...LIVE, lock_same_user: true },
+      "2": { ...LIVE, lock_same_user: false },
+      "3": { ...LIVE, lock_same_user: null },
+      "4": { has_claim: true, status: "pending", attempt_started_at: SERVER_NOW, attempt_same_user: true },
+      "5": { has_claim: true, status: "pending", attempt_started_at: SERVER_NOW, attempt_same_user: "t" },
+    });
+    const snap = await readQueueState(["1", "2", "3", "4", "5"], DEVICE, createDeadline(60_000), USER);
+    expect(snap.rows.get("1")?.lock?.sameUser).toBe(true);
+    expect(snap.rows.get("2")?.lock?.sameUser).toBe(false);
+    expect(snap.rows.get("3")?.lock?.sameUser).toBe(false);
+    expect(snap.rows.get("4")?.claim?.attemptSameUser).toBe(true);
+    expect(snap.rows.get("5")?.claim?.attemptSameUser).toBe(false);
   });
 });

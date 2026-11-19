@@ -15,6 +15,7 @@ const store = vi.hoisted(() => {
     rows: new Map<string, Row>(),
     now: new Date("2026-10-06T15:00:00.000Z"),
     fail: null as Error | null,
+    sameUser: false,
   };
   return state;
 });
@@ -29,7 +30,7 @@ vi.mock("@/services/editLockStore", async (importOriginal) => {
       const prev = store.rows.get(i.consultationId);
       const live = prev && prev.until > now ? prev : undefined;
       if (live && live.by !== i.deviceId && !i.takeover) {
-        return { held: false, holder: { role: live.role, name: null, since: live.since, until: live.until } };
+        return { held: false, holder: { role: live.role, name: null, since: live.since, until: live.until, sameUser: store.sameUser } };
       }
       const since = live && live.by === i.deviceId ? live.since : now;
       const until = new Date(now.getTime() + real.EDIT_LOCK_TTL_SECONDS * 1000);
@@ -86,6 +87,7 @@ beforeEach(() => {
   store.rows.clear();
   store.now = new Date("2026-10-06T15:00:00.000Z");
   store.fail = null;
+  store.sameUser = false;
   audit.events = [];
   vi.mocked(acquireEditLock).mockClear();
   vi.mocked(releaseEditLock).mockClear();
@@ -143,11 +145,22 @@ describe("acquire / renew / takeover", () => {
     expect(second.body).toEqual({
       held: false,
       consultationId: "c1",
-      holder: { role: "employee", name: null, since: "2026-10-06T15:00:00.000Z", until: "2026-10-06T15:01:30.000Z" },
+      holder: { role: "employee", name: null, since: "2026-10-06T15:00:00.000Z", until: "2026-10-06T15:01:30.000Z", sameUser: false },
       ttlSeconds: 90,
       heartbeatSeconds: 30,
     });
     expect(JSON.stringify(second.body)).not.toContain(A);
+  });
+
+  it("PC6: the holder carries sameUser (the person, never an id); the caller's session person is what the store gets", async () => {
+    await post({ device: A });
+    store.sameUser = true;
+    const second = await post({ device: B });
+    expect(second.body.holder.sameUser).toBe(true);
+    const arg = vi.mocked(acquireEditLock).mock.calls.at(-1)![0] as { userId?: string | null };
+    expect(arg.userId).toBe(FIXTURE_STAFF_IDS.employee);
+    store.sameUser = false;
+    expect((await post({ device: B })).body.holder.sameUser).toBe(false);
   });
 
   it("a renewal keeps `since` and pushes `until`", async () => {

@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC6 ✅ (2026-11-19)
+- La cola y el bloqueo de edición dicen si la persona de la sesión es la misma que la del bloqueo o del intento en curso (`sameUser`, `attemptSameUser`). Se calcula en el mismo SELECT; nunca sale un id. **Ojo para PC7:** el claim no guarda el puesto, así que `attemptSameUser` es verdadero también en el mismo PC; no se puede escribir «desde otro puesto» a partir de él. Detalle en el bloque «Plan PC · PC6» más abajo.
+
 ### Plan PC · PC5 ✅ (2026-11-19)
 - El formulario de Credenciales manda `expectedMode` = el modo que **leyó del servidor** al abrir (`null` si el GET devolvió el valor por defecto de 1970 = sin fila); nunca la copia de `localStorage`. Un 409 muestra el mensaje del servidor y recarga el modo vigente; sin lectura del servidor (503, red, respuesta ilegible) «Guardar» queda deshabilitado. Con esto ya se puede desplegar PC4. Detalle en el bloque «Plan PC · PC5» más abajo.
 
@@ -1831,6 +1834,13 @@ Siigo/Provet reales.
 - **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
 - **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
+
+### Plan PC · PC6 ✅ (2026-11-19)
+- **H-3b, servidor:** `readQueueState(ids, deviceId, deadline, userId)`; `QUEUE_STATE_SQL` agrega `attempt_same_user` y `lock_same_user` (`COALESCE(x = $3::uuid, false)`, mismo SELECT). Un `userId` que no es uuid (`STAFF_ID_PATTERN`) o nulo ⇒ `$3` NULL ⇒ `false`. `LOCK_EDIT_LOCK_ROW_SQL` y `READ_EDIT_LOCK_HOLDER_SQL` agregan `same_user`; `holder.sameUser` sale en la respuesta de `POST /api/consultations/[id]/editing`. El mapper pone `editing.sameUser` (nunca verdadero si `mine`) y `attemptSameUser` (solo filas en curso). `crossQueueState` recibe `userId`; `consultations` y `queue-state` pasan `sessionUserId(guard.payload)`. `QueueStateWire.editing.sameUser` es opcional (el cliente lo tolera ausente). El claim, el estado fiscal y los archivos de claims no se tocaron.
+- **Tests (RED: 29 fallaban → GREEN):** `queueStateSameUser.test.ts` (nuevo, mapper); `queueStateStore.test.ts` (`$3`, uuid inválido ⇒ NULL, solo `true` literal cuenta, el SELECT no devuelve el id); `queueStateCross.test.ts`; `editLockStore.test.ts`; rutas `consultations`, `queue-state` y `editing`; `queueStateStore.pg.test.ts` (2 nuevos en Postgres 16: persona distinta / misma / nula, y el estado fiscal idéntico para quien pregunte; `acquireEditLock` rechazado con titular misma persona). Pruebas antiguas actualizadas a los campos nuevos (`sameUser: false`, `attemptSameUser: false`, `$3` nulo).
+- **Gates:** `tsc` limpio · `vitest` 254 archivos y 6157 pruebas, con `.pg` contra Postgres 16 · `next build` OK. `/code-review high`: 5 hallazgos; corregidos 2 (comentario engañoso de `attemptSameUser`, regex de uuid duplicada ⇒ `STAFF_ID_PATTERN`), 2 omitidos (comentarios borrados por el tope de líneas; 6.º parámetro posicional de `crossQueueState`), 1 sin cambio (`$3::uuid` en el bloqueo ya existía en el upsert).
+- **`wc -l`:** `queueStateStore.ts` 265 → 263 · `editLockStore.ts` 277 → 276 · `queueState.ts` 286 → 286 · `queueStateCross.ts` 123 → 124 (< 150) · `queueStateWire.ts` 113 → 113.
+- **Siguiente:** PC7 (Sonnet).
 
 ### Plan PC · PC5 ✅ (2026-11-19)
 - **H-2, cliente:** `src/mappers/emissionModeExpected.ts` (nuevo, 50): `readServerExpectation` (respuesta del GET → modo a mostrar y `expectedMode`; `updatedAt` = `NO_ROW_UPDATED_AT` ⇒ `null`; ilegible ⇒ `null` y sin guardado), `buildModePutBody` y `modeSaveResult` (409 ⇒ mensaje del servidor, o uno propio en español, con `conflict: true`; lo demás delega en `modeSaveOutcome`). `page.tsx` (`src/app`) guarda `expectedMode` en estado solo desde el GET con `cache: "no-store"`, lo manda en el PUT, tras 409 vuelve a leer el servidor (modo y llaves configuradas) y no toca `localStorage` con el intento; tras un guardado correcto `expectedMode` pasa al modo guardado. `CredentialsForm` recibe `canSave` (falso ⇒ «Guardar» deshabilitado); el formulario se remonta con `key` `modo:expectedMode`, así el modo mostrado pasa al del servidor. Sin mockup: el 409 reusa el toast de error. `emissionOptionsStorage.ts` sin cambios (la copia local ya no alimenta el PUT).

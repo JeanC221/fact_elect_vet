@@ -92,6 +92,7 @@ import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
   issueSessionCookie,
+  FIXTURE_STAFF_IDS,
   requestWithCookie,
 } from "@/test/sessionRequest";
 
@@ -632,13 +633,22 @@ describe("GET /api/consultations — 5.5 (per-row billing state from claims, his
     expect(vi.mocked(readQueueState).mock.calls.map((c) => c[1])).toEqual([DEVICE, null, null, null, null]);
   });
 
+  it("PC6: the cross gets the session's person (admin fixture) as the 4th argument; the row says sameUser, never an id", async () => {
+    const lock = { role: "employee" as const, since: minutesBefore(1), until: new Date(SERVER_NOW.getTime() + 60_000), mine: false, sameUser: true };
+    vi.mocked(readQueueState).mockResolvedValueOnce(snapshotOf({ "7": { ...NO_CLAIM, lock } }));
+    const { json } = await getQueue({ "X-Device-Id": DEVICE });
+    expect(vi.mocked(readQueueState).mock.calls[0][3]).toBe(FIXTURE_STAFF_IDS.admin);
+    expect(json.rows[0].queueState.editing.sameUser).toBe(true);
+    expect(JSON.stringify(json)).not.toContain(FIXTURE_STAFF_IDS.admin);
+  });
+
   it("the soft lock: mine → PENDIENTE with editing.mine; another workstation's → EN_EDICION; the holder's id never leaves", async () => {
     const lock = (mine: boolean) => ({ role: "employee" as const, since: minutesBefore(1), until: new Date(SERVER_NOW.getTime() + 60_000), mine });
     vi.mocked(readQueueState).mockResolvedValueOnce(snapshotOf({ "7": { ...NO_CLAIM, lock: lock(true) }, "9": { ...NO_CLAIM, lock: lock(false) } }));
     const { json } = await getQueue({ "X-Device-Id": DEVICE });
     expect(json.rows[0].queueState).toEqual({
       state: "PENDIENTE", reason: null, message: null,
-      editing: { mine: true, role: "employee", until: "2026-10-05T15:01:00.000Z", name: null },
+      editing: { mine: true, role: "employee", until: "2026-10-05T15:01:00.000Z", name: null, sameUser: false },
     });
     expect(json.rows[1].queueState).toMatchObject({ state: "EN_EDICION", reason: "editing_elsewhere", since: "2026-10-05T14:59:00.000Z" });
     expect(JSON.stringify(json)).not.toContain(DEVICE);

@@ -47,7 +47,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       reason: "editing_elsewhere",
       message: "Abierta en otro puesto (admin)",
       since: OTHER.since,
-      editing: { mine: false, role: "admin", until: OTHER.until, name: null },
+      editing: { mine: false, role: "admin", until: OTHER.until, name: null, sameUser: false },
     });
     expect(queueRowState(input({ lock: OTHER })).message).toBe("Abierta en otro puesto (recepción)");
   });
@@ -64,7 +64,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       state: "PENDIENTE",
       reason: null,
       message: null,
-      editing: { mine: true, role: "employee", until: MINE.until, name: null },
+      editing: { mine: true, role: "employee", until: MINE.until, name: null, sameUser: false },
     });
   });
 
@@ -83,6 +83,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       reason: "emitting",
       message: "Emitiéndose",
       since: start,
+      attemptSameUser: false,
     });
   });
 
@@ -93,6 +94,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       reason: "orphan_pending",
       message: "Emisión sin confirmar; la revisión automática está en curso",
       since: start,
+      attemptSameUser: false,
     });
   });
 
@@ -178,7 +180,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
     const start = minAgo(5);
     expect(
       queueRowState(input({ claim: claim({ status: "annulling", invoiceId: "inv-1", attemptStartedAt: start }), history: HISTORY_OK })),
-    ).toEqual({ state: "EN_PROCESO", reason: "annulling", message: "Anulación en curso", since: start, invoiceId: "inv-1" });
+    ).toEqual({ state: "EN_PROCESO", reason: "annulling", message: "Anulación en curso", since: start, invoiceId: "inv-1", attemptSameUser: false });
   });
 
   it("11 · annulling without reason, older than minAge → ERROR orphan_annulling", () => {
@@ -191,6 +193,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       message: "Anulación sin confirmar; la revisión automática está en curso",
       since: start,
       invoiceId: "inv-1",
+      attemptSameUser: false,
     });
   });
 
@@ -201,6 +204,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       reason: "orphan_annulling",
       message: "Anulación sin confirmar; requiere revisión manual en Emisiones bloqueadas",
       since: minAgo(60),
+      attemptSameUser: false,
     });
   });
 
@@ -243,7 +247,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       message: "Abierta en otro puesto (recepción)",
       creditNoteId: "nc-7",
       since: OTHER.since,
-      editing: { mine: false, role: "employee", until: OTHER.until, name: null },
+      editing: { mine: false, role: "employee", until: OTHER.until, name: null, sameUser: false },
     });
     expect(queueRowState(input({ claim: annulled, lock: MINE }))).toMatchObject({
       state: "PENDIENTE",
@@ -415,7 +419,7 @@ describe("F.2 — billing cutoff over §9.2-B", () => {
     const r = queueRowState(input({ cutoff: "before", lock: OTHER }));
     expect(r).toMatchObject(BEFORE);
     expect(r.since).toBeUndefined();
-    expect(r.editing).toEqual({ mine: false, role: "employee", until: OTHER.until, name: null });
+    expect(r.editing).toEqual({ mine: false, role: "employee", until: OTHER.until, name: null, sameUser: false });
     expect(queueRowState(input({ cutoff: "unknown", lock: MINE }))).toMatchObject({ ...UNKNOWN, editing: { mine: true } });
   });
 

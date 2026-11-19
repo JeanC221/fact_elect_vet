@@ -9,8 +9,8 @@ import type { QueueRowState, QueueState } from "@/mappers/queueState";
  */
 export interface QueueStateWire extends Omit<QueueRowState, "since" | "editing"> {
   since?: string;
-  /** T8 (8.14): `name` = `display_name` of the OTHER workstation's person; `null` = shared login or lock from before T8. */
-  editing?: { mine: boolean; role: "admin" | "employee"; until: string; name?: string | null };
+  /** T8 (8.14): `name` = `display_name` of the OTHER workstation's person; `null` = shared login or lock from before T8. `sameUser` (PC6): that person is the caller's, on another PC; absent = no. */
+  editing?: { mine: boolean; role: "admin" | "employee"; until: string; name?: string | null; sameUser?: boolean };
 }
 
 /** `meta.queueState`: "unavailable" = the server could not cross the claims, history and locks. */
