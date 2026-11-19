@@ -1,0 +1,115 @@
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+
+/**
+ * U2 — `GET/POST /api/settings/users`. The service is mocked (its SQL and
+ * guards are pinned by `staffAdmin.test.ts` / `staffAdmin.pg.test.ts`); this
+ * pins the HTTP contract: admin only, strict input, the temporary password
+ * once and `no-store`, never a hash, the session's admin as the actor.
+ */
+const svc = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn() }));
+vi.mock("@/services/staffAdmin", () => ({ listStaffUsers: svc.list, createStaffUser: svc.create }));
+vi.mock("@/services/db", () => ({ getPool: () => ({ connect: vi.fn() }) }));
+const logs = vi.hoisted(() => ({ lines: [] as unknown[][] }));
+
+const { GET, POST } = await import("./route");
+const { ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, TEST_JWT_SECRET, anonymousRequest, issueSessionCookie, requestWithCookie } =
+  await import("@/test/sessionRequest");
+
+const URL = "http://localhost/api/settings/users";
+const PASSWORD = "Abcd-Efgh-Jkmn-Pqrs-Tuvw";
+const NEW_ID = "1b0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
+let adminCookie: string;
+let employeeCookie: string;
+beforeAll(() => {
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+});
+beforeEach(async () => {
+  adminCookie = await issueSessionCookie(ADMIN_SESSION);
+  employeeCookie = await issueSessionCookie(EMPLOYEE_SESSION);
+  svc.list.mockReset();
+  svc.create.mockReset();
+  logs.lines = [];
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void logs.lines.push(args));
+});
+
+const post = (cookie: string, body: unknown) =>
+  requestWithCookie(URL, cookie, { method: "POST", headers: { "Content-Type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
+const VALID = { email: " Nueva@Clinica.co", displayName: "Nueva Persona", role: "employee" };
+
+describe("GET /api/settings/users", () => {
+  it("no session ⇒ 401; employee ⇒ 403; the service is never reached", async () => {
+    expect((await GET(anonymousRequest("/api/settings/users"))).status).toBe(401);
+    expect((await GET(requestWithCookie(URL, employeeCookie))).status).toBe(403);
+    expect(svc.list).not.toHaveBeenCalled();
+  });
+
+  it("admin ⇒ the parsed listing, no-store, never a hash", async () => {
+    svc.list.mockResolvedValue([
+      { id: NEW_ID, email: "a@b.co", displayName: "A", role: "admin", active: true, mustChangePassword: false, lastLoginAt: new Date("2026-11-19T12:00:00Z") },
+    ]);
+    const res = await GET(requestWithCookie(URL, adminCookie));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const text = await res.text();
+    expect(text).not.toMatch(/hash|scrypt|password_/i);
+    expect(JSON.parse(text).users[0]).toMatchObject({ id: NEW_ID, lastLoginAt: "2026-11-19T12:00:00.000Z" });
+  });
+
+  it("a database failure ⇒ 503 in Spanish, no-store", async () => {
+    svc.list.mockRejectedValue(new Error("boom"));
+    const res = await GET(requestWithCookie(URL, adminCookie));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.message).toMatch(/No se pudo leer/);
+  });
+});
+
+describe("POST /api/settings/users", () => {
+  it("no session ⇒ 401; employee ⇒ 403; nothing created", async () => {
+    expect((await POST(anonymousRequest("/api/settings/users", { method: "POST", body: VALID }))).status).toBe(401);
+    expect((await POST(post(employeeCookie, VALID))).status).toBe(403);
+    expect(svc.create).not.toHaveBeenCalled();
+  });
+
+  it("creates with the session's admin as the actor; the password comes once, no-store", async () => {
+    svc.create.mockResolvedValue({ ok: true, id: NEW_ID, password: PASSWORD });
+    const res = await POST(post(adminCookie, VALID));
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({
+      user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" },
+      temporaryPassword: PASSWORD,
+    });
+    const [, actor, input, deps] = svc.create.mock.calls[0];
+    expect(actor).toEqual({ kind: "admin", userId: FIXTURE_STAFF_IDS.admin });
+    expect(input).toEqual({ email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" });
+    expect(typeof deps.hash).toBe("function");
+    expect(typeof deps.newPassword).toBe("function");
+  });
+
+  it.each([
+    ["invalid JSON", "{"],
+    ["bad email", { ...VALID, email: "x" }],
+    ["extra key", { ...VALID, active: false }],
+  ])("%s ⇒ 400 in Spanish, nothing created", async (_l, body) => {
+    const res = await POST(post(adminCookie, body));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toMatch(/correo|nombre|rol/i);
+    expect(svc.create).not.toHaveBeenCalled();
+  });
+
+  it("duplicate email ⇒ 409 in Spanish", async () => {
+    svc.create.mockResolvedValue({ ok: false, reason: "duplicate_email" });
+    const res = await POST(post(adminCookie, VALID));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatchObject({ code: "duplicate_email", message: expect.stringMatching(/Ya existe/) });
+  });
+
+  it("a database failure ⇒ 503; the log never carries the password or the email", async () => {
+    svc.create.mockRejectedValue(Object.assign(new Error(`fallo ${PASSWORD}`), { code: "08006" }));
+    const res = await POST(post(adminCookie, VALID));
+    expect(res.status).toBe(503);
+    const logged = JSON.stringify(logs.lines);
+    expect(logged).not.toContain(PASSWORD);
+    expect(logged).not.toContain("nueva@clinica.co");
+  });
+});

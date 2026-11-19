@@ -889,6 +889,19 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
   - 1 sin cambio: el listado no se vuelve más estricto.
 - **`wc -l`:** `scripts/usuarios.ts` 539 → 378 (fuera del límite, H-6). Archivos nuevos: todos ≤ 150.
 
+#### U2 · API de usuarios (2026-11-19)
+- **Rutas nuevas** (solo administración: prefijo `/api/settings/users` en `ADMIN_ONLY_RULES` **y** `requireAdmin` en cada handler):
+  - `GET /api/settings/users`: listado de `listStaffUsers` (sin hash), `Cache-Control: no-store`.
+  - `POST /api/settings/users`: crea la cuenta; la contraseña temporal sale **una vez** en la respuesta 201, `no-store`. Correo repetido ⇒ 409.
+  - `PATCH /api/settings/users/[id]` con `{action}`: `reset` (clave una vez), `deactivate`, `reactivate`, `revoke`. `self` / `last_admin` / `already` ⇒ 409 en español; cuenta inexistente ⇒ 404. Tras cada cambio (y en el 503 incierto) `invalidateStaffUser(id)` en esta instancia.
+- **Esquema:** `src/schemas/staffUserAdmin.ts` (35): cuerpo de creación estricto con `parseEmail`/`parseDisplayName`, id uuid en minúsculas, acción estricta. Las guardas siguen **solo** en `deactivationVerdict` (U1); la ruta solo traduce el veredicto.
+- **H-4 resuelto:** sin `withAudit`. El servicio ya escribe `staff.*` en la misma transacción con `actor_role = 'admin'` y `actor_user_id` del admin de la sesión; `withAudit` escribiría un segundo evento después de la respuesta y fuera de la transacción. `auditEvent.ts` no cambia. Contraseña y correo nunca en logs (solo el SQLSTATE).
+- **Evidence gate (plan §2):** el de U1 aplica tal cual (la guarda no se duplica en la ruta). 1) documentada en el repo; 2) campos nativos `active`, `session_epoch`; 3) 2 admins en la clínica; 4) radio bajo, no toca emisión.
+- **Tests:** `staffUserAdmin.test.ts` (9), `users/route.test.ts` (10), `users/[id]/route.test.ts` (21), `proxy.test.ts` +2. RED confirmado (rutas inexistentes; el proxy dejaba pasar al empleado con 200). `staffAdmin.pg.test.ts` 4/4 de nuevo en **Postgres 16 real**.
+- **Gates:** `tsc` limpio · `vitest` 249 archivos / 6058 pasan, 190 omitidas · `next build` OK (`/api/settings/users`, `/api/settings/users/[id]`).
+- **`/code-review high`:** 5 menores. 1 corregido (invalidar la caché también en el 503 incierto). 4 quedan: intentos rechazados sin auditoría (decisión H-4); el admin puede restablecer o revocar su propia cuenta (U3 puede ocultarlo en su fila); helpers de respuesta repetidos en las dos rutas (Next no permite exportar no-handlers desde `route.ts`); `already` responde 409 (U3 lo muestra como aviso, no como error).
+- **`wc -l`:** `src/proxy.ts` 171 → 173 (fuera del ámbito del límite). Archivos nuevos: todos < 150.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1724,6 +1737,9 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Plan U · U2 ✅ (2026-11-19)
+- **API de usuarios.** `GET/POST /api/settings/users` y `PATCH /api/settings/users/[id]` (`reset`, `deactivate`, `reactivate`, `revoke`), solo administración (`ADMIN_ONLY_RULES` + `requireAdmin`). La contraseña temporal sale una vez, con `no-store`. Desactivarse a sí mismo o dejar 0 admins ⇒ 409 en español. Auditoría `staff.*` con el admin de la sesión en `actor_user_id`, escrita por el servicio en la misma transacción (H-4: sin `withAudit`). Siguiente: **U3 (Sonnet)**, la pantalla. Detalle en «Resolved — Plan U».
 
 ### Plan U · U1 ✅ (2026-11-19)
 - **Servicio compartido.** Lo que el script `scripts/usuarios.ts` hacía en la BD ahora vive en `src/services/staffAdmin.ts` (`createStaffUser`, `resetStaffPassword`, `setStaffActive`, `revokeStaffSessions`, `listStaffUsers`). El script llama a ese servicio con actor `system`; sus textos, códigos de salida y la negativa a imprimir sin terminal no cambian. Las guardas («último admin activo» y la nueva «no desactivarse a sí mismo») están **solo** en `deactivationVerdict` (`src/mappers/staffAdminRules.ts`). Para U2: el actor `admin` escribe la auditoría con `actor_role = 'admin'` y `actor_user_id` (H-4). U2 debe validar el id con Zod y llamar a `invalidateStaffUser`. Detalle en «Resolved — Plan U».

@@ -79,6 +79,8 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   { prefix: "/api/emission-mode", sessionOnlyMethods: ["GET"] },
   // F.1 — the billing cutoff: reception reads it (F.4), only an admin sets it.
   { prefix: "/api/settings/billing-start", sessionOnlyMethods: ["GET"] },
+  // U2 — staff accounts: listing, creating, resetting, (de)activating. Every method.
+  { prefix: "/api/settings/users" },
   { prefix: "/api/invoice-claims" },
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
