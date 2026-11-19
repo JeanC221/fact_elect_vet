@@ -1,7 +1,7 @@
 ---
 name: subtarea
-description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
-argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10
+description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18), PC0…PC11 = plan PC (puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs, auditoría del 2026-11-19). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
+argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10 | PC0…PC11
 ---
 
 # /subtarea $ARGUMENTS
@@ -17,8 +17,9 @@ está en el repo.
 | `D0`…`D8`, `D3b`, `D5b` | `docs/PLAN_FACTURAR_DIRECTO.md` | `### Resolved — Plan D` | hallazgos §0.1 · tamaños §1.3 · no tocar §1.4 · tests §8 · evidence gate §10 · orden §12 · gates §13 |
 | `O0`…`O9` | `docs/PLAN_OPERACION_PRODUCCION.md` | `### Resolved — Plan O` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (O1, O6) · pendientes manuales §3 · preguntas §4 |
 | `NC0`…`NC10` | `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md` | `### Resolved — Plan NC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (NC1, NC6) · pendientes manuales §3 · preguntas §4 |
+| `PC0`…`PC11` | `docs/PLAN_PUESTOS_CONCURRENTES.md` | `### Resolved — Plan PC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (PC1, PC2, PC4) · pendientes manuales §3 · preguntas §4 (PC9 solo con P-PC1 «sí») |
 
-Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **los dos** planes, di
+Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
 cuál es la siguiente tarea pendiente de cada uno y detente.
 
 **Aprobación.** La línea `Estado:` de la cabecera del plan debe decir «aprobado por Jean». Si dice «pendiente»,
@@ -40,15 +41,19 @@ Detente y dilo en una línea si alguna falla:
 
 | Comprobación | Plan | Cómo |
 | :--- | :--- | :--- |
-| Rama | ambos | `git branch --show-current` = `claude/great-ride-8ekqyr`, árbol limpio, al día con `origin` |
+| Rama | todos | `git branch --show-current` = `claude/great-ride-8ekqyr`, árbol limpio, al día con `origin` |
 | Dependencias | todos | En «Estado de ejecución», todas las tareas anteriores del orden de §12 están ✅. A2: T10 solo necesita T1. D: D4 solo necesita D0 |
-| Modelo | ambos | El de la sesión coincide con la columna «Modelo». Si es **inferior**, detente. Si es superior, sigue y dilo |
+| Modelo | todos | El de la sesión coincide con la columna «Modelo». Si es **inferior**, detente. Si es superior, sigue y dilo |
 | SQL a mano | A2 | T2 y T3: pregunta a Jean si ya corrió `docs/sql/SQL_P4_modo_pago.sql`. T4: además el segundo relleno y `count(*)` de `payment_mode IS NULL` = 0. Sin su «sí», se programa y prueba, pero **no se declara lista para merge** |
 | Sonda | A2 | T10: cada corrida contra Siigo requiere el «sí» explícito de Jean en esta sesión |
-| Mockup | ambos | A2 T9, D5 y O3/O8/O9: mockup aprobado por Jean (D5: el de D4) antes de tocar la UI |
+| Mockup | todos | A2 T9, D5 y O3/O8/O9: mockup aprobado por Jean (D5: el de D4) antes de tocar la UI |
 | SQL a mano | D | D3b: pregunta a Jean si ya corrió `docs/sql/SQL_D_emision_directa.sql` en Supabase. Sin su «sí», se programa y prueba, pero **no se declara lista para merge** |
 | Textos | D | D7: los textos pasan a `estado: "aprobado"` solo con el «sí» de Jean en esta sesión |
 | Navegador | D | D6: la prueba en Playwright de §8 es parte del criterio. Si la app no arranca en la sesión (`/run`), dilo y deja D6 como «código listo, Playwright sin correr», no como ✅ |
+| Postgres real | PC | PC2, PC4 y PC6: los `.pg` son parte del criterio. Sin Postgres en la sesión, dilo y deja la tarea como «código listo, `.pg` sin correr», no como ✅ |
+| Orden entre cadenas | PC | Las cadenas `PC1→PC2→PC3`, `PC4→PC5`, `PC6→PC7` son independientes. PC9 solo con P-PC1 «sí» de Jean; si no, detente y dilo. PC11 va al final |
+| Textos | PC | PC3 y PC7: los textos de ayuda entran como `porRevisar` y pasan a `aprobado` solo con el «sí» de Jean en esta sesión |
+| Medición | PC | PC10 solo agrega el id de instancia al log. Leer el log de Vercel lo hace Jean (§3 del plan); no declares cerrada la medición de `AUDIT_REPORT.md:1424` |
 
 Identidad de git, antes del primer commit:
 
@@ -67,7 +72,7 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
    del cambio» (A2 T6, D3, D5) se capturan **antes** de tocar el código.
 4. Implementa lo mínimo para el GREEN. Toca solo los archivos de la fila (D: y nada de §1.4). Lógica nueva en los
    archivos nuevos del plan (< 150 líneas); los archivos sobre el límite no crecen más de lo que §1.3 permite.
-5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6): copia en el informe las 4 respuestas del evidence gate del plan.
+5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6; PC: PC1, PC2, PC4): copia en el informe las 4 respuestas del evidence gate del plan.
 6. Reglas que no se negocian:
    - Ambos: el payload de **contado no cambia byte a byte** (`provetToSiigo.contado.golden.test.ts` no se edita);
      ningún ID de Siigo en código; fallar en voz alta.
@@ -75,6 +80,11 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
    - D: **el servidor no cambia** (`src/app/api/**` intacto) salvo lo que §1.2 asigna a D3b; el cuerpo del cajón no lleva `origin`; ninguna regla de
      emisión copiada fuera de `emissionEligibility.ts`; ningún atajo de teclado (`noCtrlEnter.test.ts` verde);
      nunca una forma de pago por defecto; `emissionEligibility.test.ts` y el `.pg` de E.4 verdes sin editar.
+   - PC: el **claim no cambia** (`invoiceClaims.ts`, `creditNoteClaims.ts`, `claimReconciler.ts` intactos); todo guard nuevo
+     de PC1/PC2 responde **antes** del claim y de autenticar en Siigo (0 claim, 0 POST) y nunca deja una consulta retenida;
+     el payload de contado no cambia byte a byte; sin DDL (ninguna tarea PC toca `docs/sql/`); PC4 nunca bloquea una
+     emisión; PC8 no guarda IP ni dato personal y no cambia la respuesta de la ruta; el estado fiscal de una fila de la
+     cola nunca depende de `sameUser` (PC6).
 
 ## 4. Verificar
 
@@ -84,7 +94,7 @@ Los tres en verde, o la tarea no está hecha:
 2. `npx vitest run`
 3. `env -u NODE_ENV npx next build`
 
-- A2 T3, T4, T6 y D3b: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
+- A2 T3, T4, T6, D3b y PC2, PC4, PC6: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
   `.pg` sin correr», no como ✅.
 - Si la columna «`/code-review high`» dice **Sí**: corre `/code-review high` sobre el diff y corrige lo que encuentre
   antes del push.
