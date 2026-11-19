@@ -274,7 +274,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Emisiones bloqueadas** ⚑ | Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura. |
 | **Puesto** | Cada computador que usa la app a la vez. |
 | **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí. |
-| **Recargar** ⚑ *(PC3, por revisar: espera el «sí» de Jean; no se muestra)* | Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre. |
+| **Recargar** ⚑ *(PC3, aprobado)* | Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre. |
 
 ---
 

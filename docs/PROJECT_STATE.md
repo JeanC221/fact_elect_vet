@@ -1701,7 +1701,7 @@ Siigo/Provet reales.
 ## Last Update
 
 ### Plan PC · PC3 ✅ (2026-11-19)
-- El cliente traduce `emission_setting_mismatch` y `missing_emission_setting` (409/503 antes del claim): aviso `warning`, `retryable: true`, acción rápida nueva «Recargar» (`QuickAction` `reload`), sin retener la consulta. Texto de ayuda `porRevisar`. Detalle en el bloque «Plan PC · PC3» más abajo.
+- El cliente traduce `emission_setting_mismatch` y `missing_emission_setting` (409/503 antes del claim): aviso `warning`, `retryable: true`, acción rápida nueva «Recargar» (`QuickAction` `reload`), sin retener la consulta. Texto de ayuda aprobado. Detalle en el bloque «Plan PC · PC3» más abajo.
 
 ### Plan PC · PC2 ✅ (2026-11-19)
 - `POST /api/invoices` compara el comprobante y el vendedor del payload con `catalog_mapping`, en la misma consulta del mapeo y antes del claim y de autenticar en Siigo. Si difieren ⇒ 409 `emission_setting_mismatch`; si la fila falta o los valores son ilegibles ⇒ 503 `missing_emission_setting`. En ambos casos no se crea claim ni se hace POST, y queda auditado `blocked`. Aplica al cajón y a «Facturar directo». `.pg` corrido en Postgres real. Detalle en el bloque «Plan PC · PC2» más abajo.
@@ -1809,7 +1809,7 @@ Siigo/Provet reales.
 ### Plan PC · PC3 ✅ (2026-11-19)
 - **H-1, cliente:** `src/services/emissionSettingErrors.ts` (nuevo, 23 líneas): `translateEmissionSettingError` devuelve el mensaje del servidor (o su texto en español si llega vacío), severidad `warning`, `retryable: true`, `quickAction: "reload"`. `translateSiigoError` lo consulta primero dentro de la rama `SiigoApiError`. Ninguno de los dos códigos está en `EMISSION_HOLD_CODES`: `holdsEmission` es `false` (no hay claim).
 - **Acción «Recargar»:** `QuickAction` gana `"reload"`; `ErrorBanner` y el cajón (`QuickEditDrawer`, `QUICK_FIX` con `field: ""`, que no enfoca ningún campo) muestran el botón; `page.tsx` `handleQuickAction` recarga la página.
-- **Ayuda:** término de glosario `comprobante-cambio` («Recargar») con `estado: "porRevisar"`; no sale en ninguna pantalla. Fila nueva en `docs/ayuda/TEXTOS.md`. **Pasa a `aprobado` solo con el «sí» de Jean.** `pendientesDeRevision()` lista ahora `termino:comprobante-cambio`.
+- **Ayuda:** término de glosario `comprobante-cambio` («Recargar») con `estado: "aprobado"` (sí de Jean, 2026-11-19), listado en la cola. Fila nueva en `docs/ayuda/TEXTOS.md`. `pendientesDeRevision()` vuelve a `[]`.
 - **Tests (RED→GREEN, 6 fallaban):** `emissionSettingErrors.test.ts` (nuevo, 4), `ErrorBanner.test.ts` +1, `ayuda.test.ts` +1 y el de pendientes actualizado.
 - **Gates:** `tsc` limpio · `vitest` 240 archivos y 5924 pruebas pasan (11 archivos y 172 pruebas omitidos: los `.pg`, no tocados) · `next build` OK.
 - **`wc -l`:** `errorTranslator.ts` 657 → 654 (Δ −3) · `QuickEditDrawer.tsx` 595 → 595 (Δ 0) · `ErrorBanner.tsx` 94 → 95 · `emissionSettingErrors.ts` 23 (nuevo) · `page.tsx` (`src/app`, fuera del límite).

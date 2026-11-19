@@ -92,6 +92,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     terminos: [
       "facturar-directo",
       "revisar-y-facturar",
+      "comprobante-cambio",
       "por-facturar",
       "sin-finalizar",
       "ya-facturada-siigo",
@@ -360,8 +361,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
   // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Aprobado por Jean el 2026-11-18.
-  // Plan PC · PC3 — por revisar: pasa a «aprobado» solo con el «sí» de Jean.
-  { id: "comprobante-cambio", termino: "Recargar", globo: "Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre.", estado: "porRevisar", fiscal: true },
+  // Plan PC · PC3 — aprobado por Jean el 2026-11-19.
+  { id: "comprobante-cambio", termino: "Recargar", globo: "Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre.", estado: "aprobado", fiscal: true },
   { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 
