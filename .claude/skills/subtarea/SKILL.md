@@ -20,6 +20,7 @@ está en el repo.
 | `PC0`…`PC11` | `docs/PLAN_PUESTOS_CONCURRENTES.md` | `### Resolved — Plan PC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (PC1, PC2, PC4) · pendientes manuales §3 · preguntas §4 (PC9 solo con P-PC1 «sí») |
 | `U0`…`U4` | `docs/PLAN_USUARIOS_PANEL.md` | `### Resolved — Plan U` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas) · evidence gate §2 (U1, U2) · pendientes manuales §3 · preguntas §4 |
 | `UP0`…`UP5` | `docs/PLAN_USUARIOS_PULIDO.md` | `### Resolved — Plan UP` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas; `staffAdmin.ts` y `loginRateLimitStore.ts` no crecen) · evidence gate §2 (UP1, UP2) · pendientes manuales §3 · decisiones y preguntas §4 |
+| `EM0`…`EM3` | `docs/PLAN_EMISOR_AVATAR.md` | `### Resolved — Plan EM` | hallazgos §0 · diseño §1 · tareas §2 (archivos nuevos < 150 líneas; `InvoiceHistory.tsx` y `InvoiceSnapshotDrawer.tsx` no crecen) · preguntas §3. EM2 solo con el mockup `22-emisor.html` aprobado por Jean; el plan debe decir «aprobado por Jean». Sin DDL; la emisión no cambia |
 | `AJ0`…`AJ5` | `docs/PLAN_AJUSTES_REDISENO.md` | `### Resolved — Plan AJ` | hallazgos §0 · estructura §1 · tareas §2 (archivos nuevos < 150 líneas) · evidence gate §3 · pendientes manuales §4 · preguntas §5 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
