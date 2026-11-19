@@ -924,6 +924,12 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Tests:** `ayuda.test.ts` (RED confirmado: 2 fallos): ids admin con `usuarios`, nuevo test «porRevisar», lista de pendientes = `["pantalla:usuarios"]`.
 - **Gates:** `tsc` OK · `vitest` 252 archivos / 6105 tests OK (13 archivos y 190 omitidos, `.pg`) · `next build` OK.
 
+### Resolved — Plan AJ
+
+#### AJ1 · mockup `21-ajustes.html` (2026-11-19)
+- **Qué:** `docs/ui/mockups/21-ajustes.html` (nuevo, solo documentación): A-01 admin/Conexiones, A-02 Herramientas (seis paneles en una página, P-AJ1 default), A-03 recepción, A-04 tablet/teléfono (pestañas arriba), A-05 contraseña temporal sin menú. **Aprobado por Jean: «aprobado todo».** AJ2…AJ5 desbloqueadas.
+- **Gates:** sin código (solo un HTML en `docs/`); renderizado en Chromium sin errores de JS.
+
 ### Resolved — Plan UP
 
 #### UP1 · servicio: quitar bloqueo y editar nombre (2026-11-19)
@@ -1810,6 +1816,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan AJ · AJ1 ✅ (2026-11-19)
+- Mockup `21-ajustes.html` aprobado por Jean (A-01…A-05). Solo documentación. Siguiente: **AJ2 (Sonnet)**. Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ0 ✅ (2026-11-19)
 - Registro del plan AJ (`docs/PLAN_AJUSTES_REDISENO.md`, aprobado por Jean) en la skill `subtarea`, en `docs/README.md` y en este estado. Solo documentación: sin código ni DDL. Gates verdes (tsc OK, vitest 255 archivos / 6181 tests OK, `.pg` omitidos, `next build` OK). Siguiente: **AJ1** (mockup `docs/ui/mockups/21-ajustes.html`, Sonnet). AJ2…AJ5 no empiezan sin el «sí» de Jean al mockup. Detalle en el plan, §Estado de ejecución.
 ### Plan EM · EM3 ✅ (2026-11-19) — cierre del plan EM

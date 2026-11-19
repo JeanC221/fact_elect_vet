@@ -72,7 +72,7 @@ No hay guarda de emisión ni dato de un vendor. **Una sola pregunta de seguridad
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | AJ0 | Haiku | No | ✅ | 2026-11-19 | este commit |
-| AJ1 | Sonnet | No | | | |
+| AJ1 | Sonnet | No | ✅ mockup `21-ajustes.html` aprobado por Jean (A-01…A-05: «aprobado todo») | 2026-11-19 | 82c40b1 + este |
 | AJ2 | Sonnet | No | | | |
 | AJ3 | Sonnet | Sí | | | |
 | AJ4 | Sonnet | Sí | | | |
