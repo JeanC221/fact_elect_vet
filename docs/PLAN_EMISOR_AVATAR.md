@@ -1,6 +1,6 @@
 # Plan EM — Indicativo visual de quién emitió (chapa de iniciales)
 
-- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **borrador, pendiente de aprobación de Jean** (decisión de diseño delegada por Jean en el chat: «como tú veas mejor, sin caer en lo genérico, profesional»). Va **antes** del plan AJ. Prefijo `EM`.
+- **Fecha:** 2026-11-19. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean** (2026-11-19, con los defaults de §3; el diseño lo delegó él en el chat: «como tú veas mejor, sin caer en lo genérico, profesional»). Va **antes** del plan AJ. Prefijo `EM`.
 - **Origen:** pedido de Jean (2026-11-19): un indicativo —nombre, logo o color— de quién hizo la factura.
 - Etiquetas: **[CÓDIGO]** leído en el repo · **No lo sé**.
 
@@ -48,6 +48,6 @@ Sin DDL. Gates de `.claude/CLAUDE.md`. Archivos nuevos < 150 líneas; `InvoiceHi
 | # | Modelo | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- |
 | EM0 | Haiku | ✅ | 2026-11-19 | este commit |
-| EM1 | Sonnet | ✅ mockup listo, **pendiente de aprobación de Jean** | 2026-11-19 | este commit |
+| EM1 | Sonnet | ✅ mockup aprobado por Jean («aprobado todo») | 2026-11-19 | este commit |
 | EM2 | Sonnet | | | |
 | EM3 | Haiku | | | |

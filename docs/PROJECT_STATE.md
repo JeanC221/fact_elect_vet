@@ -1795,7 +1795,7 @@ Siigo/Provet reales.
 
 ## Last Update
 ### Plan EM escrito (2026-11-19)
-- **`docs/PLAN_EMISOR_AVATAR.md` (EM0…EM3)** y mockup `docs/ui/mockups/22-emisor.html`: chapa cuadrada de iniciales con 6 tonos fríos (contraste ≥ 4,5:1, sin colores de estado) junto al nombre de quien emitió/anuló, en Historial y cajón; color por nombre, sin tocar el servidor. **Pendiente de Jean:** aprobar plan y mockup (defaults P-EM1…P-EM3). Solo documentación. Va antes del plan AJ.
+- **`docs/PLAN_EMISOR_AVATAR.md` (EM0…EM3)** y mockup `docs/ui/mockups/22-emisor.html`: chapa cuadrada de iniciales con 6 tonos fríos (contraste ≥ 4,5:1, sin colores de estado) junto al nombre de quien emitió/anuló, en Historial y cajón; color por nombre, sin tocar el servidor. **Aprobado por Jean (2026-11-19):** plan, mockup y defaults P-EM1…P-EM3. Siguiente: EM2 (Sonnet). Solo documentación. Va antes del plan AJ.
 ### Plan UP · UP5 ✅ (2026-11-19)
 - **Plan UP completo en código y docs.** Ayuda de Usuarios (quitar bloqueo, editar nombre, ocultar desactivadas) entra como `porRevisar` hasta el «sí» de Jean; README §Cuentas y §7.6 actualizados; P-U4 revisada; H-8 (no borrar usuarios) queda como decisión. Siguiente: plan AJ (**AJ0**, luego AJ1 mockup `21-ajustes.html`, que necesita el «sí» de Jean). Detalle en «Resolved — Plan UP».
 
