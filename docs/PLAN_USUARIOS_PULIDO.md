@@ -71,6 +71,6 @@ Sin DDL. Gates de `.claude/CLAUDE.md` en todas. Archivos nuevos < 150 líneas; l
 | UP0 | Haiku | No | ✅ | 2026-11-19 | este commit |
 | UP1 | Opus | Sí | ✅ | 2026-11-19 | este commit |
 | UP2 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
-| UP3 | Sonnet | No | | | |
+| UP3 | Sonnet | No | ⏳ mockup listo (U-06, U-07, U-08); falta el «sí» de Jean | 2026-11-19 | este commit |
 | UP4 | Sonnet | No | | | |
 | UP5 | Haiku | No | | | |
