@@ -66,7 +66,7 @@ export const RUTINA_ADMIN: string[] = [
 ];
 
 export const NOTA_PERSONAL_ADMIN =
-  "Personal nuevo, contraseña olvidada o salida de alguien: lo hace el técnico con `scripts/usuarios.ts` (crear, resetear, desactivar).";
+  "Personal nuevo, contraseña olvidada o salida de alguien: se hace en Ajustes → Usuarios (crear, restablecer contraseña, desactivar).";
 
 export const PANTALLAS: AyudaPantalla[] = [
   {
