@@ -936,6 +936,15 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc --noEmit` 0 · `vitest run` con `TEST_PG_URL` (Postgres 16 local) 267 archivos ✔, 6.321 tests ✔ (0 saltados) · `env -u NODE_ENV npx next build` ✔.
 - **`wc -l` antes → después:** `loginRateLimitStore.ts` 236 → 236 · `staffAdmin.ts` 150 → 150 · `staffAdminRules.ts` 100 → 102 · `auditEvent.ts` 829 → 829. Nuevos: `loginRateLimitClear.ts` 60, `staffAdminProfile.ts` 66, `staffAdminProfileSql.ts` 19.
 
+#### UP2 · API: quitar bloqueo, editar nombre (2026-11-19)
+- **Qué:** `src/schemas/staffUserAdmin.ts`: unión discriminada por `action` (`reset|deactivate|reactivate|revoke|unlock` y `rename` con `displayName` por `parseDisplayName`), `.strict()` por acción. El tipo `StaffUserAction` sigue siendo las 4 acciones que envía la pantalla (UP4 lo amplía). `[id]/route.ts`: `unlock` ⇒ `{id, cleared}`; `rename` ⇒ `{id, changed, displayName}` (404 en español si no existe, 400 si el servicio rechaza el nombre); `reset` llama a `unlockStaffLogin` después de la contraseña, dentro de un `try/catch` (solo el SQLSTATE al log) y responde `lockoutCleared`. `route.ts`: `GET` suma `lockedUntil` con `readEmailLockouts`.
+- **H-9 (medido en el código):** `vet_name` se escribe solo en `login/page.tsx` y `settings/password/page.tsx` (`createNameCookie`); el perfil lee la BD (caché ≤ 60 s). Renombrar no actualiza la barra de esa persona hasta que reingrese.
+- **Tests (RED confirmado: 1 en el esquema, 11 en las rutas):** esquema +9; `[id]/route.test.ts`: 401/403 también en `unlock`/`rename`, 400 de `rename` (vacío, 81 caracteres, invisible, sin nombre, `displayName` en `unlock`), 404, `reset` limpia el bloqueo y sobrevive a que falle (sin la clave en el log), el nombre no se registra; `route.test.ts`: `lockedUntil` por correo y 503 si falla la lectura.
+- **Evidence gate (plan §2):** igual que UP1; esta tarea solo expone la función a administración con sesión y 403 a recepción. Radio: 5 intentos más sobre una cuenta, auditado, IP intacta; `reset` nunca pierde la contraseña por este paso.
+- **`/code-review high`:** 3 observaciones menores, sin cambio: `reset` audita `staff.lockout_cleared` aunque no hubiera bloqueo (decisión de UP1: idempotente y auditado); `lockoutCleared: true` significa «no queda bloqueo de correo», no «había uno»; la barra superior (H-9, arriba).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg` sin `TEST_PG_URL`; UP2 no agrega `.pg`), 6.150 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** `route.ts` 74 → 79 · `[id]/route.ts` 91 → 121 · `staffUserAdmin.ts` 35 → 51 (`src/app` fuera del límite; el esquema < 150).
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1772,6 +1781,8 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan UP · UP2 ✅ (2026-11-19)
+- **API de «Quitar bloqueo» y «Editar nombre».** `PATCH /api/settings/users/[id]` suma `unlock` y `rename` (solo administración); `reset` también limpia el bloqueo del correo, best-effort (`lockoutCleared`). `GET` suma `lockedUntil` (ISO o `null`) por fila; si leer los bloqueos falla, 503 (no una lista que los oculte). **H-9 medido:** el nombre de la barra es la cookie `vet_name`, que solo se escribe al iniciar sesión y al cambiar la clave; renombrar no la toca, así que la persona ve el nombre viejo hasta volver a entrar (el Historial y el perfil ya muestran el nuevo, ≤ 60 s). UP5 debe decirlo en la ayuda. Siguiente: **UP3 (mockup, Sonnet)**, luego UP4. Detalle en «Resolved — Plan UP».
 ### Plan UP · UP1 ✅ (2026-11-19)
 - **Servicio de «Quitar bloqueo» y «Editar nombre».** Borra solo la fila de correo del freno de login (nunca la de IP, la de toda la clínica), con auditoría `staff.lockout_cleared`; cambia solo `display_name` con `staff.name_changed` (sin nombre ni correo); lee «Bloqueada hasta…» para el listado. Probado contra Postgres real con el login real concurrente: sin deadlock, espera acotada a 5 s. Sin DDL, sin tocar emisión. Siguiente: **UP2 (Sonnet)**, la API. Detalle en «Resolved — Plan UP».
 

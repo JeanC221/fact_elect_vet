@@ -70,7 +70,7 @@ Sin DDL. Gates de `.claude/CLAUDE.md` en todas. Archivos nuevos < 150 líneas; l
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | UP0 | Haiku | No | ✅ | 2026-11-19 | este commit |
 | UP1 | Opus | Sí | ✅ | 2026-11-19 | este commit |
-| UP2 | Sonnet | Sí | | | |
+| UP2 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
 | UP3 | Sonnet | No | | | |
 | UP4 | Sonnet | No | | | |
 | UP5 | Haiku | No | | | |

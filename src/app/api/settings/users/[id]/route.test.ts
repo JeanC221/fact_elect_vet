@@ -10,6 +10,8 @@ const svc = vi.hoisted(() => ({ reset: vi.fn(), setActive: vi.fn(), revoke: vi.f
 vi.mock("@/services/staffAdmin", () => ({
   resetStaffPassword: svc.reset, setStaffActive: svc.setActive, revokeStaffSessions: svc.revoke,
 }));
+const prof = vi.hoisted(() => ({ unlock: vi.fn(), rename: vi.fn() }));
+vi.mock("@/services/staffAdminProfile", () => ({ unlockStaffLogin: prof.unlock, renameStaffUser: prof.rename }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ connect: vi.fn() }) }));
 const cache = vi.hoisted(() => ({ invalidated: [] as string[] }));
 vi.mock("@/services/staffUserStore", async (importOriginal) => {
@@ -37,7 +39,8 @@ beforeAll(() => {
 beforeEach(async () => {
   adminCookie = await issueSessionCookie(ADMIN_SESSION);
   employeeCookie = await issueSessionCookie(EMPLOYEE_SESSION);
-  for (const f of Object.values(svc)) f.mockReset();
+  for (const f of [...Object.values(svc), ...Object.values(prof)]) f.mockReset();
+  prof.unlock.mockResolvedValue({ ok: true, id: ID, cleared: true });
   cache.invalidated = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -49,13 +52,15 @@ const patch = (cookie: string, body: unknown, id = ID) =>
     requestWithCookie(url(id), cookie, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) }),
     ctx(id),
   );
-const serviceCalls = () => svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length;
+const serviceCalls = () =>
+  svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length + prof.rename.mock.calls.length + prof.unlock.mock.calls.length;
 
 describe("PATCH /api/settings/users/[id] — access", () => {
-  it.each(["reset", "deactivate", "reactivate", "revoke"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
-    const anon = anonymousRequest(`/api/settings/users/${ID}`, { method: "PATCH", body: { action } });
+  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
+    const body = action === "rename" ? { action, displayName: "Ana" } : { action };
+    const anon = anonymousRequest(`/api/settings/users/${ID}`, { method: "PATCH", body });
     expect((await PATCH(anon, ctx(ID))).status).toBe(401);
-    expect((await patch(employeeCookie, { action })).status).toBe(403);
+    expect((await patch(employeeCookie, body)).status).toBe(403);
     expect(serviceCalls()).toBe(0);
   });
 
@@ -64,6 +69,11 @@ describe("PATCH /api/settings/users/[id] — access", () => {
     ["an unknown action", { action: "delete" }, ID],
     ["an extra key", { action: "reset", role: "admin" }, ID],
     ["invalid JSON", "{", ID],
+    ["rename without a name", { action: "rename" }, ID],
+    ["rename with an empty name", { action: "rename", displayName: "  " }, ID],
+    ["rename with a 81-char name", { action: "rename", displayName: "a".repeat(81) }, ID],
+    ["rename with an invisible char", { action: "rename", displayName: "Ana‮" }, ID],
+    ["unlock with a name", { action: "unlock", displayName: "Ana" }, ID],
   ])("%s ⇒ 400 in Spanish, nothing called", async (_l, body, id) => {
     const res = await patch(adminCookie, body, id);
     expect(res.status).toBe(400);
@@ -78,7 +88,7 @@ describe("PATCH /api/settings/users/[id] — actions", () => {
     const res = await patch(adminCookie, { action: "reset" }, ID.toUpperCase());
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ id: ID, active: true, temporaryPassword: PASSWORD });
+    expect(await res.json()).toEqual({ id: ID, active: true, temporaryPassword: PASSWORD, lockoutCleared: true });
     const [, actor, target] = svc.reset.mock.calls[0];
     expect(actor).toEqual(ADMIN_ACTOR);
     expect(target).toEqual({ id: ID });
@@ -135,5 +145,76 @@ describe("PATCH /api/settings/users/[id] — actions", () => {
     // The COMMIT may have landed: the cache forgets the person anyway.
     expect(cache.invalidated).toEqual([ID]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(PASSWORD);
+  });
+});
+
+describe("PATCH /api/settings/users/[id] — UP2: unlock, rename, reset clears the lockout", () => {
+  it("unlock: 200 with the admin as actor; idempotent (cleared false) is still 200", async () => {
+    const res = await patch(adminCookie, { action: "unlock" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ id: ID, cleared: true });
+    expect(prof.unlock.mock.calls[0].slice(1)).toEqual([ADMIN_ACTOR, { id: ID }]);
+    prof.unlock.mockResolvedValue({ ok: true, id: ID, cleared: false });
+    expect(await (await patch(adminCookie, { action: "unlock" })).json()).toEqual({ id: ID, cleared: false });
+  });
+
+  it("unlock / rename on an unknown id ⇒ 404 in Spanish", async () => {
+    prof.unlock.mockResolvedValue({ ok: false, reason: "not_found" });
+    prof.rename.mockResolvedValue({ ok: false, reason: "not_found" });
+    for (const body of [{ action: "unlock" }, { action: "rename", displayName: "Ana" }]) {
+      const res = await patch(adminCookie, body);
+      expect(res.status).toBe(404);
+      expect((await res.json()).error.message).toMatch(/no existe/);
+    }
+  });
+
+  it("rename: passes the validated name, 200, cache forgotten only when it changed; the name is not logged", async () => {
+    prof.rename.mockResolvedValueOnce({ ok: true, id: ID, changed: true }).mockResolvedValueOnce({ ok: true, id: ID, changed: false });
+    const res = await patch(adminCookie, { action: "rename", displayName: "  Ana Pérez " });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: ID, changed: true, displayName: "Ana Pérez" });
+    expect(prof.rename.mock.calls[0].slice(1)).toEqual([ADMIN_ACTOR, { id: ID }, "Ana Pérez"]);
+    expect(cache.invalidated).toEqual([ID]);
+    expect(await (await patch(adminCookie, { action: "rename", displayName: "Ana Pérez" })).json()).toEqual({ id: ID, changed: false, displayName: "Ana Pérez" });
+  });
+
+  it("rename: the service refusing the name (invalid_name) ⇒ 400, never a 500", async () => {
+    prof.rename.mockResolvedValue({ ok: false, reason: "invalid_name" });
+    const res = await patch(adminCookie, { action: "rename", displayName: "Ana" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toMatch(/nombre/i);
+  });
+
+  it("reset also clears the email lockout (the actor is the admin)", async () => {
+    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: PASSWORD });
+    await patch(adminCookie, { action: "reset" });
+    expect(prof.unlock.mock.calls[0].slice(1)).toEqual([ADMIN_ACTOR, { id: ID }]);
+  });
+
+  it.each([
+    ["throws", () => prof.unlock.mockRejectedValue(Object.assign(new Error(`boom ${PASSWORD}`), { code: "55P03" }))],
+    ["answers not_found", () => prof.unlock.mockResolvedValue({ ok: false, reason: "not_found" })],
+  ])("reset: clearing the lockout %s ⇒ still 200 with the password, lockoutCleared false, code logged", async (_l, arrange) => {
+    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: PASSWORD });
+    arrange();
+    const res = await patch(adminCookie, { action: "reset" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: ID, active: true, temporaryPassword: PASSWORD, lockoutCleared: false });
+    expect(cache.invalidated).toEqual([ID]);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(PASSWORD);
+  });
+
+  it("a failing reset never tries to clear the lockout", async () => {
+    svc.reset.mockResolvedValue({ ok: false, reason: "not_found" });
+    await patch(adminCookie, { action: "reset" });
+    expect(prof.unlock).not.toHaveBeenCalled();
+  });
+
+  it("rename / unlock database failure ⇒ 503 in Spanish, no name in the log", async () => {
+    prof.rename.mockRejectedValue(new Error("x Ana Secreta"));
+    const res = await patch(adminCookie, { action: "rename", displayName: "Ana Secreta" });
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("Ana Secreta");
   });
 });

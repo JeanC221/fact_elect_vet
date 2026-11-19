@@ -8,13 +8,18 @@ import { generateTemporaryPassword } from "@/services/temporaryPassword";
 import { invalidateStaffUser } from "@/services/staffUserStore";
 import { resetStaffPassword, revokeStaffSessions, setStaffActive, type SetStaffActiveResult } from "@/services/staffAdmin";
 import type { StaffActor } from "@/mappers/staffAdminRules";
-import { staffUserActionBodySchema, staffUserIdSchema, type StaffUserAction } from "@/schemas/staffUserAdmin";
+import { renameStaffUser, unlockStaffLogin } from "@/services/staffAdminProfile";
+import { staffUserActionBodySchema, staffUserIdSchema, type StaffUserActionBody } from "@/schemas/staffUserAdmin";
 
 export const dynamic = "force-dynamic";
 
 /**
  * U2 — one staff account: `reset` (new temporary password, returned once),
- * `deactivate`, `reactivate`, `revoke` (close every session). Admin only
+ * `deactivate`, `reactivate`, `revoke` (close every session), and (UP2)
+ * `unlock` (clear the email's login lockout, never the IP's) and `rename`
+ * (only `display_name`). `reset` also clears the lockout, best-effort: the new
+ * password already exists and is shown once, a failure there never loses it
+ * (`lockoutCleared: false`, only the SQLSTATE is logged). Admin only
  * (`ADMIN_ONLY_RULES` + `requireAdmin`). The guards («last active admin»,
  * «yourself») are decided by the service (`deactivationVerdict`), never here:
  * this only turns its verdict into a status and a Spanish message. After a
@@ -26,6 +31,12 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 const errorResponse = (status: number, code: string, message: string) => json({ error: { code, message } }, status);
 
+/** Only the SQLSTATE: the error message may echo parameters (a password, a name). */
+const errCode = (err: unknown) => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown";
+};
+
 const NOT_FOUND = () => errorResponse(404, "not_found", "Esa cuenta no existe. Recargue la lista.");
 
 const VERDICT: Record<Exclude<SetStaffActiveResult, "done">, (active: boolean) => [number, string]> = {
@@ -35,13 +46,36 @@ const VERDICT: Record<Exclude<SetStaffActiveResult, "done">, (active: boolean) =
   last_admin: () => [409, "No se puede desactivar al único administrador activo: la clínica quedaría sin quien gestione las cuentas. Cree o reactive otro administrador primero."],
 };
 
-async function run(action: StaffUserAction, actor: StaffActor, id: string): Promise<NextResponse> {
+async function clearLockoutBestEffort(db: ReturnType<typeof getPool>, actor: StaffActor, id: string): Promise<boolean> {
+  try {
+    const r = await unlockStaffLogin(db, actor, { id });
+    return r.ok;
+  } catch (err) {
+    console.error("[settings-users] bloqueo no limpiado tras restablecer", { code: errCode(err) });
+    return false;
+  }
+}
+
+async function run(body: StaffUserActionBody, actor: StaffActor, id: string): Promise<NextResponse> {
   const db = getPool();
+  const action = body.action;
+  if (action === "unlock") {
+    const r = await unlockStaffLogin(db, actor, { id });
+    return r.ok ? json({ id: r.id, cleared: r.cleared }) : NOT_FOUND();
+  }
+  if (body.action === "rename") {
+    const r = await renameStaffUser(db, actor, { id }, body.displayName);
+    if (!r.ok) {
+      return r.reason === "not_found" ? NOT_FOUND() : errorResponse(400, "invalid_payload", "Nombre inválido: use de 1 a 80 caracteres visibles. No se cambió nada.");
+    }
+    if (r.changed) invalidateStaffUser(r.id);
+    return json({ id: r.id, changed: r.changed, displayName: body.displayName });
+  }
   if (action === "reset") {
     const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => generateTemporaryPassword() });
     if (!r.ok) return NOT_FOUND();
     invalidateStaffUser(r.id);
-    return json({ id: r.id, active: r.active, temporaryPassword: r.password });
+    return json({ id: r.id, active: r.active, temporaryPassword: r.password, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });
   }
   if (action === "revoke") {
     const r = await revokeStaffSessions(db, actor, { id });
@@ -77,15 +111,11 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
 
   const actor: StaffActor = { kind: "admin", userId: sessionUserId(guard.payload) };
   try {
-    return await run(parsed.data.action, actor, id.data);
+    return await run(parsed.data, actor, id.data);
   } catch (err) {
     // The COMMIT may have landed: forgetting a row that did not change is harmless.
     invalidateStaffUser(id.data);
-    const code = (err as { code?: unknown } | null)?.code;
-    console.error("[settings-users] cambio fallido", {
-      action: parsed.data.action,
-      code: typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown",
-    });
+    console.error("[settings-users] cambio fallido", { action: parsed.data.action, code: errCode(err) });
     return errorResponse(503, "storage_unavailable", "No se pudo guardar el cambio. Recargue la lista para ver si quedó y reintente.");
   }
 }

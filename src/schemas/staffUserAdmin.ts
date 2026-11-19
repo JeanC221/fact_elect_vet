@@ -29,7 +29,23 @@ export const staffUserIdSchema = z
   .regex(STAFF_ID_PATTERN)
   .transform((id) => id.toLowerCase());
 
-export const STAFF_USER_ACTIONS = ["reset", "deactivate", "reactivate", "revoke"] as const;
-export type StaffUserAction = (typeof STAFF_USER_ACTIONS)[number];
+const displayNameField = z
+  .string()
+  .transform((raw, ctx) => parseDisplayName(raw) ?? (ctx.addIssue({ code: "custom", message: "displayName" }), z.NEVER));
 
-export const staffUserActionBodySchema = z.object({ action: z.enum(STAFF_USER_ACTIONS) }).strict();
+/**
+ * One account's action. UP2 adds `unlock` (clear the email's login lockout) and
+ * `rename` (only `display_name`; the email never changes, D-UP2). Strict per
+ * action: `displayName` on anything but `rename` is refused.
+ */
+export const staffUserActionBodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("reset") }).strict(),
+  z.object({ action: z.literal("deactivate") }).strict(),
+  z.object({ action: z.literal("reactivate") }).strict(),
+  z.object({ action: z.literal("revoke") }).strict(),
+  z.object({ action: z.literal("unlock") }).strict(),
+  z.object({ action: z.literal("rename"), displayName: displayNameField }).strict(),
+]);
+export type StaffUserActionBody = z.output<typeof staffUserActionBodySchema>;
+/** What the panel sends today; UP4 adds `unlock` / `rename` to the screen. */
+export type StaffUserAction = Exclude<StaffUserActionBody["action"], "unlock" | "rename">;

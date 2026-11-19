@@ -6,8 +6,9 @@ import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
  * pins the HTTP contract: admin only, strict input, the temporary password
  * once and `no-store`, never a hash, the session's admin as the actor.
  */
-const svc = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn() }));
+const svc = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), lockouts: vi.fn() }));
 vi.mock("@/services/staffAdmin", () => ({ listStaffUsers: svc.list, createStaffUser: svc.create }));
+vi.mock("@/services/staffAdminProfile", () => ({ readEmailLockouts: svc.lockouts }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ connect: vi.fn() }) }));
 const logs = vi.hoisted(() => ({ lines: [] as unknown[][] }));
 
@@ -28,6 +29,8 @@ beforeEach(async () => {
   employeeCookie = await issueSessionCookie(EMPLOYEE_SESSION);
   svc.list.mockReset();
   svc.create.mockReset();
+  svc.lockouts.mockReset();
+  svc.lockouts.mockResolvedValue(new Map());
   logs.lines = [];
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void logs.lines.push(args));
 });
@@ -52,7 +55,23 @@ describe("GET /api/settings/users", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const text = await res.text();
     expect(text).not.toMatch(/hash|scrypt|password_/i);
-    expect(JSON.parse(text).users[0]).toMatchObject({ id: NEW_ID, lastLoginAt: "2026-11-19T12:00:00.000Z" });
+    expect(JSON.parse(text).users[0]).toMatchObject({ id: NEW_ID, lastLoginAt: "2026-11-19T12:00:00.000Z", lockedUntil: null });
+  });
+
+  it("UP2: lockedUntil is the ISO time only for the locked email; the lockout is read for every email", async () => {
+    const row = (id: string, email: string) => ({ id, email, displayName: "X", role: "employee", active: true, mustChangePassword: false, lastLoginAt: null });
+    svc.list.mockResolvedValue([row(NEW_ID, "a@b.co"), row("2b0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d", "c@d.co")]);
+    svc.lockouts.mockResolvedValue(new Map([["a@b.co", Date.parse("2026-11-19T14:32:00Z")], ["c@d.co", null]]));
+    const res = await GET(requestWithCookie(URL, adminCookie));
+    const users = (await res.json()).users;
+    expect(users.map((u: { lockedUntil: string | null }) => u.lockedUntil)).toEqual(["2026-11-19T14:32:00.000Z", null]);
+    expect(svc.lockouts.mock.calls[0][1]).toEqual(["a@b.co", "c@d.co"]);
+  });
+
+  it("UP2: failing to read the lockouts ⇒ 503, not a listing that hides them", async () => {
+    svc.list.mockResolvedValue([{ id: NEW_ID, email: "a@b.co", displayName: "A", role: "admin", active: true, mustChangePassword: false, lastLoginAt: null }]);
+    svc.lockouts.mockRejectedValue(new Error("boom"));
+    expect((await GET(requestWithCookie(URL, adminCookie))).status).toBe(503);
   });
 
   it("a database failure ⇒ 503 in Spanish, no-store", async () => {

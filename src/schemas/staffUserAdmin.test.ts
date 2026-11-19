@@ -34,3 +34,26 @@ describe("U2 — staffUserIdSchema / staffUserActionBodySchema", () => {
     expect(staffUserActionBodySchema.safeParse({ action: "reset", role: "admin" }).success).toBe(false);
   });
 });
+
+describe("UP2 — unlock / rename", () => {
+  it("unlock takes no extra key; rename needs a valid displayName (normalized)", () => {
+    expect(staffUserActionBodySchema.safeParse({ action: "unlock" }).success).toBe(true);
+    expect(staffUserActionBodySchema.safeParse({ action: "unlock", displayName: "x" }).success).toBe(false);
+    expect(staffUserActionBodySchema.parse({ action: "rename", displayName: "  Ana Pérez " })).toEqual({
+      action: "rename", displayName: "Ana Pérez",
+    });
+  });
+
+  it.each([
+    ["missing", { action: "rename" }],
+    ["empty", { action: "rename", displayName: "   " }],
+    ["too long", { action: "rename", displayName: "a".repeat(81) }],
+    ["invisible char", { action: "rename", displayName: "Ana‮" }],
+    ["not a string", { action: "rename", displayName: 5 }],
+    ["extra key", { action: "rename", displayName: "Ana", role: "admin" }],
+    ["displayName on reset", { action: "reset", displayName: "Ana" }],
+  ])("refuses rename: %s", (_l, body) => {
+    expect(staffUserActionBodySchema.safeParse(body).success).toBe(false);
+  });
+});
+

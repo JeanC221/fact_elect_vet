@@ -6,6 +6,7 @@ import { getPool } from "@/services/db";
 import { hashPassword } from "@/services/passwordHash";
 import { generateTemporaryPassword } from "@/services/temporaryPassword";
 import { createStaffUser, listStaffUsers } from "@/services/staffAdmin";
+import { readEmailLockouts } from "@/services/staffAdminProfile";
 import { createStaffUserBodySchema } from "@/schemas/staffUserAdmin";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   try {
-    return json({ users: await listStaffUsers(getPool()) });
+    const db = getPool();
+    const users = await listStaffUsers(db);
+    // UP2: «Bloqueada hasta…» per email. A failed read is a 503, not a list that hides the lockout.
+    const locked = await readEmailLockouts(db, users.map((u) => u.email));
+    return json({ users: users.map((u) => ({ ...u, lockedUntil: locked.get(u.email) ? new Date(locked.get(u.email) as number).toISOString() : null })) });
   } catch (err) {
     console.error("[settings-users] listado fallido", { code: errCode(err) });
     return errorResponse(503, "storage_unavailable", "No se pudo leer la lista de usuarios. Reintente.");
