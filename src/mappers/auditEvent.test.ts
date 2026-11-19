@@ -111,6 +111,11 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     [422, "invalid_reference", "failed"],
     [429, "requests_limit", "failed"], // Siigo POST 429: claim released
     [502, "requests_limit", "blocked"], // Provet 429 before the claim
+    // Plan PC · PC2 — comprobante/vendedor of the payload vs `catalog_mapping`, before the claim.
+    [409, "emission_setting_mismatch", "blocked"],
+    [409, "missing_emission_setting", "blocked"], // T6: credito without its payment form
+    [503, "missing_emission_setting", "blocked"], // PC2: comprobante/vendedor absent or unreadable
+    [502, "missing_emission_setting", "uncertain"],
     [400, "duplicated_document", "uncertain"], // a document DOES exist
     [400, "already_exists", "uncertain"],
     [404, "default", "uncertain"], // also a reconciliation GET 4xx after an ambiguous POST

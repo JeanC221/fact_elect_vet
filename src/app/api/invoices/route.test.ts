@@ -83,6 +83,11 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     creditPaymentTypeId: null as unknown,
     /** Plan D · D3b — `catalog_mapping.direct_emission_enabled`; `true` (Ajustes on) so E.2's cases test the Vercel variable alone. */
     directEmission: true as unknown,
+    /** Plan PC · PC2 — `catalog_mapping.document_type_id` / `seller_id` (`undefined` = column absent); the fixture payload's 2372 / 62. */
+    documentTypeId: 2372 as unknown,
+    sellerId: 62 as unknown,
+    /** Plan PC · PC2 — `false` = `catalog_mapping` has no row. */
+    mappingRow: true,
     /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
     config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
     /** F.3 — the `app_settings` row (F.1); `null` = no row (script not run). Default: row, no cutoff. */
@@ -129,7 +134,8 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       return db.settings ? { rowCount: 1, rows: [db.settings] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
-      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items, invoice_payment_mode: db.paymentMode, credit_payment_type_id: db.creditPaymentTypeId, direct_emission_enabled: db.directEmission }] };
+      if (!db.mappingRow) return { rowCount: 0, rows: [] };
+      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items, invoice_payment_mode: db.paymentMode, credit_payment_type_id: db.creditPaymentTypeId, direct_emission_enabled: db.directEmission, document_type_id: db.documentTypeId, seller_id: db.sellerId }] };
     }
     if (sql.includes("INSERT INTO invoices")) {
       if (db.invoices.has(id)) return { rowCount: 0, rows: [] };
@@ -315,6 +321,9 @@ function resetDb() {
   db.paymentMode = "contado";
   db.creditPaymentTypeId = null;
   db.directEmission = true;
+  db.documentTypeId = 2372;
+  db.sellerId = 62;
+  db.mappingRow = true;
   db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
   db.settings = { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null };
   db.failOn = [];
@@ -3664,5 +3673,114 @@ describe("POST /api/invoices — D3b: Ajustes switch for «Facturar directo»", 
     }
     expect(insertedClaim()).toBe(false);
     expect(submitInvoice).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Plan PC · PC2 (docs/PLAN_PUESTOS_CONCURRENTES.md H-1) — the payload's
+ * `document.id` and `seller` against `catalog_mapping`, read in the same query
+ * as the rest of the mapping, after it and before the claim and Siigo's auth:
+ * a PC whose mapping is up to 60 s old (`CATALOG_POLL_MS`) is refused with
+ * nothing held and nothing sent. Drawer and direct alike.
+ */
+describe("POST /api/invoices — PC2: comprobante and seller verified on the server", () => {
+  const stamped = { id: "INV-PC2", number: 9401, cufe: "CUFE-PC2", status: "Accepted" as const, observations: undefined };
+  const switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    process.env.DIRECT_EMISSION_ENABLED = "true";
+  });
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+  });
+  const insertedClaim = () => db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"));
+
+  /** Refused before the claim, Siigo's auth and the POST; audited `blocked` at that status. */
+  async function expectRefused(body: unknown, status: number, code: string) {
+    const res = await POST(makeRequest(body));
+    const json = await res.json();
+    expect(res.status).toBe(status);
+    expect(json.error.code).toBe(code);
+    expect(claims.size).toBe(0);
+    expect(insertedClaim()).toBe(false);
+    expect(db.invoices.size).toBe(0);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect((await auditedEvents()).filter((e) => e.event === "invoice.emit")).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: status, code }),
+    ]);
+    return json.error.message as string;
+  }
+
+  it.each([["drawer", undefined], ["direct", "direct"]] as const)("%s: saved = payload → 200, the flow of today (1 POST, claim emitted)", async (_label, origin) => {
+    const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-PC2" });
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["comprobante changed", 2380, 62],
+    ["seller changed", 2372, 63],
+    ["both changed", 2380, 63],
+  ])("%s in Ajustes → 409 emission_setting_mismatch: 0 claim, 0 Siigo auth, 0 POST; audited blocked", async (_label, documentTypeId, sellerId) => {
+    db.documentTypeId = documentTypeId;
+    db.sellerId = sellerId;
+    const message = await expectRefused(validBody, 409, "emission_setting_mismatch");
+    expect(message).toBe("El comprobante o el vendedor de Ajustes cambió. Recargue la página y vuelva a emitir. No se envió nada a Siigo y la consulta no quedó bloqueada.");
+  });
+
+  it("direct with the old comprobante → the same 409, nothing held", async () => {
+    db.documentTypeId = 2380;
+    await expectRefused({ ...validBody, origin: "direct" }, 409, "emission_setting_mismatch");
+  });
+
+  it("the Ajustes switch off still answers first for direct (E.2's 409, never the mismatch)", async () => {
+    db.directEmission = false;
+    db.documentTypeId = 2380;
+    await expectRefused({ ...validBody, origin: "direct" }, 409, "direct_emission_disabled");
+  });
+
+  it.each([
+    ["no catalog_mapping row", { mappingRow: false }],
+    ["comprobante NULL", { documentTypeId: null }],
+    ["seller NULL", { sellerId: null }],
+    ["comprobante column absent", { documentTypeId: undefined }],
+    ["seller column absent", { sellerId: undefined }],
+    ["comprobante as text '2372'", { documentTypeId: "2372" }],
+    ["seller as a float", { sellerId: 62.5 }],
+    ["comprobante 0", { documentTypeId: 0 }],
+  ])("%s → 503 missing_emission_setting, never «not compared»", async (_label, patch) => {
+    Object.assign(db, patch);
+    const message = await expectRefused(validBody, 503, "missing_emission_setting");
+    expect(message).toContain("Ajustes");
+  });
+
+  it("a PC stale on both the seller and the payment mode → the comprobante/seller check answers first", async () => {
+    db.sellerId = 63;
+    db.paymentMode = "credito";
+    db.creditPaymentTypeId = 7001;
+    await expectRefused(validBody, 409, "emission_setting_mismatch");
+  });
+
+  it("comprobante and seller come from the one catalog_mapping query (no extra read)", async () => {
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    const reads = queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM catalog_mapping"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain("document_type_id");
+    expect(reads[0]).toContain("seller_id");
   });
 });

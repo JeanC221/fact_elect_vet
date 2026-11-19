@@ -238,6 +238,7 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   payment_mode_changed: { status: 409, outcome: "blocked" },
   missing_emission_setting: { status: 409, outcome: "blocked" },
   payment_mode_unavailable: { status: 503, outcome: "blocked" },
+  emission_setting_mismatch: { status: 409, outcome: "blocked" }, // Plan PC · PC2 — comprobante/vendedor vs the saved ones
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
   // Siigo POST answers them with 502 too, after the claim. (A failed
@@ -276,12 +277,11 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
 };
 
 function invoiceEmitOutcome(status: number, code: string | null): AuditOutcome {
-  // `requests_limit` has two statuses: the Provet 429 surfaces as 502 (row
-  // above, before the claim); a Siigo POST 429 keeps its 429 → claim released.
+  // Two statuses: `requests_limit` (Provet 429 → 502, row above; a Siigo POST 429 keeps its 429 → claim released) and
+  // `missing_emission_setting` (409 credit form, T6; 503 comprobante/vendedor absent, PC2 — both before the claim).
   if (status === 429 && code === "requests_limit") return "failed";
-  const rule = code !== null && Object.prototype.hasOwnProperty.call(INVOICE_EMIT_CODE_OUTCOMES, code)
-    ? INVOICE_EMIT_CODE_OUTCOMES[code]
-    : undefined;
+  if (status === 503 && code === "missing_emission_setting") return "blocked";
+  const rule = code !== null && Object.prototype.hasOwnProperty.call(INVOICE_EMIT_CODE_OUTCOMES, code) ? INVOICE_EMIT_CODE_OUTCOMES[code] : undefined;
   if (!rule) return "uncertain";
   const matches = rule.status === "4xx" ? status >= 400 && status < 500 : rule.status === status;
   return matches ? rule.outcome : "uncertain";
