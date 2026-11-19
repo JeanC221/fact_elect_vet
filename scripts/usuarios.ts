@@ -1,7 +1,9 @@
 /**
  * usuarios.ts — alta, baja y contraseñas del personal en `staff_users`
  * (T8, microtarea 8.4; `docs/AUDIT_REPORT.md` §13.2-E). Lo corre Jean en su
- * máquina; no hay panel web (§13.5, pregunta 3).
+ * máquina. Desde U1 (`docs/PLAN_USUARIOS_PANEL.md`) las reglas, el SQL y las
+ * transacciones viven en `src/services/staffAdmin.ts`, compartido con el panel
+ * web; este archivo es la interfaz de terminal y el respaldo de emergencia.
  *
  * ## Uso (desde la raíz del proyecto)
  *
@@ -51,22 +53,48 @@
  * Importa de `src/` por ruta relativa; los `@/` internos de `auditEvent.ts`
  * los resuelve `tsx` con los `paths` de `tsconfig.json`.
  */
-import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { Pool } from "pg";
-import { sanitizeAuditEvent } from "../src/mappers/auditEvent";
 import { hashPassword } from "../src/services/passwordHash";
 import { overridingDatabaseUrlParams, overridingParamsMessage } from "../src/mappers/databaseUrl";
+import { charLength } from "../src/schemas/staffUser";
 import {
-  STAFF_EMAIL_MAX_LENGTH,
-  STAFF_EMAIL_PATTERN,
-  charLength,
-  normalizeStaffEmail,
-} from "../src/schemas/staffUser";
+  INVISIBLE,
+  SYSTEM_ACTOR,
+  parseDisplayName,
+  parseEmail,
+  type StaffRole,
+} from "../src/mappers/staffAdminRules";
+import {
+  createStaffUser,
+  listStaffUserRows,
+  resetStaffPassword,
+  revokeStaffSessions,
+  setStaffActive,
+  type Db,
+} from "../src/services/staffAdmin";
+import { generateTemporaryPassword } from "../src/services/temporaryPassword";
+
+// U1: the rules, the SQL and the transactions live in `src/services/staffAdmin.ts`
+// (shared with the web panel). Re-exported so `usuariosScript.test.ts` pins them here too.
+export { parseDisplayName, parseEmail, staffAuditParams } from "../src/mappers/staffAdminRules";
+export type { StaffAuditEventName, StaffRole } from "../src/mappers/staffAdminRules";
+export { PASSWORD_ALPHABET, PASSWORD_SYMBOLS, generateTemporaryPassword } from "../src/services/temporaryPassword";
+export type { Db, DbClient } from "../src/services/staffAdmin";
+export {
+  DEACTIVATE_STAFF_USER_SQL,
+  INSERT_STAFF_AUDIT_SQL,
+  INSERT_STAFF_USER_SQL,
+  LIST_STAFF_USERS_SQL,
+  LOCK_ACTIVE_ADMINS_SQL,
+  LOCK_STAFF_USER_SQL,
+  REACTIVATE_STAFF_USER_SQL,
+  RESET_STAFF_PASSWORD_SQL,
+  REVOKE_STAFF_SESSIONS_SQL,
+  TX_SETUP_SQL,
+} from "../src/services/staffAdminSql";
 
 // ── Comandos ───────────────────────────────────────────────────────────────
-
-export type StaffRole = "admin" | "employee";
 
 export type Command =
   | { kind: "crear"; email: string; displayName: string; role: StaffRole }
@@ -82,32 +110,6 @@ Variables: DATABASE_URL (obligatoria), SUPABASE_DB_CA_CERT (obligatoria salvo Po
 
 const ROLE_ALIASES: Readonly<Record<string, StaffRole>> = { admin: "admin", employee: "employee", recepcion: "employee" };
 const EMAIL_COMMANDS = new Set(["resetear", "desactivar", "reactivar", "cerrar-sesiones"]);
-
-/**
- * Caracteres que no se ven o que reordenan el texto: control (ESC, DEL…),
- * formato (U+202E, ancho cero), separadores de línea/párrafo, privados y sin
- * asignar. Correo y nombre se imprimen en terminales y en la UI (§13.2-F): con
- * ellos un nombre podría verse como otro o mover el cursor de la terminal.
- */
-const INVISIBLE = /[\p{C}\p{Zl}\p{Zp}]/u;
-
-/** Reglas del CHECK de la tabla y de `staffUserRowSchema`, y además solo caracteres visibles. */
-export function parseEmail(raw: string): string | null {
-  const email = normalizeStaffEmail(raw);
-  const length = charLength(email);
-  if (length < 3 || length > STAFF_EMAIL_MAX_LENGTH || INVISIBLE.test(email)) return null;
-  return STAFF_EMAIL_PATTERN.test(email) ? email : null;
-}
-
-/**
- * 1–80 puntos de código tras `trim()` (que también quita tabuladores y NBSP,
- * más de lo que exige el `btrim` de la tabla), solo caracteres visibles.
- */
-export function parseDisplayName(raw: string): string | null {
-  const name = raw.trim();
-  const length = charLength(name);
-  return length >= 1 && length <= 80 && !INVISIBLE.test(name) ? name : null;
-}
 
 /** `argv` sin `node` ni el script. Nunca lanza: un error es `{ error }` con el mensaje para la persona. */
 export function parseCommand(argv: readonly string[]): Command | { error: string } {
@@ -159,33 +161,6 @@ export function parseCommand(argv: readonly string[]): Command | { error: string
   return { kind, email, displayName, role };
 }
 
-// ── Contraseña temporal ────────────────────────────────────────────────────
-
-/** Sin 0/O, 1/l/I: se dicta o se copia a mano. 56 símbolos. */
-export const PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-export const PASSWORD_SYMBOLS = 20;
-const GROUP = 4;
-/** Mayor múltiplo de 56 que cabe en un byte: los bytes ≥ 224 se descartan (sin sesgo de módulo). */
-const BYTE_LIMIT = 256 - (256 % PASSWORD_ALPHABET.length);
-
-/**
- * 20 símbolos aleatorios en grupos de 4 con guiones (`abcd-efgh-…`, 24
- * caracteres; los guiones son parte de la contraseña). ~116 bits. Cumple el
- * mínimo de 15 de §13.5 (pregunta 4) y el formulario de login.
- */
-export function generateTemporaryPassword(random: (size: number) => Uint8Array = randomBytes): string {
-  const symbols: string[] = [];
-  while (symbols.length < PASSWORD_SYMBOLS) {
-    for (const byte of random(32)) {
-      if (byte < BYTE_LIMIT) symbols.push(PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length]);
-      if (symbols.length === PASSWORD_SYMBOLS) break;
-    }
-  }
-  const groups: string[] = [];
-  for (let i = 0; i < symbols.length; i += GROUP) groups.push(symbols.slice(i, i + GROUP).join(""));
-  return groups.join("-");
-}
-
 // ── Conexión ───────────────────────────────────────────────────────────────
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -209,84 +184,8 @@ export function sslFor(databaseUrl: string, ca: string | undefined): false | { r
   );
 }
 
-// ── SQL ────────────────────────────────────────────────────────────────────
-
-/** Un intento de emisión puede tener filas bloqueadas: se espera poco y se reintenta a mano. */
-export const TX_SETUP_SQL = ["SET LOCAL lock_timeout = '5s'", "SET LOCAL statement_timeout = '15s'"] as const;
-
-export const INSERT_STAFF_USER_SQL = `INSERT INTO staff_users (email, display_name, role, password_hash)
-VALUES ($1, $2, $3, $4)
-RETURNING id`;
-
-/** El hash nuevo ya invalida el `sv` (§13.2-C); el epoch, por si 8.6 deja de incluir el hash. */
-export const RESET_STAFF_PASSWORD_SQL = `UPDATE staff_users
-SET password_hash = $2, must_change_password = true, session_epoch = session_epoch + 1
-WHERE email = $1
-RETURNING id, active`;
-
-/** Todos los admins activos, en orden fijo: dos `desactivar` simultáneos se serializan aquí, sin interbloqueo. */
-export const LOCK_ACTIVE_ADMINS_SQL = `SELECT id FROM staff_users
-WHERE role = 'admin' AND active
-ORDER BY id
-FOR UPDATE`;
-
-export const LOCK_STAFF_USER_SQL = `SELECT id, role, active FROM staff_users
-WHERE email = $1
-FOR UPDATE`;
-
-export const DEACTIVATE_STAFF_USER_SQL = `UPDATE staff_users SET active = false, session_epoch = session_epoch + 1
-WHERE id = $1`;
-
-export const REACTIVATE_STAFF_USER_SQL = `UPDATE staff_users SET active = true
-WHERE id = $1`;
-
-export const REVOKE_STAFF_SESSIONS_SQL = `UPDATE staff_users SET session_epoch = session_epoch + 1
-WHERE email = $1
-RETURNING id`;
-
-/** Lista explícita de columnas: `password_hash` no sale de la BD. */
-export const LIST_STAFF_USERS_SQL = `SELECT email, display_name, role, active, must_change_password, last_login_at
-FROM staff_users
-ORDER BY active DESC, role, email`;
-
-export const INSERT_STAFF_AUDIT_SQL = `INSERT INTO audit_events (event, outcome, actor_role, related_id, detail)
-VALUES ($1, 'ok', 'system', $2, $3)`;
-
-export type StaffAuditEventName =
-  | "staff.user_created"
-  | "staff.password_reset"
-  | "staff.user_deactivated"
-  | "staff.user_reactivated"
-  | "staff.sessions_revoked";
-
-/**
- * Parámetros de `INSERT_STAFF_AUDIT_SQL`: el id del afectado y, al crear, su
- * rol. Pasa por `sanitizeAuditEvent` (lista blanca de `auditEvent.ts`, §7.2-A1)
- * como toda escritura de auditoría; si lo rechazara, lanza y la transacción
- * entera se revierte. Nunca correo ni nombre.
- */
-export function staffAuditParams(event: StaffAuditEventName, userId: string, role?: StaffRole): unknown[] {
-  const clean = sanitizeAuditEvent({
-    event, outcome: "ok", actor_role: "system", related_id: userId,
-    detail: event === "staff.user_created" && role ? { role } : null,
-  });
-  if (clean === null || clean.related_id !== userId) throw new Error(`Evento de auditoría inválido: ${event}.`);
-  return [clean.event, clean.related_id, clean.detail === null ? null : JSON.stringify(clean.detail)];
-}
-
 // ── Ejecución ──────────────────────────────────────────────────────────────
 
-interface QueryResultLike {
-  rows: Record<string, unknown>[];
-  rowCount: number | null;
-}
-export interface DbClient {
-  query(sql: string, params?: unknown[]): Promise<QueryResultLike>;
-  release(destroy?: boolean): void;
-}
-export interface Db {
-  connect(): Promise<DbClient>;
-}
 export interface Io {
   /** stdout: la contraseña temporal (su único print) y la tabla de `listar`. */
   out(text: string): void;
@@ -305,27 +204,6 @@ export interface Deps {
 /** Comandos que imprimen una contraseña: solo con salida a terminal. */
 export function printsPassword(command: Command): boolean {
   return command.kind === "crear" || command.kind === "resetear";
-}
-
-async function transaction<T>(db: Db, fn: (client: DbClient) => Promise<T>): Promise<T> {
-  const client = await db.connect();
-  try {
-    await client.query("BEGIN");
-    for (const sql of TX_SETUP_SQL) await client.query(sql);
-    const result = await fn(client);
-    await client.query("COMMIT");
-    client.release();
-    return result;
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    client.release(true);
-    throw err;
-  }
-}
-
-function pgCode(err: unknown): string | undefined {
-  const code = (err as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : undefined;
 }
 
 /** Texto de una celda de terminal: sin invisibles (la tabla admite, p. ej., un tabulador en el nombre). */
@@ -390,80 +268,48 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
   if (early !== null) return early;
   if (command.kind === "ayuda") return 0; // ya respondida; estrecha el tipo
 
+  const target = "email" in command ? { email: command.email } : null;
   switch (command.kind) {
     case "crear": {
-      const password = deps.newPassword();
-      const hash = await deps.hash(password);
-      let id: string;
-      try {
-        id = await transaction(db, async (c) => {
-          const res = await c.query(INSERT_STAFF_USER_SQL, [command.email, command.displayName, command.role, hash]);
-          const newId = String(res.rows[0].id);
-          await c.query(INSERT_STAFF_AUDIT_SQL, staffAuditParams("staff.user_created", newId, command.role));
-          return newId;
-        });
-      } catch (err) {
-        if (pgCode(err) === "23505") {
-          io.err(`Ya existe un usuario con el correo ${command.email}. Para una contraseña nueva use \`resetear\`.`);
-          return 1;
-        }
-        throw err;
+      const pw = { hash: deps.hash, newPassword: deps.newPassword };
+      const role = command.role;
+      const created = await createStaffUser(db, SYSTEM_ACTOR, { email: command.email, displayName: command.displayName, role }, pw);
+      if (!created.ok) {
+        io.err(`Ya existe un usuario con el correo ${command.email}. Para una contraseña nueva use \`resetear\`.`);
+        return 1;
       }
-      io.err(`Usuario creado: ${command.email} (${command.role === "employee" ? "recepcion" : "admin"}), id ${id}.`);
-      io.out(passwordBlock(command.email, password));
+      io.err(`Usuario creado: ${command.email} (${role === "employee" ? "recepcion" : "admin"}), id ${created.id}.`);
+      io.out(passwordBlock(command.email, created.password));
       return 0;
     }
 
     case "resetear": {
-      const password = deps.newPassword();
-      const hash = await deps.hash(password);
-      const row = await transaction(db, async (c) => {
-        const res = await c.query(RESET_STAFF_PASSWORD_SQL, [command.email, hash]);
-        if (res.rows.length === 0) return null;
-        const user = { id: String(res.rows[0].id), active: res.rows[0].active === true };
-        await c.query(INSERT_STAFF_AUDIT_SQL, staffAuditParams("staff.password_reset", user.id));
-        return user;
-      });
-      if (row === null) {
+      const row = await resetStaffPassword(db, SYSTEM_ACTOR, target!, { hash: deps.hash, newPassword: deps.newPassword });
+      if (!row.ok) {
         io.err(`No existe un usuario con el correo ${command.email}. No se cambió nada.`);
         return 1;
       }
       io.err(`Contraseña reseteada: ${command.email}. Sus sesiones abiertas quedan cerradas. ${APP_DELAY_NOTE}`);
       if (!row.active) io.err("OJO: el usuario sigue DESACTIVADO; no podrá entrar hasta `reactivar`.");
-      io.out(passwordBlock(command.email, password));
+      io.out(passwordBlock(command.email, row.password));
       return 0;
     }
 
     case "desactivar": {
-      const result = await transaction(db, async (c) => {
-        const admins = await c.query(LOCK_ACTIVE_ADMINS_SQL);
-        const res = await c.query(LOCK_STAFF_USER_SQL, [command.email]);
-        if (res.rows.length === 0) return "not_found" as const;
-        const user = res.rows[0];
-        if (user.active !== true) return "already" as const;
-        if (user.role === "admin" && admins.rows.length <= 1) return "last_admin" as const;
-        await c.query(DEACTIVATE_STAFF_USER_SQL, [user.id]);
-        await c.query(INSERT_STAFF_AUDIT_SQL, staffAuditParams("staff.user_deactivated", String(user.id)));
-        return "done" as const;
-      });
+      const result = await setStaffActive(db, SYSTEM_ACTOR, target!, false);
       if (result === "not_found") io.err(`No existe un usuario con el correo ${command.email}. No se cambió nada.`);
       if (result === "already") io.err(`${command.email} ya estaba desactivado. No se cambió nada.`);
       if (result === "last_admin") {
         io.err(`${command.email} es el único admin activo: desactivarlo dejaría la app sin administración. Cree otro admin antes.`);
       }
+      // `self` no ocurre aquí: el script actúa como `system`, no como una persona.
+      if (result === "self") io.err(`No se puede desactivar a ${command.email} desde su propia sesión. No se cambió nada.`);
       if (result === "done") io.err(`Desactivado: ${command.email}. Sus sesiones abiertas quedan cerradas. ${APP_DELAY_NOTE}`);
       return result === "done" || result === "already" ? 0 : 1;
     }
 
     case "reactivar": {
-      const result = await transaction(db, async (c) => {
-        const res = await c.query(LOCK_STAFF_USER_SQL, [command.email]);
-        if (res.rows.length === 0) return "not_found" as const;
-        if (res.rows[0].active === true) return "already" as const;
-        await c.query(REACTIVATE_STAFF_USER_SQL, [res.rows[0].id]);
-        await c.query(INSERT_STAFF_AUDIT_SQL, staffAuditParams("staff.user_reactivated", String(res.rows[0].id)));
-        return "done" as const;
-      });
+      const result = await setStaffActive(db, SYSTEM_ACTOR, target!, true);
       if (result === "not_found") io.err(`No existe un usuario con el correo ${command.email}. No se cambió nada.`);
       if (result === "already") io.err(`${command.email} ya estaba activo. No se cambió nada.`);
       if (result === "done") {
@@ -473,14 +319,8 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
     }
 
     case "cerrar-sesiones": {
-      const id = await transaction(db, async (c) => {
-        const res = await c.query(REVOKE_STAFF_SESSIONS_SQL, [command.email]);
-        if (res.rows.length === 0) return null;
-        const userId = String(res.rows[0].id);
-        await c.query(INSERT_STAFF_AUDIT_SQL, staffAuditParams("staff.sessions_revoked", userId));
-        return userId;
-      });
-      if (id === null) {
+      const revoked = await revokeStaffSessions(db, SYSTEM_ACTOR, target!);
+      if (!revoked.ok) {
         io.err(`No existe un usuario con el correo ${command.email}. No se cambió nada.`);
         return 1;
       }
@@ -489,8 +329,7 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
     }
 
     case "listar": {
-      const rows = await transaction(db, async (c) => (await c.query(LIST_STAFF_USERS_SQL)).rows);
-      io.out(formatUserList(rows));
+      io.out(formatUserList(await listStaffUserRows(db)));
       return 0;
     }
   }

@@ -864,6 +864,31 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 ---
 
+### Resolved — Plan U
+
+#### U1 · servicio compartido de usuarios (2026-11-19)
+- **Archivos nuevos:**
+  - `src/services/staffAdmin.ts` (150 líneas): transacción por cambio, con su evento `staff.*`. Usuario por `email` (script) o por `id` (web). El listado se valida con Zod y nunca lleva hash. `createStaffUser` vuelve a validar correo y nombre.
+  - `src/services/staffAdminSql.ts` (59): el SQL del script, en variantes por `email` o `id`, más `INSERT_STAFF_AUDIT_BY_ADMIN_SQL`. Es un desvío del plan: el SQL no cabía en 150 líneas junto al servicio.
+  - `src/services/temporaryPassword.ts` (27): el generador, sin cambios.
+  - `src/mappers/staffAdminRules.ts` (100): `parseEmail`, `parseDisplayName`, `deactivationVerdict` (no existe / ya inactivo / a sí mismo / último admin) y `staffAuditRow` (actor `system` o `admin`).
+- **Script:** `scripts/usuarios.ts` re-exporta lo que importa su test. `usuariosScript.test.ts` está **sin editar** y en verde. `listar` ahora también lee `id` (no se imprime).
+- **Evidence gate (plan §2):**
+  1. Documentado en el repo: `LOCK_ACTIVE_ADMINS_SQL` y `AUDIT_REPORT.md` §13.2.
+  2. Campos nativos: `active`, `session_epoch`, `must_change_password`.
+  3. Posible en los datos de la clínica: 2 admins; desactivar al segundo no debe poder pasar.
+  4. Radio de daño bajo: no toca emisión. Un falso 409 se salva con el script.
+- **Tests:**
+  - `staffAdminRules.test.ts` (9) y `staffAdmin.test.ts` (11): RED confirmado (módulos inexistentes).
+  - `staffAdmin.pg.test.ts` (4), corrido en **Postgres 16 real**: dos admins desactivados a la vez (×25), tres a la vez mezclando panel y script, desactivarse a sí mismo, y desactivar mientras se reactiva. Nunca quedan 0 admins.
+  - Validación de la `.pg`: sin `FOR UPDATE` en `LOCK_ACTIVE_ADMINS_SQL`, falla (2 «done»); mutación revertida.
+- **Gates:** `tsc` limpio · `vitest` 246 archivos / 6012 pasan, 190 omitidas · `next build` OK.
+- **`/code-review high`:** 4 hallazgos menores.
+  - 1 corregido: el servicio vuelve a validar correo y nombre.
+  - 2 quedan para U2: validar el id con Zod e invalidar la caché de `staffUserStore`.
+  - 1 sin cambio: el listado no se vuelve más estricto.
+- **`wc -l`:** `scripts/usuarios.ts` 539 → 378 (fuera del límite, H-6). Archivos nuevos: todos ≤ 150.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1699,6 +1724,9 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Plan U · U1 ✅ (2026-11-19)
+- **Servicio compartido.** Lo que el script `scripts/usuarios.ts` hacía en la BD ahora vive en `src/services/staffAdmin.ts` (`createStaffUser`, `resetStaffPassword`, `setStaffActive`, `revokeStaffSessions`, `listStaffUsers`). El script llama a ese servicio con actor `system`; sus textos, códigos de salida y la negativa a imprimir sin terminal no cambian. Las guardas («último admin activo» y la nueva «no desactivarse a sí mismo») están **solo** en `deactivationVerdict` (`src/mappers/staffAdminRules.ts`). Para U2: el actor `admin` escribe la auditoría con `actor_role = 'admin'` y `actor_user_id` (H-4). U2 debe validar el id con Zod y llamar a `invalidateStaffUser`. Detalle en «Resolved — Plan U».
 
 ### Plan U · U0 ✅ (2026-11-19)
 - Plan de **usuarios y contraseñas desde la app** (sin terminal): `docs/PLAN_USUARIOS_PANEL.md`, **aprobado por Jean (2026-11-19)** junto con el mockup `docs/ui/mockups/20-usuarios.html` (U-01…U-05) y los defaults de §4. Prefijo `U` registrado en la skill `subtarea` y en `docs/README.md`. Siguiente: **U1 (Opus, `/code-review high`)**: extraer del script el servicio compartido y las guardas; `/clear` y `/subtarea U1`. Nada de código tocado.
