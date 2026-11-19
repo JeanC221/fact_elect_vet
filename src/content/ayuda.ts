@@ -251,9 +251,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     fiscal: true,
     paraQue: "Elegir si se factura en **Pruebas** (no vale) o **Producción** (va a la DIAN y vale).",
     pasos: [
-      "Escriba las 3 llaves de Siigo. No se guardan; solo se validan.",
-      "Pulse **Probar conexión con Siigo**.",
-      "Elija el modo.",
+      "Elija el modo. Para cambiarlo no hace falta escribir las llaves de Siigo.",
+      "Si quiere probar la conexión, escriba las 3 llaves (no se guardan) y pulse **Probar conexión con Siigo**.",
       "Pulse **Guardar modo de emisión** y confirme.",
     ],
     fallas: [

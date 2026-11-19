@@ -12,7 +12,7 @@ import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { Toast, ToastRegion } from "@/components/ui/Toast";
 import {
   connectionTestOutcome,
-  credentialsSchema,
+  credentialsOptionalSchema,
   parseCredentialsConfig,
   serializeCredentialsConfig,
   type ConnectionTestOutcome,
@@ -83,7 +83,7 @@ export default function CredentialsPage() {
   const handleSave = useCallback(
     async (values: Credentials, nextMode: EnvironmentMode) => {
       // Validate formats before recording the configured flags.
-      credentialsSchema.parse(values);
+      credentialsOptionalSchema.parse(values);
       const nextConfigured: Record<string, boolean> = Object.fromEntries(
         FIELD_KEYS.map((k) => [k, values[k].trim().length > 0 || Boolean(configured[k])]),
       );

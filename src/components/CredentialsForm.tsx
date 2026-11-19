@@ -11,7 +11,7 @@ import { ModeChangeSummary } from "@/components/ModeChangeSummary";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 import {
-  credentialsSchema, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
+  credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
 } from "@/mappers/credentials";
 
 interface CredentialsFormProps {
@@ -54,8 +54,8 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
   const [testResult, setTestResult] = useState<ConnectionTestOutcome | null>(null);
   /** Valores ya validados que esperan la confirmación del cambio de modo. */
   const [pending, setPending] = useState<Credentials | null>(null);
-  const { register, handleSubmit, formState: { errors }, getValues } = useForm<Credentials>({
-    resolver: zodResolver(credentialsSchema),
+  const { register, handleSubmit, formState: { errors }, getValues, setError } = useForm<Credentials>({
+    resolver: zodResolver(credentialsOptionalSchema),
     defaultValues: { partnerId: "", username: "", accessKey: "" },
   });
   const save = async (values: Credentials) => {
@@ -68,6 +68,8 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
     await save(values);
   };
   const handleTest = async () => {
+    const missing = strictCredentialErrors(getValues());
+    if (missing) { for (const [k, m] of Object.entries(missing)) setError(k as keyof Credentials, { message: m }); return; }
     setIsTesting(true); setTestResult(null);
     try { setTestResult(await onTestConnection(getValues())); } catch { setTestResult("unavailable"); } finally { setIsTesting(false); }
   };
@@ -77,7 +79,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el técnico en el servidor.">
-        Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 3 llaves para guardar o probar.
+        Este formulario no las guarda. Solo se piden para «Probar conexión con Siigo». Para cambiar el modo no hace falta escribirlas.
       </Alert>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-3">

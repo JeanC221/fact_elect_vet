@@ -21,7 +21,8 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).not.toContain(".env");
     expect(html).not.toContain("dejar en blanco");
     expect(html).toContain("Las llaves de Siigo las configura el técnico en el servidor.");
-    expect(html).toContain("Escriba las 3 llaves para guardar o probar.");
+    expect(html).toContain("Para cambiar el modo no hace falta escribirlas.");
+    expect(html).not.toContain("Escriba las 3 llaves para guardar");
     expect(html).toContain("Guardar modo de emisión");
     expect(html).toContain("Probar conexión con Siigo");
     expect(html).not.toContain("Ctrl");

@@ -949,6 +949,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Observación (no bloquea):** a 390 px el chip dice «Modo sin confirmar» y la franja ocupa 4 líneas; el diseño pedía chip corto y franja de una línea en el teléfono. Los chips de Pruebas/Producción sí caben. Decide Jean si se ajusta.
 - **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.231 tests ✔ · `env -u NODE_ENV npx next build` ✔ (corrido al inicio de la sesión sobre el mismo código; este cambio solo toca docs).
 
+#### Cambio de modo sin llaves de Siigo (2026-11-19, fuera del plan MD)
+- **Por qué:** el formulario exigía Partner-Id, usuario y llave para guardar el modo, pero el `PUT /api/emission-mode` no las recibe (solo `mode`, banderas `configured`, `expectedMode`); se descartaban. Era un resto anterior a que el modo viviera en Postgres.
+- **Qué:** `credentialsOptionalSchema` (vacías valen; si se escribe una, formato válido) para guardar; `strictCredentialErrors` hace que **«Probar conexión»** siga exigiendo las tres (errores por campo, sin llamar a la API). Aviso y ayuda («Credenciales y modo») ajustados; `INVENTARIO.md` al día. El diálogo de confirmación, `onSave`, el `PUT` y `src/app/api/**` no cambian.
+- **Tests (RED → verde):** `credentials.test.ts` (+3), `CredentialsForm.test.ts` (aviso nuevo). **Playwright:** con campos vacíos, elegir Pruebas abre el diálogo; confirmar envía un solo `PUT` sin valores de llaves; «Probar conexión» vacía muestra errores de campo.
+- **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 183 · `credentials.ts` 125 → 139.
+- **Textos de ayuda** modificados: `ayuda.ts` (pantalla `credenciales`) sigue `aprobado`; Jean revise la redacción.
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1870,6 +1877,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Cambio de modo sin llaves de Siigo ✅ (2026-11-19)
+- El formulario de Credenciales ya no exige las llaves para guardar el modo (el servidor nunca las usó); solo «Probar conexión» las pide. Falta (Jean): revisar el texto de ayuda y probarlo en un entorno de pruebas.
 ### Plan MD · MD4 ✅ (2026-11-19) — cierre del plan MD
 - Playwright en Chromium real: los 3 estados en 1366/820/390 px, Credenciales con diálogo y teclado OK; docs al día. Falta (Jean): ver el preview y probar el cambio de modo **en un entorno de pruebas**; luego «mergea». Observación: a 390 px el chip «sin confirmar» no es corto (ver «Resolved — Plan MD»).
 ### Plan MD · MD3 ✅ (2026-11-19)
