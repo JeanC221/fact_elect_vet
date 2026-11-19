@@ -1760,6 +1760,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Planes UP y AJ escritos (2026-11-19)
+- **`docs/PLAN_USUARIOS_PULIDO.md` (UP0…UP5)** y **`docs/PLAN_AJUSTES_REDISENO.md` (AJ0…AJ5)**, **pendientes de aprobación de Jean**, prefijos registrados en la skill `subtarea` y en `docs/README.md`. Primero UP (quitar bloqueo del login, editar solo el nombre de pantalla, ocultar desactivadas; sin eliminar usuarios), después AJ (menú lateral en Ajustes; mockup `21-ajustes.html` primero). Hallazgo clave: **restablecer contraseña no limpia el bloqueo de login** (UP1/UP2). Solo documentación; nada de código tocado. Siguiente: aprobar UP y `/clear` + `/subtarea UP1` (Opus).
+
 ### Plan U · U4 ✅ (2026-11-19)
 - **Cierre del plan U.** README y requisitos: las cuentas se gestionan en **Ajustes → Usuarios**; el script queda como respaldo de emergencia. Ayuda `usuarios` aprobada por Jean (2026-11-19). Falta: probar el panel con una cuenta de prueba y su «mergea». Detalle en «Resolved — Plan U».
 

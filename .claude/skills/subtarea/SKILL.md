@@ -19,6 +19,8 @@ está en el repo.
 | `NC0`…`NC10` | `docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md` | `### Resolved — Plan NC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (NC1, NC6) · pendientes manuales §3 · preguntas §4 |
 | `PC0`…`PC11` | `docs/PLAN_PUESTOS_CONCURRENTES.md` | `### Resolved — Plan PC` | hallazgos §0 · tareas y tamaños §1 (delta ≤ 0 en archivos sobre 150) · evidence gate §2 (PC1, PC2, PC4) · pendientes manuales §3 · preguntas §4 (PC9 solo con P-PC1 «sí») |
 | `U0`…`U4` | `docs/PLAN_USUARIOS_PANEL.md` | `### Resolved — Plan U` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas) · evidence gate §2 (U1, U2) · pendientes manuales §3 · preguntas §4 |
+| `UP0`…`UP5` | `docs/PLAN_USUARIOS_PULIDO.md` | `### Resolved — Plan UP` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas; `staffAdmin.ts` y `loginRateLimitStore.ts` no crecen) · evidence gate §2 (UP1, UP2) · pendientes manuales §3 · decisiones y preguntas §4 |
+| `AJ0`…`AJ5` | `docs/PLAN_AJUSTES_REDISENO.md` | `### Resolved — Plan AJ` | hallazgos §0 · estructura §1 · tareas §2 (archivos nuevos < 150 líneas) · evidence gate §3 · pendientes manuales §4 · preguntas §5 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
 cuál es la siguiente tarea pendiente de cada uno y detente.
@@ -56,6 +58,11 @@ Detente y dilo en una línea si alguna falla:
 | Orden y mockup | U | Cadena lineal `U0→U1→U2→U3→U4`. U3 solo con el mockup aprobado (`docs/ui/mockups/20-usuarios.html`, ✅ 2026-11-19). U1 y U2 son Opus; sin el modelo, detente |
 | Postgres real | U | U1 y U2: los `.pg` de las guardas (último admin, concurrencia) son parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
 | Textos | U | U4: los textos de ayuda entran como `porRevisar` hasta el «sí» de Jean |
+| Orden y mockup | UP | Cadena `UP0→UP1→UP2→UP4→UP5`; UP3 (mockup, adenda de `20-usuarios.html`) en cualquier momento antes de UP4. UP4 solo con UP3 aprobado por Jean. UP1 es Opus; sin el modelo, detente. El plan debe decir «aprobado por Jean» |
+| Postgres real | UP | UP1: el `.pg` (borrado con un login concurrente, orden IP→correo, doble «quitar bloqueo») es parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
+| Textos | UP | UP5: los textos de ayuda entran como `porRevisar` hasta el «sí» de Jean |
+| Orden y mockup | AJ | Cadena `AJ0→AJ1→AJ2→AJ3→AJ4→AJ5`. **AJ1 es el mockup `21-ajustes.html`: sin el «sí» de Jean, AJ2…AJ5 no empiezan.** Además, el plan AJ se ejecuta **después** de UP (UP5 ✅) |
+| Navegador | AJ | AJ5: la prueba en Playwright es parte del criterio. Si la app no arranca en la sesión (`/run`), «código listo, Playwright sin correr», no ✅ |
 | Textos | PC | PC3 y PC7: los textos de ayuda entran como `porRevisar` y pasan a `aprobado` solo con el «sí» de Jean en esta sesión |
 | Medición | PC | PC10 solo agrega el id de instancia al log. Leer el log de Vercel lo hace Jean (§3 del plan); no declares cerrada la medición de `AUDIT_REPORT.md:1424` |
 
@@ -89,6 +96,8 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
      el payload de contado no cambia byte a byte; sin DDL (ninguna tarea PC toca `docs/sql/`); PC4 nunca bloquea una
      emisión; PC8 no guarda IP ni dato personal y no cambia la respuesta de la ruta; el estado fiscal de una fila de la
      cola nunca depende de `sameUser` (PC6).
+   - UP: **la emisión no cambia**; sin DDL; «Quitar bloqueo» borra **solo la fila de correo**, nunca la de IP; la auditoría no lleva nombre ni correo; `usuariosScript.test.ts` no se edita; ninguna regla de guardas copiada fuera del servicio de U1; `loginRateLimitStore.ts` solo gana un `export` (0 líneas).
+   - AJ: **`src/app/api/**`, la emisión y los claims no cambian**; sin DDL; las URL de `/settings/*` no cambian; el menú **no es una frontera de seguridad** (`ADMIN_ONLY_RULES` + `requireAdmin` siguen siendo la política); `/settings/password` con sesión `mcp` no lleva menú; los nombres de sección son los que la ayuda cita.
    - U: **la emisión no cambia** (`src/app/api/invoices/**`, `credit-notes/**` y los claims intactos); sin DDL; el script `usuarios.ts` sigue funcionando y `usuariosScript.test.ts` no se edita; toda ruta nueva va en `ADMIN_ONLY_RULES` **y** con `requireAdmin`; la contraseña temporal y los hashes nunca entran a logs, auditoría ni respuestas de listado; ninguna regla de las guardas (último admin, no desactivarse) se copia fuera del servicio de U1.
 
 ## 4. Verificar
