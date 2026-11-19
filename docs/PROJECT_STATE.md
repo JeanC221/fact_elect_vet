@@ -1700,6 +1700,9 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Plan PC · PC10 ✅ (2026-11-19)
+- Los logs `provet_queue_poll` y `siigo_index_read` traen `instance`: 6 hex aleatorios por proceso (`INSTANCE_ID`). Solo medición: ninguna petición ni respuesta cambia, sin dato de cliente. **Jean:** leer el log `provet_queue_poll` antes de 1 h (retención Hobby), en horario de uso con 3 PCs, y anotar cuántos `instance` distintos hay por minuto (§3 del plan). La medición de `AUDIT_REPORT.md:1424` sigue **abierta** hasta esa lectura. Detalle en el bloque «Plan PC · PC10» más abajo.
+
 ### Plan PC · PC9 ⛔ no aplica (2026-11-19)
 - Jean respondió P-PC1 = **No**: cada cuenta es individual (una por persona), así que el límite de login (5 fallos/15 min por email) no bloquea a otros puestos. `loginRateLimit.ts` no cambia; sin código ni tests. Siguiente: PC10.
 
@@ -1843,6 +1846,13 @@ Siigo/Provet reales.
 - **Para PC5:** mandar `expectedMode` = `null` cuando el GET devuelve el valor por defecto (`updatedAt` = `1970-01-01T00:00:00.000Z`, que significa sin fila). Ante un 409, usar `currentMode`.
 - **`wc -l`:** `emissionModeStore.ts` 47 → 119 · `credentials.ts` 116 → 125 · `auditEvent.ts` 829 → 829 (Δ 0) · `route.ts` 128 → 148 (`src/app`, fuera del límite).
 - **Siguiente:** PC5 (Sonnet). **No conviene desplegar PC4 a producción sin PC5.**
+
+### Plan PC · PC10 ✅ (2026-11-19)
+- `provetMetrics.ts`: `INSTANCE_ID = randomBytes(3).toString("hex")` y campo `instance` en `summarizePoll`. `siigoInvoiceIndex.ts`: `instance` en el log `siigo_index_read` (import desde `provetMetrics`).
+- Tests: `provetMetrics.test.ts` (+2: formato 6 hex y línea con `instance`; módulos recargados dan ids distintos) y `siigoInvoiceIndex.test.ts` (+1: el log trae `instance` y no el documento). RED confirmado antes (2 fallos en `provetMetrics`).
+- Evidence gate: no es un guard, no bloquea nada; solo agrega un campo al log.
+- `wc -l`: `provetMetrics.ts` 91 → 99; `siigoInvoiceIndex.ts` 232 → 231 (Δ < 0; el import nuevo se compensó juntando 3 líneas de tipos).
+- Gates: `tsc` limpio · `vitest` 5993 pasan, 186 omitidos (244 archivos) · `next build` OK.
 
 ### Plan PC · PC8 ✅ (2026-11-19)
 - **H-3c, puesto en la auditoría:** `apiRequest` manda `X-Puesto` (`puestoFromDeviceId(getDeviceId())`) en toda llamada no GET a `/api/` en navegador (cubre emisión, NC parcial, anulación y bloqueo; sin storage o sin `window` no manda nada). `withAudit` lo pasa por `withPuesto` (`src/mappers/auditPuesto.ts`, nuevo): `^[0-9a-f]{8}$` y solo en `invoice.emit`, `partial_credit_note.emit`, `annulment.emit`, `queue.edit_takeover`; `sanitizeDetail` admite la clave `puesto` solo en esos eventos. Si falta o no cumple, se devuelve el mismo objeto (sin clave `detail` nueva).

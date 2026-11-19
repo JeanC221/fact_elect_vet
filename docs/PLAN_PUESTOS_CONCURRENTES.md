@@ -89,5 +89,5 @@ Gates de `.claude/CLAUDE.md` en todas. «Δ ≤ 0» = el archivo, si ya pasa de 
 | PC7 | Sonnet | No | ✅ (texto de ayuda `porRevisar`: falta el «sí» de Jean) | 2026-11-19 | este commit |
 | PC8 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
 | PC9 | Opus | Sí | ⛔ No aplica: P-PC1 = No, cuentas individuales (Jean) | 2026-11-19 | este commit |
-| PC10 | Sonnet | No | | | |
+| PC10 | Sonnet | No | ✅ (la lectura del log queda a Jean, §3) | 2026-11-19 | este commit |
 | PC11 | Haiku | No | | | |

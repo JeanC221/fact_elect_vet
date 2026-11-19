@@ -1,4 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes } from "node:crypto";
+
+/**
+ * PC10 (H-4) — 6 hex per process, random, fixed at load. Lets whoever reads the
+ * logs count distinct warm instances per minute. Carries no client data.
+ */
+export const INSTANCE_ID = randomBytes(3).toString("hex");
 
 /**
  * Task 2.14 (H-15) — per-endpoint measurement of the Provet calls behind one
@@ -81,6 +88,7 @@ export function summarizePoll(
   }));
   return {
     event: "provet_queue_poll",
+    instance: INSTANCE_ID,
     ok: extra.ok,
     provetConsultations: extra.provetConsultations,
     totalMs: Math.round(extra.totalMs),
