@@ -74,6 +74,6 @@ No hay guarda de emisión ni dato de un vendor. **Una sola pregunta de seguridad
 | AJ0 | Haiku | No | ✅ | 2026-11-19 | este commit |
 | AJ1 | Sonnet | No | ✅ mockup `21-ajustes.html` aprobado por Jean (A-01…A-05: «aprobado todo») | 2026-11-19 | 82c40b1 + este |
 | AJ2 | Sonnet | No | ✅ | 2026-11-19 | este commit |
-| AJ3 | Sonnet | Sí | | | |
+| AJ3 | Sonnet | Sí | ✅ | 2026-11-19 | este commit |
 | AJ4 | Sonnet | Sí | | | |
 | AJ5 | Sonnet | No | | | |

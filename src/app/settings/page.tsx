@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, Users, type LucideIcon } from "lucide-react";
-import { NavBar } from "@/components/NavBar";
+import { ChevronRight, KeyRound, List, Lock, ShieldCheck, User, Users, type LucideIcon } from "lucide-react";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { BillingStartCard } from "@/components/BillingStartCard";
@@ -12,7 +11,6 @@ import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
-import { buttonClasses } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { verifySession } from "@/services/auth";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
@@ -38,7 +36,7 @@ export const metadata = { title: "Ajustes" };
  * Embeds the connections status card (HealthCheckStatus) and exposes
  * clean navigation links: "Mi perfil" for everyone; "Credenciales" and "Catálogo"
  * only when the verified JWT carries admin (authoritative, unlike the
- * client-only vet_role cookie used by NavBar). Redirects to /login if
+ * client-only vet_role cookie of the top bar). Redirects to /login if
  * unauthenticated. Guarded by `proxy.ts`; this is defense-in-depth.
  */
 export default async function SettingsPage() {
@@ -52,15 +50,8 @@ export default async function SettingsPage() {
   const column = isAdmin ? "max-w-[760px]" : "max-w-md";
 
   return (
-    <main className="flex h-screen w-screen flex-col bg-cool-grey">
-      <NavBar />
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center gap-3 overflow-y-auto p-4">
-        <div className={`w-full ${column}`}>
-          <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
-          </Link>
-        </div>
-
         <header className={`flex w-full items-start justify-between gap-3 ${column}`}>
           <div>
             <h1 className="text-lg font-semibold text-slate-text">Ajustes</h1>
@@ -125,6 +116,6 @@ export default async function SettingsPage() {
           )}
         </nav>
       </div>
-    </main>
+    </div>
   );
 }

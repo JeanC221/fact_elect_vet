@@ -926,6 +926,14 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 ### Resolved — Plan AJ
 
+#### AJ3 · marco compartido (2026-11-19)
+- **Qué:** `src/app/settings/layout.tsx` (nuevo, servidor): verifica la sesión y pasa `role`/`mcp` a `SettingsShell` (cliente: un `NavBar`, `SettingsMenu` y el área de contenido; un solo `<main>`). `SettingsMenu` (lateral ≥ 768 px, barra horizontal abajo; la nota de recepción solo ≥ 768 px). `/settings/password` y la sesión `mcp` se pintan **sin marco ni menú** (H-4). Las 5 `page.tsx` (`/settings`, `credentials`, `mapping`, `users`, `profile`) pierden `<main>`, `NavBar` y el botón «Inicio»/«Ajustes»; sus títulos, `AyudaBoton` y avisos bajo 640 px no cambian. `proxy.ts` y `src/app/api/**` sin diff. El menú no es una frontera de seguridad (H-3).
+- **Tests (RED: módulo inexistente):** `SettingsShell.test.ts` 8: un NavBar y un `<main>`, 7 secciones y una activa; recepción sin enlaces de administración y con la nota; rol desconocido ⇒ recepción; password y `mcp` sin marco; ninguna página de `settings/*` (salvo password) importa `NavBar`, dibuja `<main>` ni `ArrowLeft`.
+- **`/code-review high`:** 5 observaciones menores. Corregida: la nota de recepción ya no entra en la barra móvil. Sin cambio: sesión del layout persistente al navegar (los flujos terminan en navegación completa); `mcp` fuera de password sin `<main>` (proxy y páginas ya redirigen); la prueba del layout es de texto; enlaces apilados de `/settings` hasta AJ4.
+- **Gates:** `tsc` 0 · `vitest run` 257 archivos ✔ / 14 saltados, 6.213 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `settings/page.tsx` 130 → 121 · `credentials/page.tsx` 198 → 192 · `mapping/page.tsx` 600 → 594 · `users/page.tsx` 44 → 34 · `profile/page.tsx` 89 → 87 (`src/app`, fuera del límite). Nuevos: `SettingsShell.tsx` 28, `SettingsMenu.tsx` 54, `layout.tsx` 20.
+- **Pendiente:** Playwright en AJ5; AJ4 debe quitar la excepción de `/settings/tools` en `settingsNav.test.ts`.
+
 #### AJ2 · navegación pura (2026-11-19)
 - **Qué:** `src/mappers/settingsNav.ts` (nuevo, 78 líneas): `SETTINGS_SECTIONS` (7 secciones, URL sin cambios), `settingsMenuFor({role, mcp})` (solo `admin` exacto ve Administración; rol ausente/desconocido ⇒ menú de recepción; sesión `mcp` ⇒ sin menú) y `activeSection(pathname)` (prefijo por segmento, gana el más largo). No decide acceso (H-3).
 - **Tests (RED: módulo inexistente):** `settingsNav.test.ts` 20: recepción nunca recibe sección de administración + nota; fail-closed; `mcp` sin menú; nombres de H-6; URL fijas; cada ruta existe como página (`/settings/tools` exenta hasta AJ4: **AJ4 debe quitar la excepción**); activa por ruta.
@@ -1821,6 +1829,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan AJ · AJ3 ✅ (2026-11-19)
+- Marco compartido de `/settings/*`: un `NavBar`, menú lateral por rol y contenido; password y sesión `mcp` sin marco. Las 5 páginas pierden su marco y botón «Inicio»/«Ajustes». Siguiente: **AJ4 (Sonnet, `/code-review high`)**. Detalle en «Resolved — Plan AJ».
 ### Plan AJ · AJ1 ✅ (2026-11-19)
 - Plan AJ · AJ2 ✅ (2026-11-19): mapper `settingsNav.ts` (menú por rol, sección activa). Siguiente: **AJ3 (Sonnet, `/code-review high`)**.
 - Mockup `21-ajustes.html` aprobado por Jean (A-01…A-05). Solo documentación. Siguiente: **AJ2 (Sonnet)**. Detalle en «Resolved — Plan AJ».
