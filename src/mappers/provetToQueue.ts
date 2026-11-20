@@ -29,19 +29,19 @@ export function invoiceRowItemCode(r: Pick<ProvetInvoiceRowRaw, "item" | "url">,
   return extractId(r.item) || `ROW-${extractId(r.url) ?? index}`;
 }
 
-const clientName = (c: ProvetClientRaw | undefined): string => {
+export const clientName = (c: ProvetClientRaw | undefined): string => {
   if (!c) return "Cliente desconocido";
   const org = c.organization_name.trim();
   if (org) return org;
   return `${c.firstname} ${c.lastname}`.trim() || "Cliente sin nombre";
 };
 
-const clientDoc = (c: ProvetClientRaw | undefined): string => {
+export const clientDoc = (c: ProvetClientRaw | undefined): string => {
   if (!c) return "—";
   return c.vat_number?.trim() || c.id_number?.trim() || "—";
 };
 
-function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string {
+export function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string {
   if (!candidates || candidates.length === 0) return "";
   const best = [...candidates].sort((a, b) => {
     if (a.is_secondary_owners_phone_number !== b.is_secondary_owners_phone_number) {
@@ -55,7 +55,7 @@ function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string
 type IdType = (typeof identificationTypes)[number];
 
 /** Task 9.6 — Provet's client fields, kept apart instead of collapsed into `clientName`. */
-function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefined {
+export function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefined {
   if (!c) return undefined;
   return {
     firstName: c.firstname,
@@ -72,7 +72,7 @@ function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefine
  * decides (§11.2-D). Person/Company is NOT derived from it — that comes from
  * `customer_type` / `organization_name` (`isQueueCustomerCompany`).
  */
-function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCustomer | undefined): { type: IdType; number: string } {
+export function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCustomer | undefined): { type: IdType; number: string } {
   if (!c || !customer) return { type: "CC", number: "" };
   if (isQueueCustomerCompany(customer)) {
     const nit = c.vat_number?.trim() || c.id_number?.trim() || "";

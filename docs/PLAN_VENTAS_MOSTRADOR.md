@@ -205,7 +205,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V0.3 | ✅ (aprobado por Jean) | 2026-11-20 | `0d8d824` |
 | V1.1 | ✅ (fixtures de las 6 ventas reales: **pendientes**, no están en el repo; las toma V1.3/V1.7) | 2026-11-20 | (este commit) |
 | V1.2 | ✅ | 2026-11-20 | (este commit) |
-| V1.3 – V1.7 | ⬜ | | |
+| V1.3 | ✅ (montos de las 6 ventas reales aún **pendientes**: fixtures con las formas medidas; V1.7 los toma) | 2026-11-20 | (este commit) |
+| V1.4 – V1.7 | ⬜ | | |
 | V2.1 | ✅ | 2026-11-20 | `4346b1a` + este commit (medición de Jean: M11 = 0 casos) |
 | V2.2 | ✅ (**no mergear hasta V2.3**: el servidor aún busca por consulta) | 2026-11-20 | `8698411` |
 | V2.3 | ✅ (`.pg` corridos en Postgres 16 local; **no mergear hasta V8.4**: el flujo de NC de Provet sobre facturas de la app queda bloqueado en voz alta) | 2026-11-20 | `a4c2fe0` |
