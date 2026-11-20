@@ -18,6 +18,8 @@
  *   M7  Ítem «CONTROL Y CORTE DE PUNTOS»: ¿hay facturas que traen solo eso? ¿con qué `sum_total`?
  *   M8  Cobertura de filas (`/invoicerow/?invoice__in`) por clase y diagnóstico de las facturas sin filas:
  *       ¿no tienen filas de verdad (`GET /invoice/{id}/` → `invoice_row`) o el filtro no las devolvió?
+ *   M10 (solo con --nc) Notas crédito de Provet: ¿de qué clase es su factura original (consulta / venta de mostrador)?
+ *       ¿traen `original_consultation`? ¿totales o parciales? Lee cada original con `GET /invoice/{id}/` (≤ 100).
  *   M9  Solo ventas de mostrador, en un lote aparte (sin las facturas de hospitalización de 50–255 filas que
  *       saturan el lote de M8): cobertura de filas y ¿Σ sum_total = total_with_vat?
  *
@@ -27,7 +29,7 @@
  * PRESUPUESTO: tope de 60 llamadas a Provet (límite de /invoice/: 60/min; la medición espacia las páginas).
  *
  * Uso (PowerShell, desde la raíz, con credenciales de PRODUCCIÓN de Provet en `.env.local`):
- *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 | Out-File -Encoding utf8 medicion-mostrador.txt
+ *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 [--nc --nc-dias=365] | Out-File -Encoding utf8 medicion-mostrador.txt
  * `medicion-*.txt` está en .gitignore. Después: borrar las credenciales de producción de `.env.local`.
  */
 
@@ -35,6 +37,8 @@ export {}; // módulo: sin esto sus constantes chocan con las de otros scripts (
 
 const TIMEOUT_MS = 30_000;
 const BUDGET = 60;
+const NC_BUDGET = 130; // solo con --nc
+const NC_MAX_ORIGINALS = 100;
 const PAGE = 50;
 const MAX_INVOICE_PAGES = 4;
 const MAX_ROW_BATCHES = 4;
@@ -85,10 +89,11 @@ function shapeOf(v: unknown): string {
 // ---------------------------------------------------------------------------
 
 let calls = 0;
+let budget = BUDGET;
 let rateLimited = 0;
 
 async function get(url: string, token: string): Promise<{ status: number; json: unknown }> {
-  if (calls >= BUDGET) throw new Error(`Presupuesto de Provet (${BUDGET}) agotado.`);
+  if (calls >= budget) throw new Error(`Presupuesto de Provet (${budget}) agotado.`);
   calls++;
   await sleep(SPACING_MS);
   const res = await fetch(url, { headers: { Accept: "application/json", Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -162,6 +167,8 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const arg = (name: string): string | undefined => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const days = Number(arg("dias") ?? "5");
+  const withNc = args.includes("--nc");
+  const ncDays = Number(arg("nc-dias") ?? "365");
   const wanted = (arg("numero") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!Number.isFinite(days) || days < 1 || days > 30) throw new Error("--dias debe estar entre 1 y 30.");
 
@@ -346,6 +353,41 @@ async function main(): Promise<void> {
     L(`    HTTP ${one.status} · invoice_row = ${Array.isArray(embedded) ? `lista de ${embedded.length}` : shapeOf(embedded)} · total_with_vat ${isRec(one.json) ? str(one.json.total_with_vat) : "n/d"}`);
   }
   L("");
+  if (withNc) {
+    budget += NC_BUDGET;
+    L("## M10 — Notas crédito de Provet y la clase de su factura original");
+    const ncSince = new Date(Date.now() - ncDays * DAY_MS).toISOString();
+    const ncList = await getAll(`${base}/invoice/?credit_note__is=true&invoice_date__gte=${encodeURIComponent(ncSince)}&page_size=${PAGE}`, token, 8);
+    const notes = ncList.rows.filter((i) => i.credit_note === true);
+    L(`  Ventana ${ncDays} d · HTTP ${ncList.status} · NC leídas ${notes.length}${ncList.truncated ? " (TRUNCADO)" : ""} · estados: ${tally(notes.map((n) => str(n.status)))}`);
+    L(`  Forma de credit_note_original_invoice: ${tally(notes.map((n) => shapeOf(n.credit_note_original_invoice)))}`);
+    L(`  NC con consultation propia: ${notes.filter((n) => relId(n.consultation) !== null).length} · con original_consultation: ${pct(notes.filter((n) => relId(n.original_consultation) !== null).length, notes.length)}`);
+    const originals = new Map<string, Rec | null>();
+    for (const n of notes.slice(0, NC_MAX_ORIGINALS)) {
+      const oid = relId(n.credit_note_original_invoice);
+      if (!oid || originals.has(oid)) continue;
+      const r = await get(`${base}/invoice/${oid}/`, token);
+      originals.set(oid, r.status === 200 && isRec(r.json) ? r.json : null);
+    }
+    const rowsOut: { klass: string; hasOrigConsultation: boolean; partial: boolean | null }[] = notes.slice(0, NC_MAX_ORIGINALS).map((n) => {
+      const oid = relId(n.credit_note_original_invoice);
+      const orig = oid ? originals.get(oid) ?? null : null;
+      const total = Math.abs(Number(n.total_with_vat));
+      const origTotal = orig ? Math.abs(Number(orig.total_with_vat)) : NaN;
+      return {
+        klass: !oid ? "sin enlace a la original" : orig === null ? "original no legible" : classify(orig),
+        hasOrigConsultation: relId(n.original_consultation) !== null,
+        partial: Number.isFinite(total) && Number.isFinite(origTotal) ? total !== origTotal : null,
+      };
+    });
+    L(`  Clase de la factura original: ${tally(rowsOut.map((r) => r.klass))}`);
+    for (const k of new Set(rowsOut.map((r) => r.klass))) {
+      const of = rowsOut.filter((r) => r.klass === k);
+      L(`    ${k}: ${of.length} NC · con original_consultation ${of.filter((r) => r.hasOrigConsultation).length} · parciales ${of.filter((r) => r.partial === true).length} · totales ${of.filter((r) => r.partial === false).length}`);
+    }
+    L("");
+  }
+
   L(`Llamadas a Provet: ${calls} (tope ${BUDGET}) · 429: ${rateLimited}`);
 }
 
