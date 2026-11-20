@@ -336,3 +336,37 @@ describe("historyNotPersistedMessage (4.5)", () => {
     expect(m).toContain("Reparar historial");
   });
 });
+
+describe("V2.7 — una venta de mostrador emitida aparece y se puede anular", () => {
+  const KEY = "11260004512";
+  const snapshot = { name: "Cliente Mostrador", identificationType: "CC" as const, identificationNumber: "1000000001", email: "c@example.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 28500, netConfirmed: false };
+  // Una venta no tiene consulta ni paciente: la entrada se guarda con la clave de la factura de Provet y sin patientName.
+  const sale = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], KEY, new Date("2026-11-20T15:00:00.000Z"), "Efectivo", snapshot, undefined);
+
+  it("aparece en el historial aunque su fila ya no esté en la cola, con el paciente «—» (no «desconocido»)", () => {
+    const rows = buildInvoiceHistory([sale], queueRows);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].consultationId).toBe(KEY);
+    expect(rows[0].clientName).toBe("Cliente Mostrador");
+    expect(rows[0].total).toBe(28500);
+    expect(rows[0].patientName).toBe("—");
+  });
+  it("una entrada vieja sin snapshot y sin fila en vivo sigue diciendo «Paciente desconocido» (no se sabe nada)", () => {
+    expect(buildInvoiceHistory([toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], KEY, new Date("2026-11-20"))], queueRows)[0].patientName).toBe("Paciente desconocido");
+  });
+  it("un paciente guardado en la entrada gana sobre «—» (una consulta no cambia)", () => {
+    expect(buildInvoiceHistory([{ ...sale, patientName: "Rocky" }], queueRows)[0].patientName).toBe("Rocky");
+  });
+  it("se une por clave con la fila en vivo de la venta (id = número, sin consulta ni paciente)", () => {
+    const live = { ...queueRows[0], id: KEY, consultationId: null, patientName: "—", clientName: "En vivo" };
+    const rows = buildInvoiceHistory([toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], KEY, new Date("2026-11-20"))], [live]);
+    expect(rows[0].clientName).toBe("En vivo");
+    expect(rows[0].patientName).toBe("—");
+  });
+  it("anularla con la clave de la factura: la NC apunta a la factura y la original queda Annulled; la clave no cambia", () => {
+    const r = buildAnnulmentHistory({ consultationId: KEY, invoiceId: sale.invoiceId }, sale, { id: "NC-1", cufe: "cufe-nc", status: "Accepted" }, new Date("2026-11-21T10:00:00.000Z"));
+    expect(r.creditNoteEntry.consultationId).toBe(KEY);
+    expect(r.annulledOriginal?.status).toBe("Annulled");
+    expect(r.annulledOriginal?.consultationId).toBe(KEY);
+  });
+});

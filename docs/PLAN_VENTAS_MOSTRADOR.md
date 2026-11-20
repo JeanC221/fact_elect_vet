@@ -210,7 +210,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V2.4 | ✅ (sin cambio de código: la marca no depende de la consulta; tests que lo fijan) | 2026-11-20 | `db83cbf` |
 | V2.5 | ✅ | 2026-11-20 | `4251be4` |
 | V2.6 | ✅ | 2026-11-20 | (este commit) |
-| V2.7 | ⬜ | | |
+| V2.7 | ✅ | 2026-11-20 | (este commit) |
 | V3.1 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |

@@ -467,7 +467,7 @@ export function buildInvoiceHistory(
       clientDoc: e.formSnapshot
         ? `${e.formSnapshot.identificationType} ${e.formSnapshot.identificationNumber}`
         : r?.clientDoc ?? "—",
-      patientName: e.patientName ?? r?.patientName ?? "Paciente desconocido",
+      patientName: e.patientName ?? r?.patientName ?? (e.formSnapshot ? "—" : "Paciente desconocido"), // V2.7: a counter sale has no patient; only an entry with no snapshot is truly unknown
       total: e.formSnapshot?.paidAmount ?? r?.total ?? 0,
       paymentMethod: e.paymentMethod || "Pendiente",
       paymentMode: e.paymentMode,

@@ -1877,6 +1877,13 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V2.7 ✅ (2026-11-20) — historial: venta de mostrador emitida aparece y se anula
+- **Qué:** `buildInvoiceHistory` (`invoiceHistory.ts`, 485 → 485 líneas, una línea cambiada): una entrada con snapshot, sin `patientName` y sin fila en vivo muestra paciente «—» (una venta no tiene paciente) en vez de «Paciente desconocido»; sin snapshot sigue «Paciente desconocido». El resto ya cubierto por V2.3: la entrada se guarda con el número de factura (`consultation_id`), se une a la cola por clave (`row.id`) y `POST /api/credit-notes` (H-15) no lee la consulta.
+- **Refresco:** sin dato nuevo en pantalla; mismas cargas del historial tras emitir/anular.
+- **Tests:** `invoiceHistory.test.ts` (+5: aparece sin fila en cola con «—», entrada vieja sigue «desconocido», paciente guardado gana, unión por clave con fila de venta, anulación conserva la clave y deja la original `Annulled`). RED confirmado (1 fallo) antes de implementar.
+- **Gates:** `tsc` limpio; `vitest` 6418 ✔ (198 omitidos: `.pg`); `next build` ok.
+- **Evidence gate:** no aplica (presentación; no es guard de emisión). La anulación de ventas sigue en P8 (V8.x).
+
 #### V2.6 ✅ (2026-11-20) — paneles de administración y ayuda sin «consulta #<clave>»
 - **Qué:** `documentRefTitle` (nuevo en `documentNumberView.ts`: «Factura 11260004512», «Borrador 8841 de Provet», un id anterior a V2.2 conserva «Consulta #id»). `StalePendingPanel` (2 cabeceras), `AnnulmentDetectorPanel` e `InvoiceClaimsPanel` (cabecera, error de red, confirmación de desbloqueo, casilla «Ya verifiqué… que NO existe una factura emitida para factura …», botón «Desbloquear factura …») usan el número. `releaseConfirmationMessage`: «Busque en Siigo Nube una factura emitida para factura …». Ayuda (`src/content/ayuda.ts` + `docs/ayuda/TEXTOS.md`): «número de factura» en Cola y «busque primero la factura en Siigo Nube» en Emisiones bloqueadas (estado `aprobado` sin cambio; **Jean: revisar estas 2 frases**).
 - **No tocado a propósito:** `CreditNoteQueuePanel` («Consulta #…») y la fila «Devolución #… de Provet · consulta #…» de `InvoiceClaimsPanel` muestran el **id real de consulta de Provet** (original de la devolución), no una clave de claim: se migran con V8.3/V8.6. `HistoryRepairPanel.orphanDetail` y `PartialCreditNoteDrawer` (fuera de la fila de V2.6) siguen con «consulta #» y caen en V8.6/V2.7.
@@ -1955,6 +1962,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V2.7 ✅ (2026-11-20) — no mergear hasta V8.4
+- El historial muestra una venta de mostrador emitida con paciente «—» y la anula con la clave de la factura (el camino ya estaba abierto desde V2.3; 5 tests lo fijan). Gates: `tsc`, `vitest` (6418 ✔), `next build`. Siguiente: V3.1 (Opus) o V1.1 según el orden global.
 ### Plan V · V2.6 ✅ (2026-11-20) — no mergear hasta V8.4
 - Los paneles «Emisiones bloqueadas», «Pendientes antiguos» y el detector de anulaciones hablan de «factura <número>» en cabeceras, confirmación de desbloqueo y errores; la ayuda dice «número de factura». Pendiente de Jean: revisar 2 frases de ayuda. Siguiente: V2.7.
 ### Plan V · V2.5 ✅ (2026-11-20) — no mergear hasta V8.4
