@@ -14,9 +14,9 @@ export const INSERT_STAFF_USER_SQL = `INSERT INTO staff_users (email, display_na
 VALUES ($1, $2, $3, $4)
 RETURNING id`;
 
-/** The new hash already invalidates the `sv` (§13.2-C); the epoch, in case 8.6 stops including the hash. */
-export const resetStaffPasswordSql = (by: StaffTargetColumn) => `UPDATE staff_users
-SET password_hash = $2, must_change_password = true, session_epoch = session_epoch + 1
+/** `mustChange = false` only for a password the admin chose (a literal, never input). The new hash already invalidates the `sv` (§13.2-C); the epoch, in case 8.6 stops including the hash. */
+export const resetStaffPasswordSql = (by: StaffTargetColumn, mustChange = true) => `UPDATE staff_users
+SET password_hash = $2, must_change_password = ${mustChange}, session_epoch = session_epoch + 1
 WHERE ${by} = $1
 RETURNING id, active`;
 

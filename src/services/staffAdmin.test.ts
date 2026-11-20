@@ -59,6 +59,18 @@ describe("targets by id (web) use WHERE id", () => {
   });
 });
 
+describe("must_change_password", () => {
+  const written = async (opts?: { mustChange?: boolean }) => {
+    const f = fakeDb((sql) => (/RETURNING id/.test(sql) ? [{ id: EMP, active: true }] : []));
+    await resetStaffPassword(f.db, actor, { id: EMP }, deps, opts);
+    return f.queries.find((q) => /^UPDATE/.test(q.sql))!.sql;
+  };
+  it("a temporary password forces the change (default); a password the admin chose does not", async () => {
+    expect(await written()).toMatch(/must_change_password = true/);
+    expect(await written({ mustChange: false })).toMatch(/must_change_password = false, session_epoch = session_epoch \+ 1/);
+  });
+});
+
 describe("audit row with the session's admin", () => {
   it("create: actor_role admin + actor_user_id; the password returned once, never the hash", async () => {
     const f = fakeDb((sql) => (/^INSERT INTO staff_users/.test(sql) ? [{ id: EMP }] : []));

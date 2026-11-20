@@ -121,7 +121,7 @@ export function useStaffUsers() {
         return r.failure.kind === "session" ? "Su sesión venció. Vuelva a entrar." : "Esta sección es solo para administración.";
       }
       setActionError(null);
-      setNotice(`La contraseña de ${user.displayName} quedó cambiada. Deberá cambiarla en su primer ingreso y sus sesiones abiertas se cerraron.`);
+      setNotice(`La contraseña de ${user.displayName} quedó cambiada y sus sesiones abiertas se cerraron.`);
       void load();
       return null;
     },

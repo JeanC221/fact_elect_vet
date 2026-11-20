@@ -73,9 +73,9 @@ async function run(body: StaffUserActionBody, actor: StaffActor, id: string): Pr
     return json({ id: r.id, changed: r.changed, displayName: body.displayName });
   }
   if (body.action === "setPassword") {
-    // The admin's own choice: same service, same audit row, same forced change at first login. Never echoed back.
+    // The admin's own choice: same service and audit row, but definitive (no forced change). Never echoed back.
     const chosen = body.password;
-    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen });
+    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen }, { mustChange: false });
     if (!r.ok) return NOT_FOUND();
     invalidateStaffUser(r.id);
     return json({ id: r.id, active: r.active, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });

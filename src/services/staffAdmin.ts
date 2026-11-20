@@ -75,12 +75,15 @@ export async function createStaffUser(
 
 export type ResetStaffPasswordResult = { ok: true; id: string; active: boolean; password: string } | { ok: false; reason: "not_found" };
 
-export async function resetStaffPassword(db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps): Promise<ResetStaffPasswordResult> {
+/** `mustChange: false` ⇒ the person keeps the password the admin chose; the default (temporary, random) forces a change. */
+export async function resetStaffPassword(
+  db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps, opts: { mustChange?: boolean } = {},
+): Promise<ResetStaffPasswordResult> {
   const [by, value] = targetOf(target);
   const password = deps.newPassword();
   const hash = await deps.hash(password);
   const row = await transaction(db, async (c) => {
-    const res = await c.query(resetStaffPasswordSql(by), [value, hash]);
+    const res = await c.query(resetStaffPasswordSql(by, opts.mustChange ?? true), [value, hash]);
     if (res.rows.length === 0) return null;
     const user = { id: String(res.rows[0].id), active: res.rows[0].active === true };
     await audit(c, actor, "staff.password_reset", user.id);
