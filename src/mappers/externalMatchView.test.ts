@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { externalMarkView, externalMatchDialogText, isExternallyInvoiced, siigoDayLabel, siigoIndexNotice } from "@/mappers/externalMatchView";
+import { externalMarkView, externalMatchDialogText, externalPairNotes, isExternallyInvoiced, siigoDayLabel, siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 
@@ -70,5 +70,39 @@ describe("externalMatchDialogText (F.8, mockup F-09)", () => {
   it("siigoDayLabel: yyyy-MM-dd → dd/MM/yyyy, anything else unchanged", () => {
     expect(siigoDayLabel("2026-10-21")).toBe("21/10/2026");
     expect(siigoDayLabel("21/10/2026")).toBe("21/10/2026");
+  });
+});
+
+describe("externalPairNotes (consultas vs FV)", () => {
+  const many = (id: string, names: string[]) => ({ id, queueState: PENDING, externalMatch: { kind: "many", names } as const });
+  const AB = ["FV-3-20841", "FV-3-20842"];
+  it("2 consultas y 2 FV iguales ⇒ «probablemente ya facturadas», en las dos filas", () => {
+    const notes = externalPairNotes([many("a", AB), many("b", AB)]);
+    for (const id of ["a", "b"]) expect(notes.get(id)).toBe("2 consultas y 2 FV del mismo valor (FV-3-20841, FV-3-20842): probablemente ya facturadas · revise en Siigo");
+  });
+  it("1 consulta y 2 FV ⇒ puede ser esta u otra venta; el texto no afirma que esté facturada", () => {
+    const note = externalPairNotes([many("a", ["FV-3-20802", "FV-3-20832"])]).get("a");
+    expect(note).toBe("2 FV del mismo valor (FV-3-20802, FV-3-20832) para esta consulta · revise antes de emitir");
+  });
+  it("más consultas que FV ⇒ puede faltar facturar alguna", () => {
+    const notes = externalPairNotes([many("a", AB), many("b", AB), many("c", AB)]);
+    expect(notes.get("a")).toBe("3 consultas y solo 2 FV (FV-3-20841, FV-3-20842): puede faltar facturar alguna · revise en Siigo");
+  });
+  it("las FV deben ser las mismas: otro conjunto es otro grupo; filas sin «many» no cuentan", () => {
+    const rows = [
+      many("a", AB), many("b", ["FV-3-1", "FV-3-2"]),
+      { id: "c", queueState: PENDING, externalMatch: { kind: "one", name: "FV-3-9" } as const },
+      { id: "d", queueState: { ...PENDING, reason: "rebill" as const }, externalMatch: { kind: "many", names: AB } as const },
+    ];
+    const notes = externalPairNotes(rows);
+    expect(notes.get("a")).toContain("2 FV del mismo valor");
+    expect(notes.get("a")).toContain("para esta consulta");
+    expect(notes.has("c")).toBe(false);
+    expect(notes.has("d")).toBe(false);
+  });
+  it("externalMarkView usa la nota de pares si se la dan; sin ella, la de siempre", () => {
+    const row = many("a", AB);
+    expect(externalMarkView(row, "nota")).toMatchObject({ kind: "many", label: "Posible factura en Siigo", note: "nota" });
+    expect(externalMarkView(row)?.note).toBe("FV-3-20841, FV-3-20842 · revise antes de emitir");
   });
 });
