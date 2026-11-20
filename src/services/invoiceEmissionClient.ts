@@ -64,8 +64,9 @@ export function emissionBody(target: EmissionTarget, values: QuickEditFormValues
   const expectedTotal = target.detail?.total;
   if (expectedTotal === undefined) throw new Error("No se pudo determinar el total de Provet para esta consulta.");
   // V2.3 (D-2/D-3) — the server checks both against Provet; a row without them (cached, draft) sends nothing.
+  // V1.5 — `consultationId: null` is a counter sale (the server reads it by invoice id); absent is refused.
   const { invoiceId, consultationId } = target.detail ?? {};
-  if (!invoiceId || !consultationId) throw new Error("Esta fila no trae la factura de Provet. Recargue la cola y vuelva a intentarlo. No se envió nada a Siigo.");
+  if (!invoiceId || consultationId === undefined || (consultationId !== null && !consultationId.trim())) throw new Error("Esta fila no trae la factura de Provet. Recargue la cola y vuelva a intentarlo. No se envió nada a Siigo.");
   return {
     documentKey: target.consultationId, invoiceId, consultationId, expectedTotal, payload, netConfirmed: values.netConfirmed,
     history: { formSnapshot: values, patientName: target.detail?.patientName },

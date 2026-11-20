@@ -40,6 +40,15 @@ describe("invoiceRequestSchema keys (Plan V · V2.3, D-1/D-3)", () => {
   it.each([["blank", "  "], ["over-long", "9".repeat(101)], ["a number", 18]])("refuses a %s invoiceId", (_l, invoiceId) => {
     expect(invoiceRequestSchema.safeParse({ ...body, invoiceId }).success).toBe(false);
   });
+
+  // Plan V · V1.5 — a counter sale has no consultation: `null`, said explicitly (absent stays a 400 above).
+  it("V1.5: takes consultationId null as a counter sale", () => {
+    expect(invoiceRequestSchema.parse({ ...body, consultationId: null }).consultationId).toBeNull();
+  });
+
+  it.each([["blank", "  "], ["a number", 16471]])("V1.5: still refuses a %s consultationId", (_l, consultationId) => {
+    expect(invoiceRequestSchema.safeParse({ ...body, consultationId }).success).toBe(false);
+  });
 });
 
 describe("invoiceRequestSchema.confirmedExternalMatches (F.8a)", () => {
@@ -110,7 +119,7 @@ describe("externalInvoiceMatchError (F.8a — 409 body)", () => {
   const b = { name: "FV-3-20422", date: "2026-10-21", total: 85000 };
 
   it("builds the code, the FVs in number order and a text that says nothing was sent or held", () => {
-    const r = externalInvoiceMatchError("48214", [a, b]);
+    const r = externalInvoiceMatchError("la consulta #48214", [a, b]);
     expect(r.error.code).toBe(EXTERNAL_INVOICE_MATCH_CODE);
     expect(r.error.matches.map((m) => m.name)).toEqual(["FV-3-20422", "FV-3-20425"]);
     expect(r.error.message).toContain("#48214");
@@ -119,14 +128,29 @@ describe("externalInvoiceMatchError (F.8a — 409 body)", () => {
     expect(externalInvoiceMatchErrorSchema.parse(r)).toEqual(r);
   });
 
+  it("V1.5: names a counter sale by its invoice number, never as a consultation", () => {
+    const m = externalInvoiceMatchError("la venta de mostrador 11260000991", [a]).error.message;
+    expect(m).toContain("para la venta de mostrador 11260000991.");
+    expect(m).not.toContain("consulta #");
+    expect(m).toMatch(/No se envió nada a Siigo y la factura no quedó bloqueada\.$/);
+  });
+
+  it("the consultation text is unchanged byte for byte", () => {
+    expect(externalInvoiceMatchError("la consulta #16471", [{ name: "FV-3-19861", date: "2026-10-20", total: 90000 }]).error.message).toBe(
+      "Siigo ya tiene la factura FV-3-19861 del mismo cliente, por el mismo total y de esos días, para la consulta #16471. " +
+        "Revise en Siigo Nube si esta venta ya está facturada antes de emitir. " +
+        "No se envió nada a Siigo y la consulta no quedó bloqueada.",
+    );
+  });
+
   it("singular text for one FV", () => {
-    expect(externalInvoiceMatchError("16471", [{ name: "FV-3-19861", date: "2026-10-20", total: 90000 }]).error.message).toContain(
+    expect(externalInvoiceMatchError("la consulta #16471", [{ name: "FV-3-19861", date: "2026-10-20", total: 90000 }]).error.message).toContain(
       "la factura FV-3-19861 ",
     );
   });
 
   it("echoing its names back confirms exactly that set", () => {
-    const r = externalInvoiceMatchError("48214", [a, b]);
+    const r = externalInvoiceMatchError("la consulta #48214", [a, b]);
     const sent = invoiceRequestSchema.parse({ ...body, confirmedExternalMatches: r.error.matches.map((m) => m.name) });
     expect(unconfirmedExternalMatches([a.name, b.name], sent.confirmedExternalMatches)).toBeNull();
   });
@@ -138,7 +162,7 @@ describe("externalInvoiceMatchError (F.8a — 409 body)", () => {
     ["a date that is not a day", [{ ...a, date: "21/10/2026" }]],
     ["a non-finite total", [{ ...a, total: Number.NaN }]],
   ])("throws on %s", (_label, matches) => {
-    expect(() => externalInvoiceMatchError("1", matches)).toThrow();
+    expect(() => externalInvoiceMatchError("la consulta #1", matches)).toThrow();
   });
 
   it("the schema refuses another code or a body without matches", () => {

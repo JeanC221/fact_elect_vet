@@ -3,6 +3,7 @@ import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { historySnapshotSchema } from "@/mappers/invoiceHistory";
 import { byNumber } from "@/mappers/siigoExternalMatch";
 import { documentKeySchema } from "@/mappers/documentKey";
+import { heldNoun } from "@/mappers/emissionDocument";
 
 /**
  * F.8a — most FVs one 409 `external_invoice_match` names, and one request may
@@ -38,7 +39,8 @@ const externalInvoiceNameSchema = z.string().trim().min(1).max(60).regex(/^[^\p{
 export const invoiceRequestSchema = z.object({
   documentKey: documentKeySchema,
   invoiceId: z.string().trim().min(1).max(100),
-  consultationId: z.string().trim().min(1).max(100),
+  /** V1.5 — `null` = a counter sale (no consultation, D-2): the route reads it by `invoiceId` and checks it is one. */
+  consultationId: z.string().trim().min(1).max(100).nullable(),
   /**
    * C-11 / decision D — Provet's invoice header total (`total_with_vat`) for
    * this consultation, sent alongside the payload so the server can check the
@@ -152,13 +154,13 @@ export const externalInvoiceMatchErrorSchema = z.object({
 export type ExternalInvoiceMatchError = z.infer<typeof externalInvoiceMatchErrorSchema>;
 
 /** F.8a — the 409's text. Names sorted as the dialog lists them; nothing was sent and nothing is held. */
-export function externalInvoiceMatchMessage(consultationId: string, names: readonly string[]): string {
+export function externalInvoiceMatchMessage(subject: string, names: readonly string[]): string {
   const list = [...names].sort(byNumber).join(", ");
   const which = names.length === 1 ? `la factura ${list}` : `las facturas ${list}`;
   return (
-    `Siigo ya tiene ${which} del mismo cliente, por el mismo total y de esos días, para la consulta #${consultationId}. ` +
+    `Siigo ya tiene ${which} del mismo cliente, por el mismo total y de esos días, para ${subject}. ` +
     "Revise en Siigo Nube si esta venta ya está facturada antes de emitir. " +
-    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+    `No se envió nada a Siigo y la ${heldNoun(subject)} no quedó bloqueada.`
   );
 }
 
@@ -167,12 +169,13 @@ export function externalInvoiceMatchMessage(consultationId: string, names: reado
  * match) or one over `MAX_EXTERNAL_MATCHES` (see the schema): both are route
  * bugs, never a reason to emit.
  */
-export function externalInvoiceMatchError(consultationId: string, matches: readonly ExternalInvoiceMatch[]): ExternalInvoiceMatchError {
+/** `subject`: `emissionSubject` (V1.5) — «la consulta #…» or «la venta de mostrador …». */
+export function externalInvoiceMatchError(subject: string, matches: readonly ExternalInvoiceMatch[]): ExternalInvoiceMatchError {
   const sorted = [...matches].sort((a, b) => byNumber(a.name, b.name));
   return externalInvoiceMatchErrorSchema.parse({
     error: {
       code: EXTERNAL_INVOICE_MATCH_CODE,
-      message: externalInvoiceMatchMessage(consultationId, sorted.map((m) => m.name)),
+      message: externalInvoiceMatchMessage(subject, sorted.map((m) => m.name)),
       matches: sorted,
     },
   });

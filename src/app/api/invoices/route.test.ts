@@ -259,8 +259,10 @@ vi.mock("@/services/provetAuth", async () => {
 
 vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
+  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn(), fetchCreditNotes: vi.fn() };
 });
+// Plan V · V1.5 — a counter sale is read by its invoice id (`GET /invoice/{id}/`).
+vi.mock("@/services/provetInvoiceDetail", () => ({ fetchInvoicesByIdOneByOne: vi.fn() }));
 
 vi.mock("@/services/httpTimeout", async () => {
   const actual = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
@@ -286,7 +288,8 @@ vi.mock("@/services/siigoApi", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchCreditNotes, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { SiigoApiError, SiigoResponseUnreadableError, submitInvoice } from "@/services/siigoApi";
@@ -489,6 +492,122 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
       expect(claims.size).toBe(0);
       expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    // Plan V · V1.5 (D-3) — a counter sale: no consultation, read by its invoice id; NC by invoice (V8.5).
+    describe("V1.5: counter sale (venta de mostrador)", () => {
+      /** Provet invoice ids are numeric: `fetchInvoicesByIdOneByOne` and the sale path refuse anything else. */
+      const SALE_ID = "4400";
+      const saleBody = { ...validBody, invoiceId: SALE_ID, consultationId: null };
+      const sale = (over: Record<string, unknown> = {}) =>
+        ({ ...provetInvoice("", EXPECTED_TOTAL), id: SALE_ID, consultation: null, countersale: true, invoice_date: "2026-11-20T10:00:00-05:00", ...over }) as ProvetInvoiceRaw;
+      const saleNc = (id: string, over: Record<string, unknown> = {}) =>
+        ({ ...sale(), id, url: `https://provet.test/invoice/${id}/`, credit_note: true, total_with_vat: -EXPECTED_TOTAL, invoice_number: "11260000555",
+          credit_note_original_invoice: `https://provet.test/invoice/${SALE_ID}/`, ...over }) as ProvetInvoiceRaw;
+      beforeEach(() => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale()]);
+        vi.mocked(fetchCreditNotes).mockResolvedValue([]);
+        // The drawer's rows, under the sale's id (plus one of another invoice the route must drop).
+        vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(async (ids) =>
+          ids.includes(SALE_ID)
+            ? [...(await drawerRows([ORDINARY_INVOICE_ID])).map((r) => ({ ...r, invoice: SALE_ID })), { ...(await drawerRows([ORDINARY_INVOICE_ID]))[0], invoice: "77" }]
+            : [],
+        );
+      });
+      async function refused(body: unknown, status: number, code: string): Promise<string> {
+        const res = await POST(makeRequest(body));
+        const json = await res.json();
+        expect(res.status).toBe(status);
+        expect(json.error.code).toBe(code);
+        expect(claims.size).toBe(0);
+        expect(getSiigoAccessToken).not.toHaveBeenCalled();
+        expect(submitInvoice).not.toHaveBeenCalled();
+        expect(db.invoices.size).toBe(0);
+        return json.error.message as string;
+      }
+
+      it("emits: read by invoice id (never by consultation), claim, history and marker take the number", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-S", number: 9, cufe: "C", status: "Accepted" as const, observations: undefined });
+        const res = await POST(makeRequest(saleBody, "IDEMKEYS"));
+        expect(res.status).toBe(200);
+        expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+        expect(fetchCreditNotesForConsultation).not.toHaveBeenCalled();
+        expect(fetchInvoicesByIdOneByOne).toHaveBeenCalledWith([SALE_ID], expect.anything(), anyDeadline);
+        expect(fetchCreditNotes).toHaveBeenCalledTimes(1);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith([SALE_ID], expect.anything(), anyDeadline);
+        expect(submitInvoice).toHaveBeenCalledWith(
+          expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Provet #${DOCUMENT_KEY} · `) }),
+          mockAccessToken, mockPartnerId, "IDEMKEYS", 120_000,
+        );
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-S" });
+        expect([...db.invoices.values()].flat()).toContain(DOCUMENT_KEY);
+      });
+
+      it("a Provet NC of the sale (by credit_note_original_invoice) → 409, even with netConfirmed", async () => {
+        vi.mocked(fetchCreditNotes).mockResolvedValue([saleNc("4401")]);
+        for (const netConfirmed of [false, true]) {
+          const message = await refused({ ...saleBody, netConfirmed }, 409, "counter_sale_has_credit_note");
+          expect(message).toContain(DOCUMENT_KEY);
+          expect(message).toContain("#4401");
+        }
+      });
+
+      it("an NC of another invoice does not block the sale", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-S2", number: 10, cufe: "C", status: "Accepted" as const, observations: undefined });
+        vi.mocked(fetchCreditNotes).mockResolvedValue([saleNc("4402", { credit_note_original_invoice: "https://provet.test/invoice/77/" })]);
+        expect((await POST(makeRequest(saleBody))).status).toBe(200);
+      });
+
+      it.each([
+        ["a consultation's invoice sent as a sale", { countersale: false, consultation: CONSULTATION_ID }],
+        ["another number", { invoice_number: "11260009912" }],
+      ])("%s → 409 provet_document_mismatch, no NC read, no claim", async (_l, over) => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale(over)]);
+        expect(await refused(saleBody, 409, "provet_document_mismatch")).toContain("venta de mostrador");
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
+
+      it("a non-numeric invoice id → 409 provet_document_mismatch before any Provet read (never a 502)", async () => {
+        await refused({ ...saleBody, invoiceId: "PROVET-INV-1" }, 409, "provet_document_mismatch");
+        expect(fetchInvoicesByIdOneByOne).not.toHaveBeenCalled();
+      });
+
+      it("a sale gone from Provet (404) → 409 provet_document_mismatch", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([]);
+        await refused(saleBody, 409, "provet_document_mismatch");
+      });
+
+      it("a sale not Finalized → 409 provet_invoice_not_finalized", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ status: "0" })]);
+        expect(await refused(saleBody, 409, "provet_invoice_not_finalized")).toContain(`venta de mostrador ${DOCUMENT_KEY}`);
+      });
+
+      it("finalized before the cutoff → 409 before_billing_start, in sale words", async () => {
+        db.settings = { billing_start_at: new Date("2026-11-21T13:00:00.000Z"), updated_at: new Date("2026-10-20T00:00:00.000Z"), updated_by_name: "Jean" };
+        const message = await refused(saleBody, 409, "before_billing_start");
+        expect(message).toContain(`venta de mostrador ${DOCUMENT_KEY}`);
+        expect(message).not.toContain("consulta");
+        expect(message).toContain("la factura no quedó bloqueada");
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
+
+      it("a payload that does not add up to the sale's total_with_vat → 400 total_mismatch (netConfirmed skips nothing)", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ total_with_vat: EXPECTED_TOTAL + 1 })]);
+        await refused({ ...saleBody, netConfirmed: true }, 400, "total_mismatch");
+      });
+
+      it("no total_with_vat → 409 provet_total_missing", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ total_with_vat: null })]);
+        await refused(saleBody, 409, "provet_total_missing");
+      });
+
+      it("a consultation request is never read as a sale", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-C", number: 11, cufe: "C", status: "Accepted" as const, observations: undefined });
+        vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+        expect((await POST(makeRequest(validBody))).status).toBe(200);
+        expect(fetchInvoicesByIdOneByOne).not.toHaveBeenCalled();
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
     });
 
     it("returns 409 and never calls Siigo when the consultation was already invoiced", async () => {

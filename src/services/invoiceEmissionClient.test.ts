@@ -107,12 +107,27 @@ describe("emission body (§2: one body, «origin» only on the direct path)", ()
     ["no invoiceId", { invoiceId: undefined }],
     ["no consultationId", { consultationId: undefined }],
     ["a null invoiceId", { invoiceId: null }],
+    ["a blank consultationId (V1.5: only null means a sale)", { consultationId: "  " }],
   ])("a detail with %s → not sent, no request", async (_l, over) => {
     const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
     const out = await submitEmission(deps, { ...drawer, detail: { ...detail, ...over } }, values, { settings: settings() });
     expect(calls).toHaveLength(0);
     expect(out.kind).toBe("failed");
     if (out.kind === "failed") expect(out.error.message).not.toMatch(/undefined|null/);
+  });
+});
+
+// Plan V · V1.5 — a counter sale (`consultationId: null` on its row, D-2) is sent with that null: the server
+// reads the sale by its invoice id and checks it is one (D-3). Only `null` means a sale; absent is refused above.
+describe("V1.5 counter sale body", () => {
+  it("sends consultationId null, the invoice number as key and the invoice id", async () => {
+    const { deps, calls, bodies } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    const out = await submitEmission(deps, { ...drawer, detail: { ...detail, consultationId: null, patientName: "—" } }, values, { settings: settings() });
+    expect(out.kind).toBe("accepted");
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(bodies()[0]);
+    expect([body.documentKey, body.invoiceId, body.consultationId]).toEqual(["11260000001", "18", null]);
+    expect(Object.keys(body).slice(0, 3)).toEqual(["documentKey", "invoiceId", "consultationId"]);
   });
 });
 
