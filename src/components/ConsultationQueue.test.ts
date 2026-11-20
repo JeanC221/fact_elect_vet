@@ -6,6 +6,7 @@ import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { ConsultationReadOnlySummary } from "@/components/ConsultationReadOnlySummary";
 import { QueueViewButton } from "@/components/QueueViewButton";
+import { rowHasActions } from "@/mappers/queueFilters";
 
 const SINCE = "2026-10-05T15:30:00.000Z"; // 10:30 Bogotá
 
@@ -504,9 +505,17 @@ describe("ConsultationQueue — vacío con fallo de conexión (429 en producció
 });
 
 describe("«Ver consulta» (ojo) en el escritorio", () => {
-  it("cada fila de la tabla trae el botón con el número de consulta, también la que no se puede facturar", () => {
+  it("las filas con botones (Facturar / Revisar y facturar) no traen el ojo", () => {
     const markup = html([row("A", S("PENDIENTE", null, null)), row("B", S("ERROR", "unknown", "El resultado de la emisión no se pudo confirmar"))]);
-    for (const id of ["A", "B"]) expect(tr(markup, id)).toContain(`aria-label="Ver consulta #${id}"`);
+    for (const id of ["A", "B"]) expect(tr(markup, id)).not.toContain("Ver consulta #");
+  });
+  it("el ojo es solo para la fila sin acciones: anterior al inicio de la app o ya facturada en Siigo", () => {
+    const outside = row("O", S("FUERA_DE_CORTE", "before_billing_start", null));
+    const siigo = { ...row("S", S("PENDIENTE", null, null)), externalMatch: { kind: "one", name: "FV-3-1" } as const };
+    expect(rowHasActions(outside)).toBe(false);
+    expect(rowHasActions(siigo)).toBe(false);
+    expect(rowHasActions(row("A", S("PENDIENTE", null, null)))).toBe(true);
+    expect(rowHasActions({ ...row("M", S("PENDIENTE", null, null)), externalMatch: { kind: "many", names: ["FV-1", "FV-2"] } })).toBe(true);
   });
   it("el botón es de solo lectura: no emite, solo avisa cuál abrir", () => {
     const markup = renderToStaticMarkup(createElement(QueueViewButton, { id: "17195", onView: () => {} }));

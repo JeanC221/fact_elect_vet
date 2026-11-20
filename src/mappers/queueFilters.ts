@@ -19,6 +19,11 @@ export function isOutsideCutoff(row: ConsultationQueueRow): boolean {
   return row.queueState?.state === "FUERA_DE_CORTE";
 }
 
+/** The row has its own buttons (Facturar / Revisar y facturar). Without them (outside the cutoff, or already invoiced by hand in Siigo) the row gets the read-only eye instead. */
+export function rowHasActions(row: ConsultationQueueRow): boolean {
+  return !isOutsideCutoff(row) && !isExternallyInvoiced(row);
+}
+
 /** Hand-made in Siigo Nube (F.7 `one`): out of «Por facturar», listed here so reception can see why a sale has no button. */
 function isInSiigoFilter(row: ConsultationQueueRow): boolean {
   return !isOutsideCutoff(row) && row.provetStatus === "closed" && isExternallyInvoiced(row);
