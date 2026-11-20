@@ -1882,7 +1882,7 @@ Siigo/Provet reales.
 - **Tests (RED visto: 2 archivos fallan sin el SQL):** `src/test/queueDismissalsSchema.test.ts` (6: forma, solo sentencias aditivas, 5 columnas, sin `ON DELETE`, el patrón del CHECK acepta/rechaza lo mismo que `documentKeySchema`, RLS/REVOKE, verificación de solo lectura) y `src/test/queueDismissalsDdl.pg.test.ts` (15, el SQL real en Postgres: idempotente con filas, una fila por clave (23505), restaurar y volver a descartar, 7 claves no emitibles (23514), autor obligatorio y real (23502/23503), pares de `restored_*` (23514), no se borra a quien descartó (23503), RLS/anon/authenticated).
 - **Supabase producción (`fact-elect-vet`), 2026-11-20, por Claude vía MCP a pedido explícito de Jean:** precheck (`staff_users` existe, `queue_dismissals` no, rol `postgres`); transacción del archivo tal cual; **V1** 5 columnas como lo esperado; **V2** 1 PK, 2 FK sin `ON DELETE`, 3 CHECK; **V3** RLS true, 0 políticas, anon y authenticated false, `backup_reader` true, 0 filas.
 - **Gates:** `tsc` ✔ · `vitest` con `TEST_PG_URL` (Postgres 16 local) **295 archivos, 6862 ✔, 0 omitidos** · `env -u NODE_ENV npx next build` ✔.
-- **`wc -l`:** ningún archivo de §1.3 tocado; nuevos: SQL 81, tests 62 y 113.
+- **`wc -l`:** ningún archivo de §1.3 tocado; nuevos: SQL 79, tests 62 y 107.
 - **No cambia:** código de la app, emisión, claims, `src/app/api/**`; nada en Provet ni Siigo. Sin guarda nueva (no aplica la compuerta de evidencia; la de «descartada no se emite» es V3.3).
 - **Pendiente para Jean:** nada; el SQL ya está aplicado. V3.2 puede declararse lista para merge en cuanto al SQL.
 
