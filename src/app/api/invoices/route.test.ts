@@ -1709,7 +1709,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     function creditNoteInvoice(originalConsultationId: string) {
       return {
         id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
-        total_with_vat: -29.22, consultation: null, credit_note: true, countersale: false,
+        total_with_vat: -29.22, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false,
         original_consultation: originalConsultationId, client: null, invoice_number: null,
       };
     }
@@ -1783,7 +1783,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     describe("full reversal before invoicing (§8.2)", () => {
       const B = "https://p.test/api/0.1";
       const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: DOCUMENT_KEY };
-      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, countersale: false, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
+      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
       const rows = (ncSum: number) => [
         { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/100/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
         { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/100/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
@@ -1966,7 +1966,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("the rows read for a related credit note also receives the deadline", async () => {
       serveCreditNotes([
         provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
-        { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID },
+        { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID },
       ]);
       vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
 
@@ -2038,10 +2038,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const invoices: ProvetInvoiceRaw[] = [];
       for (let i = 0; i < history; i++) {
         invoices.push(inv(`H${i}`, { consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: 50 }));
-        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
       }
       invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL, invoice_number: DOCUMENT_KEY }));
-      invoices.push(inv("19", { credit_note: true, original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
+      invoices.push(inv("19", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
       const rows = [row("48", "18", EXPECTED_TOTAL, null), row("49", "19", creditNoteTotal, "48")];
 
       const calls: URL[] = [];
@@ -3330,7 +3330,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
       name: "C-16 (revertida por nota crédito)",
       setup: () => {
         const ordinary = { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), id: "18", url: `${B}/invoice/18/` };
-        const nc = { ...provetInvoice("", -EXPECTED_TOTAL), id: "19", url: `${B}/invoice/19/`, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID };
+        const nc = { ...provetInvoice("", -EXPECTED_TOTAL), id: "19", url: `${B}/invoice/19/`, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID };
         vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
         serveCreditNotes([ordinary, nc]);
         const row = (id: number, invoice: number, quantity: number, sum: number, credited: string | null) => ({
@@ -3347,7 +3347,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
     },
     {
       name: "C-18 (nota crédito sin confirmar)",
-      setup: () => serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]),
+      setup: () => serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]),
       body: () => validBody,
       status: 409, code: "credit_note_confirmation_required",
     },
@@ -3421,7 +3421,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
   });
 
   it.each([true, false])("direct + netConfirmed (credit note: %s) → 400 direct_not_eligible before anything is read; no claim", async (withCreditNote) => {
-    if (withCreditNote) serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    if (withCreditNote) serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]);
     const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "direct" }));
     const json = await res.json();
     expect(res.status).toBe(400);
@@ -3437,7 +3437,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
 
   it("the drawer with netConfirmed on a real credit note still emits (D12 is the direct button's only)", async () => {
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]);
     const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "drawer" }));
     expect(res.status).toBe(200);
     expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");

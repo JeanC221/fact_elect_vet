@@ -17,7 +17,7 @@ const ROWS = [
 ];
 const NC_DATE = "2026-09-18T15:00:00Z"; // Friday, 10:00 in Bogotá
 const nc = (total: number, over: Record<string, unknown> = {}) =>
-  inv({ id: 60, url: `${B}/invoice/60/`, credit_note: true, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, invoice_date: NC_DATE, ...over });
+  inv({ id: 60, url: `${B}/invoice/60/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, invoice_date: NC_DATE, ...over });
 const ncRow = (id: number, credited: number | null, sum: number, qty = -1) =>
   row({ url: `${B}/invoicerow/${id}/`, invoice: `${B}/invoice/60/`, item: `${B}/item/99/`, quantity: qty, sum_total: sum, ...(credited ? { credited_invoicerow: `${B}/invoicerow/${credited}/` } : {}) });
 

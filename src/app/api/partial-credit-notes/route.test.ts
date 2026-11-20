@@ -152,7 +152,7 @@ import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const B = "https://provet.example/api/0.1";
 const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false, countersale: false });
-const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true, countersale: false });
+const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false });
 const r = (o: Record<string, unknown>) => provetInvoiceRowRawSchema.parse({ name: "Consulta", quantity: 1, ...o });
 const ROWS = [
   r({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, sum_total: 100 }),
@@ -928,7 +928,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const invoices: ReturnType<typeof inv>[] = [];
       for (let i = 0; i < history; i++) {
         invoices.push(inv(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
-        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
       }
       invoices.push(ORIGINAL);
       if (withCreditNote) invoices.push(NC(-100));

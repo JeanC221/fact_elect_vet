@@ -76,7 +76,7 @@ describe("fetchCounterSales — filtros", () => {
 
   it("descarta del lado del cliente lo que no es venta de mostrador, NC ni del estado pedido (un filtro que Provet ignore cuesta bytes, no datos)", async () => {
     tenant({
-      fin: [inv("1"), inv("2", { countersale: false }), inv("3", { credit_note: true }), inv("4", { status: "0" })],
+      fin: [inv("1"), inv("2", { countersale: false }), inv("3", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/" }), inv("4", { status: "0" })],
       drafts: [inv("5", { status: "0", invoice_number: null }), inv("6", { status: "3" }), inv("7", { status: "0", countersale: false })],
     });
     const r = await fetchCounterSales("tok");

@@ -138,3 +138,41 @@ describe("V1.1 — countersale obligatorio en provetInvoiceRawSchema", () => {
     expect(provetInvoiceRawSchema.parse({ ...invoice, campo_nuevo: 1 })).toMatchObject({ campo_nuevo: 1 });
   });
 });
+
+/**
+ * V8.2 (docs/PLAN_VENTAS_MOSTRADOR.md, H-14/H-17) — el enlace NC → factura original
+ * (`credit_note_original_invoice`, URL) vive en las 70 NC medidas. V8.3/V8.5 lo
+ * usan para clasificar consulta / venta de mostrador: una NC sin enlace no puede
+ * clasificarse, así que el esquema falla en voz alta (nunca un `null` silencioso).
+ * En una factura ordinaria el campo es opcional.
+ */
+describe("V8.2 — credit_note_original_invoice obligatorio en una NC", () => {
+  const url = "https://us.provetcloud.com/1234/api/0.1/invoice/15885/";
+  const nc = { id: "9", status: "3", consultation: null, countersale: false, credit_note: true };
+
+  it("lee la URL de la original en una NC", () => {
+    expect(provetInvoiceRawSchema.parse({ ...nc, credit_note_original_invoice: url }).credit_note_original_invoice).toBe(url);
+  });
+
+  it("falla en voz alta si una NC no trae el enlace", () => {
+    expect(provetInvoiceRawSchema.safeParse(nc).success).toBe(false);
+  });
+
+  it.each([null, "", "   ", 15885, {}])("falla si una NC trae un enlace inservible (%j)", (valor) => {
+    expect(provetInvoiceRawSchema.safeParse({ ...nc, credit_note_original_invoice: valor }).success).toBe(false);
+  });
+
+  it("una factura ordinaria sin enlace sigue válida y no lo inventa", () => {
+    const parsed = provetInvoiceRawSchema.parse({ ...nc, credit_note: false });
+    expect(parsed.credit_note_original_invoice ?? null).toBeNull();
+  });
+
+  it("una factura ordinaria con enlace vacío o ausente no falla", () => {
+    expect(provetInvoiceRawSchema.safeParse({ ...nc, credit_note: false, credit_note_original_invoice: null }).success).toBe(true);
+    expect(provetInvoiceRawSchema.safeParse({ ...nc, credit_note: false, credit_note_original_invoice: "" }).success).toBe(true);
+  });
+
+  it("sigue tolerando campos extra (passthrough)", () => {
+    expect(provetInvoiceRawSchema.parse({ ...nc, credit_note_original_invoice: url, campo_nuevo: 1 })).toMatchObject({ campo_nuevo: 1 });
+  });
+});

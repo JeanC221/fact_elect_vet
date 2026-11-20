@@ -38,7 +38,7 @@ const ORIGINAL_ROWS = [
 ];
 
 function creditNote(total: number, over: Record<string, unknown> = {}) {
-  return inv({ id: 60, url: `${BASE}/invoice/60/`, credit_note: true, consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: total, ...over });
+  return inv({ id: 60, url: `${BASE}/invoice/60/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: total, ...over });
 }
 function ncRow(id: number, credited: number | null, sumTotal: number, quantity = -1, over: Record<string, unknown> = {}) {
   return row({
@@ -304,7 +304,7 @@ describe("findFullReversal", () => {
   });
 
   it("several partial credit notes that together cover the whole invoice → reversed", () => {
-    const nc2 = inv({ id: 61, url: `${BASE}/invoice/61/`, credit_note: true, consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: -200 });
+    const nc2 = inv({ id: 61, url: `${BASE}/invoice/61/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: -200 });
     const r2 = row({ url: `${BASE}/invoicerow/611/`, invoice: `${BASE}/invoice/61/`, item: `${BASE}/item/12/`, quantity: -2, sum_total: -200, credited_invoicerow: `${BASE}/invoicerow/502/` });
     const r = findFullReversal("7", all(creditNote(-100), nc2), [...ORIGINAL_ROWS, ncRow(601, 501, -100), r2]);
     expect(r?.provetCreditNoteIds.sort()).toEqual(["60", "61"]);

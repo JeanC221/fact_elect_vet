@@ -423,7 +423,7 @@ describe("fetchInvoicesForConsultation — C-12", () => {
     fetchMock.mockResolvedValue(
       fakeRes(page([
         { id: "5", url: null, status: "3", total: 1699.04, total_vat: 0, total_with_vat: 1699.04, consultation: "https://api.provet.test/consultation/4/", credit_note: false, countersale: false },
-        { id: "6", url: null, status: "3", total: 125.0, total_vat: 0, total_with_vat: 125.0, consultation: null, credit_note: true, countersale: false },
+        { id: "6", url: null, status: "3", total: 125.0, total_vat: 0, total_with_vat: 125.0, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false },
         { id: "7", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "https://api.provet.test/consultation/40/", credit_note: false, countersale: false },
         { id: "8", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "4", credit_note: false, countersale: false },
       ])),
@@ -435,7 +435,7 @@ describe("fetchInvoicesForConsultation — C-12", () => {
 
 describe("fetchCreditNotes — task 2.9 (C-19)", () => {
   const inv = (id: string, creditNote: boolean) => ({
-    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation: null, credit_note: creditNote, countersale: false, original_consultation: null,
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation: null, credit_note: creditNote, ...(creditNote ? { credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/" } : {}), countersale: false, original_consultation: null,
   });
 
   it("asks for credit_note__is=true, UNWINDOWED, with no other filter", async () => {
@@ -467,7 +467,7 @@ describe("fetchCreditNotes — task 2.9 (C-19)", () => {
 
 describe("fetchInvoicesForConsultations — task 2.9", () => {
   const inv = (id: string, consultation: string | null, creditNote = false) => ({
-    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation, credit_note: creditNote, countersale: false,
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation, credit_note: creditNote, ...(creditNote ? { credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/" } : {}), countersale: false,
   });
 
   it("sends consultation__in with the deduped, non-blank ids, unwindowed", async () => {
@@ -525,12 +525,12 @@ describe("fetchQueueInvoices — task 2.10", () => {
     inv("1", { consultation: `${B}/consultation/7/` }),
     inv("2", { consultation: "9" }),
     inv("3", { consultation: `${B}/consultation/70/` }),
-    inv("4", { credit_note: true, original_consultation: `${B}/consultation/7/` }),
-    inv("5", { credit_note: true, original_consultation: `${B}/consultation/70/` }),
-    inv("6", { credit_note: true, original_consultation: null }),
+    inv("4", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/7/` }),
+    inv("5", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/70/` }),
+    inv("6", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: null }),
     // Never measured (C-1: a credit note's `consultation` is null), but if it
     // happened it must come back ONCE: findFullReversal sums credit notes.
-    inv("7", { credit_note: true, consultation: "9", original_consultation: "9" }),
+    inv("7", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: "9", original_consultation: "9" }),
   ];
   // A Provet that honours `consultation__in` and `credit_note__is`, or not.
   const tenant = (honorFilters: boolean) =>
@@ -620,7 +620,7 @@ describe("fetchCreditNotesInProvet — H-14", () => {
   it("returns whatever Provet answers verbatim, unfiltered — callers apply their own join logic", async () => {
     fetchMock.mockResolvedValue(
       fakeRes(page([
-        { id: "13", url: null, status: "3", total: 29.22, total_vat: 0, total_with_vat: 29.22, consultation: null, credit_note: true, countersale: false, original_consultation: null },
+        { id: "13", url: null, status: "3", total: 29.22, total_vat: 0, total_with_vat: 29.22, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false, original_consultation: null },
       ])),
     );
     const rows = await fetchCreditNotesInProvet("tok");
@@ -640,10 +640,10 @@ describe("fetchCreditNotesForConsultation — task 2.8 (C-18/C-19)", () => {
   // not count as a credit note).
   const everything = [
     inv("18", { consultation: `${B}/consultation/38/`, total_with_vat: 100 }),
-    inv("19", { credit_note: true, original_consultation: `${B}/consultation/38/`, total_with_vat: -100 }),
-    inv("20", { credit_note: true, original_consultation: "38", total_with_vat: -5 }),
-    inv("21", { credit_note: true, original_consultation: `${B}/consultation/380/`, total_with_vat: -7 }),
-    inv("22", { credit_note: true, original_consultation: null, total_with_vat: 29.22 }),
+    inv("19", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/38/`, total_with_vat: -100 }),
+    inv("20", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: "38", total_with_vat: -5 }),
+    inv("21", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/380/`, total_with_vat: -7 }),
+    inv("22", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: null, total_with_vat: 29.22 }),
     inv("23", { consultation: `${B}/consultation/40/`, original_consultation: `${B}/consultation/38/` }),
   ];
   const creditNotesOnly = everything.filter((i) => i.credit_note);

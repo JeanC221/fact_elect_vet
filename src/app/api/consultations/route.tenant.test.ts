@@ -64,9 +64,9 @@ const row = (n: string, invoiceId: string, sum: number, over: Record<string, unk
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/${n}/`, invoice: `${B}/invoice/${invoiceId}/`, item: `${B}/item/${n}/`, name: `I${n}`, quantity: 1, sum_total: sum, ...over });
 const WINDOW_INVOICES = [
   invoice("50", { consultation: `${B}/consultation/7/`, total_with_vat: 300 }),
-  invoice("60", { original_consultation: `${B}/consultation/7/`, credit_note: true, total_with_vat: -100 }),
+  invoice("60", { original_consultation: `${B}/consultation/7/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -100 }),
   invoice("80", { consultation: `${B}/consultation/9/`, total_with_vat: 40 }),
-  invoice("90", { original_consultation: `${B}/consultation/9/`, credit_note: true, total_with_vat: -40 }),
+  invoice("90", { original_consultation: `${B}/consultation/9/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -40 }),
 ];
 const WINDOW_ROWS = [
   row("501", "50", 100),
@@ -95,7 +95,7 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
     invoices.push(invoice(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
     rows.push(row(`H${i}`, `H${i}`, 50));
     if (i % 200 === 0) {
-      invoices.push(invoice(`HNC${i}`, { original_consultation: `${B}/consultation/old-${i}/`, credit_note: true, total_with_vat: -50 }));
+      invoices.push(invoice(`HNC${i}`, { original_consultation: `${B}/consultation/old-${i}/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -50 }));
     }
   }
   const calls: URL[] = [];

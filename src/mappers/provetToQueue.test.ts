@@ -264,7 +264,7 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
     id: "I-12",
     url: "https://api.provet.test/invoice/12/",
     consultation: null,
-    credit_note: true,
+    credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/",
     countersale: false,
     original_consultation: "https://api.provet.test/consultation/8/",
     total: 158.28,
@@ -398,7 +398,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
     id: "I-6",
     url: "https://api.provet.test/invoice/6/",
     consultation: null,
-    credit_note: true,
+    credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/",
     countersale: false,
     original_consultation: "https://api.provet.test/consultation/4/",
     total: 125.0,
@@ -489,7 +489,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
     // into consultation 4.
     const orphanNote = inv({
       id: "I-14", url: "https://api.provet.test/invoice/14/",
-      consultation: null, credit_note: true, original_consultation: null,
+      consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: null,
       total: 29.22, total_vat: 0, total_with_vat: 29.22,
     });
     const orphanRow = row({
@@ -551,7 +551,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
   });
   const creditNote16 = inv({
     id: "I-16", url: "https://api.provet.test/invoice/16/",
-    consultation: null, credit_note: true,
+    consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/",
     original_consultation: "https://api.provet.test/consultation/9/",
     total: -15, total_vat: 0, total_with_vat: -15,
   });
@@ -654,7 +654,7 @@ describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)
   const con10 = provetConsultationRawSchema.parse({ id: "10", url: `${B}/consultation/10/`, client: null, patients: [], created: "2026-09-20T10:00:00Z", finished: true });
   const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false, countersale: false, invoice_number: "11260000018" });
   const r48 = provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "X", quantity: 0.1, sum_total: 24.11 });
-  const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true, countersale: false });
+  const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false });
   const ncRow = (sum: number) => provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "X", quantity: -0.1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/48/` });
 
   it("full native credit note → fullyReversed true (C-16 alone could not see it after C-18(a))", () => {
@@ -692,7 +692,7 @@ describe("F.2 — finalizedAt comes from the Finalized invoice's invoice_date", 
   it("a credit note's invoice_date never becomes the consultation's finalizedAt", () => {
     const ordinary = inv({ invoice_date: "2026-10-21T09:00:00-05:00" });
     const note = inv({
-      id: "I-2", consultation: null, original_consultation: "1", credit_note: true,
+      id: "I-2", consultation: null, original_consultation: "1", credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/",
       total: -1000, total_vat: 0, total_with_vat: -1000, invoice_date: "2026-10-19T09:00:00-05:00",
     });
     const r = buildQueueFromProvet([con()], [cli()], [pat()], [ordinary, note])[0];

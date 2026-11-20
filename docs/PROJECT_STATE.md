@@ -1877,6 +1877,13 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V8.2 ✅ (2026-11-20) — `credit_note_original_invoice` en `provetInvoiceRawSchema`
+- **Qué:** campo `credit_note_original_invoice` (`z.string().trim().nullish().catch(null)`) más un `.superRefine`: **si `credit_note` es true y el enlace falta, es vacío o no es texto, la página de Provet falla en voz alta** (`parse_failed`, sin `null` silencioso). En una factura ordinaria es opcional. Sigue `.passthrough()`. Medido: el enlace viene en 70/70 NC (H-14).
+- **Tests:** `provetApi.test.ts` +6 casos «V8.2» (RED visto: 7 fallos antes del código). Fixtures de NC en 9 archivos de test ganan el enlace (las NC sintéticas sin él ya no son válidas por diseño).
+- **Gates:** `tsc` limpio, `vitest` 6478 ✔ / 198 `.pg` omitidos, `next build` ✔. `src/schemas/provetApi.ts` 260→276 (esquema, fuera del límite de 150).
+- **Evidence gate (guard nuevo):** (1) ¿Documentado? Sí: el enlace es campo nativo de `/invoice/` [MEDIDO §2.15]. (2) ¿Campo nativo? Sí, no se reimplementa. (3) ¿Posible en los datos? 70/70 NC lo traen en producción. (4) Radio de daño: si Provet mandara una NC sin enlace, **toda** la página de `/invoice/` falla (cola, devoluciones) en español y sin emitir nada; no bloquea ninguna emisión por sí mismo.
+- **Refresco:** sin dato nuevo en pantalla.
+
 #### V1.6 ✅ (2026-11-20) — etiqueta «Venta de mostrador» / «Consulta»
 - **Qué:** `queueRowKind` y `QueueDocLabel` en `QueueCells.tsx`: `consultationId === null` ⇒ «Venta de mostrador» (D-2); con id o sin el campo (fila en caché) ⇒ «Consulta». La tabla pone el tipo bajo el número (M-3), la tarjeta del celular lo antepone a la línea de cliente, y `ConsultationReadOnlySummary` lo muestra junto a la fecha; el paciente «—» no se imprime en el resumen.
 - **Tests:** `QueueCells.kind.test.ts` (3; RED visto antes del código). **Gates:** `tsc` limpio, `vitest` 6468 ✔ / 198 `.pg` omitidos, `next build` ✔.
@@ -2004,6 +2011,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V8.2 ✅ (2026-11-20)
+- `provetInvoiceRawSchema` exige `credit_note_original_invoice` en una NC (falla en voz alta si falta); opcional en facturas ordinarias. Tests y fixtures de NC actualizados. Gates: `tsc`, `vitest` (6478 ✔), `next build`. Siguiente: V8.3 (Opus).
 ### Plan V · V8.1 ✅ (2026-11-20)
 - `scripts/medir-mostrador.ts` (446 → 566 líneas; es script, fuera del límite de 150) gana la sección **V8.1** bajo `--nc`: (a) de las NC de venta de mostrador, por cada parcial: filas de la NC (`GET /invoice/{id}/` → `invoice_row`), cuántas traen `credited_invoicerow` y cuántas apuntan a una fila de la original; (b) las NC cuya original es otra NC (estado, fecha, signo, enlaces, `original_consultation`); (c) con `--siigo`, cruce heurístico con `GET /v1/credit-notes` (mismo importe al centavo y fecha ≤ 15 d, uno a uno; «sin par» = sin par probable). Solo GET; no imprime nombres, documentos ni importes. Presupuesto +40 llamadas a Provet.
 - Comando (PowerShell, credenciales de producción de Provet y Siigo en `.env.local`): `npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=1 --nc --nc-dias=365 --siigo | Out-File -Encoding utf8 medicion-mostrador-v81.txt` (la salida queda fuera de git). Luego pegar la salida a Claude.

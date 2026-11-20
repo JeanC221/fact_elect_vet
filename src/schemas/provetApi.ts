@@ -133,8 +133,24 @@ export const provetInvoiceRawSchema = z
      * instant. Anything that is not a string reads as absent (`unknown`).
      */
     invoice_date: z.string().nullish().catch(null),
+    /**
+     * V8.2 — URL of the invoice this credit note reverses (measured: present on
+     * 70/70 NC, H-14). V8.3/V8.5 join on it to tell a consultation from a counter
+     * sale. Like `invoice_date`, absent reads `undefined` and a malformed value `null`; the refinement below then fails
+     * loudly when the document is a credit note. Optional on ordinary invoices.
+     */
+    credit_note_original_invoice: z.string().trim().nullish().catch(null),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((invoice, ctx) => {
+    if (invoice.credit_note && !invoice.credit_note_original_invoice) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["credit_note_original_invoice"],
+        message: "Una nota crédito de Provet debe traer credit_note_original_invoice (enlace a la factura original).",
+      });
+    }
+  });
 
 export const provetConsultationItemRawSchema = z
   .object({
