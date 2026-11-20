@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V2.4 ✅ (2026-11-20) — sin cambio de código de producción
+- **Qué:** confirmado que la marca de emisión y el reconciliador **no dependen del id de consulta**. La marca es `FEV:<Idempotency-Key>` (`emissionMarker.ts`, por intento de emisión, no por documento). El único acople con una clave es el filtro F-14 (`resolveMarker` → `namesAnotherConsultation`), que compara `observations` contra la **clave del claim**: la ruta le pasa `documentKey` (`invoices/route.ts:925,954`) y el reconciliador `claim.identity.consultationId` (`claimReconciler.ts:291`), que desde V2.3 guarda el número de factura. Una venta de mostrador (sin consulta) reconcilia igual. `claimReconciler.ts` no se tocó (la fila decía «solo si hace falta»).
+- **Prefijo de `observations`:** queda «Consulta Provet #<número de factura> · FEV:…» (**decisión de Jean en esta sesión**: no cambiar el payload). Impreciso para ventas de mostrador, pero el payload de contado no cambia.
+- **Tests:** `src/services/emissionMarkerDocumentKey.test.ts` (nuevo, 10): marca solo de la clave de emisión; misma marca para dos claves de documento; `observations` con la clave verbatim; F-14 con claves de 11 dígitos (propia encontrada, ajena excluida, propia gana a ajena, id de consulta viejo ≠ clave, dos propias ⇒ ambigua, editada a mano cuenta). `claimReconciler.test.ts`: el caso F-14 usa claves de 11 dígitos (0 líneas netas). Son de caracterización: el RED se validó por **mutación** (F-14 ignorando la clave ⇒ 4 fallos; marca dependiente de la clave de documento ⇒ 2 fallos), revertida.
+- **Gates:** `tsc` limpio (exit 0) · `vitest` 264 archivos / 6387 pasan (197 skipped) · `next build` OK.
+- **`wc -l` antes → después:** `claimReconciler.ts` 731 → 731 · `invoiceReconciliation.ts` 590 → 590 · `invoices/route.ts` 1153 → 1153 · `claimReconciler.test.ts` 994 → 994 · `emissionMarkerDocumentKey.test.ts` nuevo 98.
+- **Evidence gate:** no aplica (sin guard nuevo).
+- **Pendiente:** la rama sigue sin mergearse hasta V8.4 (V2.3). Jean: ninguna acción manual.
+
 #### V2.3 ✅ (2026-11-20) — **la rama no se mergea hasta V8.4** (ver «Pendiente»)
 - **Qué:** la petición de `POST /api/invoices` lleva `documentKey` (número de factura de Provet, 11 dígitos, `documentKeySchema`) + `invoiceId` + `consultationId` (D-1/D-2). Un borrador, `consulta-<id>` o un id de consulta suelto ⇒ 400 antes de leer nada. El servidor relee las facturas de la consulta en Provet y `assertEmissionDocument` (`src/mappers/emissionDocument.ts`, nuevo, 54 líneas) exige que la factura resuelta tenga **ese id, ese número y esa consulta**; si no, 409 `provet_document_mismatch` en español, antes del claim y de Siigo (D-3). Claim, fila del historial, auditoría (`describeInvoiceEmit` y eventos de la ruta), marca en `observations` y reconciliación usan la clave; las lecturas de Provet siguen por consulta. Sin cambiar columnas, sin DDL. Cliente: `QuickEditDetail` lleva `consultationId`/`invoiceId` de la fila (0 líneas netas) y `emissionBody` los envía; si faltan (fila en caché anterior a V2.2) no se envía nada.
 - **Desvío de D-3, a propósito:** no se añade un `GET /invoice/{id}/`. Para una fila de consulta, la lectura fresca `consultation__is` ya devuelve el mismo registro de `/invoice/` y se verifican los tres datos contra ella (0 llamadas nuevas; `provetApi.ts` no crece). La lectura por id llega con V1.5 (ventas de mostrador, sin consulta).
@@ -1929,6 +1938,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V2.4 ✅ (2026-11-20) — no mergear hasta V8.4
+- La búsqueda por marca en Siigo (`FEV:<Idempotency-Key>`) y el reconciliador **no dependen del id de consulta**; F-14 compara contra la clave del claim (número de factura). Sin cambio de código; 10 tests nuevos lo fijan (validados por mutación). Prefijo «Consulta Provet #» sin cambiar (Jean). Gates: `tsc`, `vitest` (6387 ✔), `next build`. Siguiente: **V2.5 (Sonnet)**.
 ### Plan V · V2.3 ✅ (2026-11-20) — no mergear hasta V8.4
 - «Facturar» envía el **número de factura de Provet** (`documentKey`) + `invoiceId` + `consultationId`; el servidor comprueba los tres contra la lectura fresca de Provet (409 en español si no cuadran, antes del claim y de Siigo). Claim, historial, auditoría y marca en Siigo usan el número. Lo que V2.2 dejó roto («Facturar» fallaba) queda resuelto. **Abierto:** las NC de Provet sobre facturas de la app quedan bloqueadas (en voz alta) hasta V8.4. Gates: `tsc`, `vitest` (6377 ✔), `next build`, `.pg` 197 ✔ en Postgres real. Siguiente: **V2.4 (Opus)**.
 ### Plan V · V2.2 ✅ (2026-11-20) — no mergear hasta V2.3

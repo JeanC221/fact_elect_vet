@@ -300,14 +300,14 @@ describe("runClaimReconciliation — no candidates", () => {
 });
 
 describe("runClaimReconciliation — F-14, the marker on ANOTHER consultation's document", () => {
-  it("a document carrying this claim's marker but naming consultation C9 is not C1's: no emitted, no history row", async () => {
-    fake.candidates = [candidate("C1")];
-    fake.invoicePages = [[{ id: "INV-C9", number: 7, observations: "Consulta Provet #C9 · FEV:KEYC1" }]];
+  it("V2.4 — a document with this claim's marker naming document key 11260099999 is not 11260012345's: no emitted, no history", async () => {
+    fake.candidates = [candidate("11260012345")];
+    fake.invoicePages = [[{ id: "INV-C9", number: 7, observations: "Consulta Provet #11260099999 · FEV:KEY11260012345" }]];
     fake.invoiceDetails.set("INV-C9", invoiceBody("INV-C9"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await run();
     warn.mockRestore();
-    expect(fake.claims.get("C1")).toEqual({ status: "pending", invoiceId: null });
+    expect(fake.claims.get("11260012345")).toEqual({ status: "pending", invoiceId: null });
     expect(fake.history).toEqual([]);
   });
 });
