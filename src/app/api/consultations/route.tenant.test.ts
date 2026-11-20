@@ -122,7 +122,9 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
       results = invoices.filter((i) =>
         !honorFilters ||
         ((!ids || ids.includes(lastSegment(i.consultation) ?? "")) &&
-          (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
+          (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true")) &&
+          // V1.4 — `countersale__is` is MEDIDO as honoured (H-2); the counter-sales reads carry no consultation ids.
+          (!q.has("countersale__is") || i.countersale === (q.get("countersale__is") === "true"))));
     }
     const pageNo = Number(q.get("page") ?? "1");
     const size = Number(q.get("page_size") ?? "50");
@@ -141,7 +143,9 @@ const byPath = (calls: URL[]) => {
   for (const u of calls) out[u.pathname] = (out[u.pathname] ?? 0) + 1;
   return out;
 };
-const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
+/** V1.4 — the counter-sales reads (`countersale__is`) are a separate scope; these tests are about the consultations'. */
+const invoiceCalls = (calls: URL[]) =>
+  calls.filter((u) => u.pathname.endsWith("/invoice/") && !u.searchParams.has("countersale__is"));
 const rowCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoicerow/"));
 /** JSON round-trip: what the client receives (dates as strings). */
 const asJson = (v: unknown) => JSON.parse(JSON.stringify(v));

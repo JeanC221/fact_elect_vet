@@ -11,6 +11,8 @@ import {
   ProvetApiError,
 } from "@/services/provetApi";
 import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
+import { buildCounterSaleQueue } from "@/mappers/counterSaleToQueue";
+import { fetchCounterSales } from "@/services/provetCounterSales";
 import { requireSession } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
 import { provetFailureMessage } from "@/services/routeErrors";
@@ -212,7 +214,9 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
   // Chained on `consultations` because they need their ids; still concurrent
   // with each other.
   const consultationsP = fetchConsultations(token, deadline);
-  const [consultations, clients, patients, invoices, phoneNumbers] =
+  // V1.4 — counter sales (`countersale: true`, no consultation) do not depend on the consultations; they
+  // join the same cached read. A failed read fails the poll (V1.2): never a queue without them.
+  const [consultations, clients, patients, invoices, phoneNumbers, counterSales] =
     await Promise.all([
       consultationsP,
       consultationsP.then((cs) => fetchClientsByIds(cs.map((c) => extractId(c.client)), token, deadline)),
@@ -220,6 +224,7 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
         fetchPatientsByIds(cs.flatMap((c) => c.patients.map((p) => extractId(p))), token, deadline)),
       consultationsP.then((cs) => fetchQueueInvoices(cs.map((c) => c.id), token, deadline)),
       consultationsP.then((cs) => fetchPhoneNumbersByClients(cs.map((c) => extractId(c.client)), token, deadline)),
+      fetchCounterSales(token, deadline),
     ]);
   // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
   // MAX_RECORDS) in the same Promise.all as everything else above. It now
@@ -241,8 +246,9 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
     token,
     deadline,
   );
-  const rows = buildQueueFromProvet(
-    consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
-  );
+  const rows = [
+    ...buildQueueFromProvet(consultations, clients, patients, invoices, phoneNumbers, invoiceRows),
+    ...buildCounterSaleQueue(counterSales),
+  ];
   return { rows, provetConsultations: consultations.length };
 }

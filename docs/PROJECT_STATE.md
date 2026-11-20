@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V1.4 ✅ (2026-11-20) — la cola junta consultas y ventas de mostrador
+- **Qué:** `GET /api/consultations` (`fetchQueue`) lee `fetchCounterSales` (V1.2) dentro del mismo `Promise.all` (un fallo de la lectura de ventas falla el poll: 502, nunca una cola sin ventas ni promesa sin manejar) y concatena `buildCounterSaleQueue` (V1.3) tras las filas de consultas. Todo cae en el mismo `queueReadCache` (30 s): corte, estado de cola (`crossQueueState`, `queueCutoffFacts`) y coincidencia con Siigo corren por fila sobre la lista unida. `meta.provetConsultations` sigue contando solo consultas.
+- **Refresco:** el poller de 20 s y `queue-state` (sin proveedor nuevo). Una venta sin fecha válida ⇒ 502 en voz alta, nunca «ahora».
+- **Tests:** `route.countersales.test.ts` (6; RED confirmado: 6 fallan sin el cambio). `route.test.ts` y `route.tenant.test.ts`: la lectura de ventas se simula vacía / el Provet falso honra `countersale__is` (MEDIDO H-2); sus aserciones de consultas no cambian.
+- **Gates:** `tsc` limpio · `vitest` 269 archivos / 6465 pasan (198 omitidos: `.pg`) · `next build` OK.
+- **`wc -l`:** `src/app/api/consultations/route.ts` 248 → 254 (`src/app` fuera del límite de 150; +2 imports, +4 de lógica).
+- **Carga:** +2 llamadas a `/invoice/` y 1 lote de `/invoicerow/` por fan-out (como máximo 2/min por instancia, TTL 30 s); VZ.1 lo mide.
+- **Evidence gate:** no es guard de emisión (lectura). Sin guard de ids duplicados: una venta trae `consultation: null` (H-2, 47/47), así que no puede repetir la clave de una consulta (punto 3 sin caso medido ⇒ no se escribe).
+
 #### V1.3 ✅ (2026-11-20) — venta de mostrador → fila de cola
 - **Qué:** mapeador puro nuevo `src/mappers/counterSaleToQueue.ts` (124 líneas): `buildCounterSaleQueue({finalized, drafts, clients, phones, rows})` (la salida de `fetchCounterSales`, V1.2) → `ConsultationQueueRow[]`. Clave `rowKeyFromInvoice` (Finalized ⇒ número de 11 dígitos verbatim, si no `DocumentKeyError`; borrador ⇒ `borrador-<id>`); `consultationId: null`, `invoiceId` de Provet (D-1/D-2). Ítems con `sum_total` **verbatim**, sin descartar ninguna fila ($0 del ítem `504` y negativas se conservan; omitir la de $0 es V6.2); `total = total_with_vat` (falta ⇒ 0 y `detectTotalMismatch` la marca); `fullyReversed` por `detectFullReversal`; `finalizedAt = invoice_date` (F.2); `createdAt` = `invoice_date`, si no `modified`; sin fecha válida ⇒ `CounterSaleMappingError` en español (nunca «ahora»); paciente «—». Cliente con las mismas reglas que una consulta: `provetToQueue.ts` solo exporta `clientName`, `clientDoc`, `pickPhoneNumber`, `queueCustomer`, `inferIdentification` (0 líneas).
 - **`hasCreditNote: false` a propósito:** la NC de Provet de una venta se enlaza por `credit_note_original_invoice` (V8.3/V8.5). La emisión de ventas (V1.5) no sale sin V8.5. Aún nadie llama al mapeador (lo conecta V1.4).
@@ -1989,6 +1998,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V1.4 ✅ (2026-11-20) — no mergear hasta V8.4/V1.5
+- `GET /api/consultations` junta consultas y ventas de mostrador (`fetchCounterSales` + `buildCounterSaleQueue`, mismo caché de 30 s; fallo de la lectura de ventas ⇒ 502). Corte, estado y coincidencia con Siigo corren sobre la lista unida; refresco: poller de 20 s y `queue-state`. Gates: `tsc`, `vitest` (6465 ✔), `next build`. Siguiente: **V1.5 (Opus, tras V8.5)**; en orden: V8.1–V8.5.
 ### Plan V · V1.3 ✅ (2026-11-20) — no mergear hasta V8.4
 - `buildCounterSaleQueue` (`src/mappers/counterSaleToQueue.ts`, nuevo, 124 líneas): venta de mostrador → fila de cola con el número de factura como id, `sum_total` verbatim (ninguna fila descartada), `total_with_vat`, `detectTotalMismatch`, `finalizedAt = invoice_date` y paciente «—». `hasCreditNote` queda en V8.5. Montos de las 6 ventas reales aún pendientes (V1.7). Gates: `tsc`, `vitest` (6459 ✔), `next build`. Siguiente: **V1.4 (Sonnet)**.
 ### Plan V · V1.2 ✅ (2026-11-20)

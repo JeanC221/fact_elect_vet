@@ -18,6 +18,11 @@ vi.mock("@/services/provetApi", async () => {
   };
 });
 
+/** V1.4 — the queue also reads the counter sales; these tests are about consultations: none. */
+vi.mock("@/services/provetCounterSales", () => ({
+  fetchCounterSales: vi.fn(async () => ({ finalized: [], drafts: [], clients: [], phones: [], rows: [] })),
+}));
+
 vi.mock("@/mappers/provetToQueue", async () => {
   const actual = await vi.importActual<typeof import("@/mappers/provetToQueue")>("@/mappers/provetToQueue");
   return { ...actual, buildQueueFromProvet: vi.fn(() => []) };
