@@ -1901,7 +1901,7 @@ Siigo/Provet reales.
 - **Cubre:** con factura de la app ⇒ `full_reversal` (consulta y venta, clave = número de factura, `consultationId` null en venta) o `ready` (parcial); sin factura en la app ⇒ la total no es ítem y la parcial es `needs_invoice`; una venta con NC de Provet no se puede emitir (`InvoiceHasCreditNoteError`), también con la NC de NC; la NC de NC no se lista ni netea; fila de NC sin `credited_invoicerow` ⇒ `invalid`.
 - **RED:** no hay (la lógica precede a la tarea). Validado por mutación: la cola dejando pasar la NC de NC ⇒ falla; quitar la guarda `positive_credit_note` ⇒ falla; revertidas.
 - **Gates:** `tsc` ✔ · `vitest` 279 archivos, 6640 ✔, 201 omitidos (`.pg`) · `env -u NODE_ENV npx next build` ✔.
-- **Hallazgo abierto (para Jean, no se tocó):** H-17a mide que la NC parcial 22379 tiene `sum_total` **no negativo** con cantidad negativa y `credited_invoicerow`. La guarda registrada `positive_credit_note` (`partialCreditNote.ts`) la rechaza como `invalid` (en voz alta, no se emite). El signo exacto (positivo o cero) **no está medido**; si es positivo y legítima en la clínica, esa NC no sale por la app. Cambiar la guarda exige medir el signo y el evidence gate; el test la fija como comportamiento seguro actual.
+- **Hallazgo cerrado (medido por Jean con `scripts/medir-nc-parcial.ts`, 2026-11-20):** la NC parcial 22379 no tenía un `sum_total` positivo: es una **NC de $0** (cabecera 0, una fila con cantidad -1 y `sum_total` 0, `credited_invoicerow` válido contra una fila de $135.000 de la original 19765). La guarda `zero_line` la rechaza en voz alta: correcto, **no se cambia ninguna guarda**. Las otras 3 (18383, 19760, 25977): fila y cabecera negativas, el enlace apunta a una fila de la original, el monto no la excede y Σ filas = cabecera. Acción de la clínica: revisar en Provet por qué se creó una NC en $0 (la venta 19765 queda bloqueada para emitir mientras exista, lado seguro).
 
 #### V8.7 ✅ (2026-11-20) — NC de una NC: manual, fuera de la app (Q7)
 - **Qué:** sin cambio de código. La exclusión ya existía: `creditNoteToAnalyse` (V8.3) descarta la NC cuya original es otra NC **antes** de leer `/invoicerow/`, `POST /api/partial-credit-notes` (V8.4) responde 409 `credit_note_invalid` sin claim ni POST a Siigo, y `findFullReversalOfInvoice` solo suma las NC enlazadas a la factura. V8.7 fija ese contrato con las formas de H-17b.
@@ -2089,7 +2089,7 @@ Siigo/Provet reales.
 
 ## Last Update
 ### Plan V · V8.8 ✅ (2026-11-20)
-- Pruebas con las formas medidas de NC (consulta, venta total, venta parcial, NC de NC): 11 tests, sin cambio de código, validados por mutación. Gates: `tsc`, `vitest` 6640 ✔, `next build`. **Hallazgo:** la NC parcial 22379 (`sum_total` no negativo) la rechaza `positive_credit_note`; pendiente de medir el signo. Siguiente: V3.1 (Opus) o V6.1.
+- Pruebas con las formas medidas de NC (consulta, venta total, venta parcial, NC de NC): 11 tests, sin cambio de código, validados por mutación. Gates: `tsc`, `vitest` 6640 ✔, `next build`. **Hallazgo cerrado:** la NC 22379 es de $0 (medido) y `zero_line` la rechaza con razón; sin cambio de guardas. Siguiente: V3.1 (Opus) o V6.1.
 ### Plan V · V8.7 ✅ (2026-11-20)
 - NC de NC (5 de 70, Q7): ni en la cola de devoluciones ni emitible; sin cambio de código, 10 tests que lo fijan (validados por mutación). Gates: `tsc`, `vitest` 6629 ✔, `next build`. Siguiente: V8.8 (Sonnet).
 ### Plan V · V8.6 ✅ (2026-11-20)

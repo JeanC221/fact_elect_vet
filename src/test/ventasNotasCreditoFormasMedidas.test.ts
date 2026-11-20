@@ -9,7 +9,7 @@ import { assertNoCreditNoteOfInvoice, hasRealCreditNoteOfInvoice, InvoiceHasCred
  * through the whole pure chain: returns queue → per-invoice reversal → "has a
  * real Provet NC" block. Four shapes: consultation NC, counter-sale full NC,
  * counter-sale partial NC (4 of 23, one row, `credited_invoicerow` 4/4, the
- * sign of `sum_total` negative in only 3/4) and NC de NC (5 of 70, manual).
+ * `sum_total` negative in 3/4; the 4th, 22379, is a $0 NC) and NC de NC (5 of 70, manual).
  * Amounts are fixture values: the real ones were not pasted into the repo.
  */
 
@@ -86,15 +86,15 @@ describe("V8.8 — counter-sale partial NC (H-17a: 1 row, credited_invoicerow 4/
     expect(findFullReversalOfInvoice(SALE, input.invoices, input.rows)).toBeNull();
   });
 
-  // NC 22379: quantity negative and credited_invoicerow set, but sum_total NOT
-  // negative (positive or zero: not measured). The registered guard
-  // (`positive_credit_note`, PROTOCOLO_HALLAZGOS) refuses it: loud, nothing
-  // emitted. Whether that guard should accept this shape is an open finding
-  // for Jean (see PROJECT_STATE V8.8); this test pins today's safe behaviour.
-  it("sum_total not negative (NC 22379): invalid in voice, never emitted", () => {
-    const { queue } = queueOf([SALE, nc(50, 2, -100)], [r(501, 50, 21, -1, 100)], [KEY.sale]);
+  // NC 22379 (medida, medir-nc-parcial): cabecera 0, UNA fila con quantity -1,
+  // sum_total 0 y credited_invoicerow válido contra una fila de $135.000 de la
+  // original. Es una NC de $0: no acredita nada ante la DIAN. La guarda
+  // `zero_line` la rechaza en voz alta y no se emite nada (correcto, no cambia).
+  it("NC de $0 (22379): invalid by zero_line, never emitted", () => {
+    const { queue } = queueOf([SALE, nc(50, 2, 0)], [r(501, 50, 21, -1, 0)], [KEY.sale]);
     expect(queue).toHaveLength(1);
     expect(queue[0]).toMatchObject({ state: "invalid", lines: [], siigoInvoiceId: null });
+    expect(queue[0].message).toContain("importe o cantidad cero");
     expect(queue[0].message).toContain("Corríjala en Provet");
   });
 
