@@ -5,7 +5,7 @@ import { Monitor } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { documentNumberLabel } from "@/mappers/documentNumberView";
-import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
+import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
 
 /** «18/10 · 10:12» en hora de Colombia (UTC-5). */
 function formatSummaryDate(value: Date): string {
@@ -54,7 +54,7 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
     >
       {row && (
         <>
-          <p className="text-[13px] text-muted">{formatSummaryDate(row.createdAt)}{row.patientName ? ` · ${row.patientName}` : ""}</p>
+          <p className="text-[13px] text-muted">{formatSummaryDate(row.createdAt)}{` · ${queueRowKind(row)}`}{row.patientName && row.patientName !== "—" ? ` · ${row.patientName}` : ""}</p>
           <Section title="Estado">
             <QueueStatusContent row={row} isAdmin={isAdmin} />
           </Section>

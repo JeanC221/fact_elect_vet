@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, Refre
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { externalPairNotes } from "@/mappers/externalMatchView";
 import { QueueViewButton } from "./QueueViewButton";
-import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
+import { QueueDocLabel, QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
 import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
@@ -302,7 +302,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                         <span className="text-right font-medium tabular-nums text-slate-text"><QueueTotalContent row={row} /></span>
                       </span>
                       <span className="break-words text-sm font-semibold text-slate-text">{displayName(row.clientName)}</span>
-                      <span className="break-words text-xs text-muted">{[row.clientDoc, displayName(row.patientName), row.paymentMethod].filter(Boolean).join(" · ")}</span>
+                      <span className="break-words text-xs text-muted">{[queueRowKind(row), row.clientDoc, displayName(row.patientName), row.paymentMethod].filter(Boolean).join(" · ")}</span>
                       {/* El detalle técnico (solo administración) va plegado en el estado de la consulta, no dentro de un botón. */}
                       <QueueStatusContent row={row} isAdmin={false} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                     </span>
@@ -340,7 +340,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                 <Fragment key={row.id}>
                 <tr className={`group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover${busy ? " bg-row-hover" : ""}`}>
                   <td className={`${TD} ${W.id} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
-                    {documentNumberLabel(row.id)}
+                    <QueueDocLabel row={row} />
                     <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
                   </td>
                   <td className={TD}>

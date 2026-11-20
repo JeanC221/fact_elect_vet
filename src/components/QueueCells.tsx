@@ -1,8 +1,28 @@
-import { AlertTriangle, Clock, Receipt } from "lucide-react";
+import { AlertTriangle, Clock, Receipt, Store } from "lucide-react";
 import { externalMarkView } from "@/mappers/externalMatchView";
 import { QueueStateBadge } from "./QueueStateBadge";
 import { Badge } from "@/components/ui/Badge";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { documentNumberLabel } from "@/mappers/documentNumberView";
+
+/** V1.6 (M-3): una venta de mostrador no tiene consulta (`consultationId` null, D-2); una fila en caché sin el campo es una consulta. */
+export function queueRowKind(row: Pick<ConsultationQueueRow, "consultationId">): "Consulta" | "Venta de mostrador" {
+  return row.consultationId === null ? "Venta de mostrador" : "Consulta";
+}
+
+/** Primera columna de la cola: el número de Provet y debajo el tipo («Consulta» / «Venta de mostrador»). */
+export function QueueDocLabel({ row }: { row: ConsultationQueueRow }) {
+  const sale = queueRowKind(row) === "Venta de mostrador";
+  return (
+    <>
+      {documentNumberLabel(row.id)}
+      <div className="flex items-center gap-1 text-xs font-normal text-muted">
+        {sale && <Store className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        {queueRowKind(row)}
+      </div>
+    </>
+  );
+}
 
 /** Total y sus avisos (C-3, C-11, C-16, C-18): una sola fuente para la tabla y las tarjetas del celular. */
 export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQueueRow; align?: "end" | "start" }) {

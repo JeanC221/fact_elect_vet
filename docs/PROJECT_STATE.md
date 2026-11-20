@@ -1877,6 +1877,12 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V1.6 ✅ (2026-11-20) — etiqueta «Venta de mostrador» / «Consulta»
+- **Qué:** `queueRowKind` y `QueueDocLabel` en `QueueCells.tsx`: `consultationId === null` ⇒ «Venta de mostrador» (D-2); con id o sin el campo (fila en caché) ⇒ «Consulta». La tabla pone el tipo bajo el número (M-3), la tarjeta del celular lo antepone a la línea de cliente, y `ConsultationReadOnlySummary` lo muestra junto a la fecha; el paciente «—» no se imprime en el resumen.
+- **Tests:** `QueueCells.kind.test.ts` (3; RED visto antes del código). **Gates:** `tsc` limpio, `vitest` 6468 ✔ / 198 `.pg` omitidos, `next build` ✔.
+- **Archivos:** `QueueCells.tsx` 94→114, `ConsultationReadOnlySummary.tsx` 93→93, `ConsultationQueue.tsx` 401→401 (delta 0; ya estaba bajo los 406 del plan). Solo presentación: sin emisión, claims ni API.
+- **Refresco:** sin dato nuevo; el tipo sale de la fila que ya trae el poller de 20 s y `queue-state` (V1.4). Evidence gate: no aplica (no es un guard).
+
 #### V1.4 ✅ (2026-11-20) — la cola junta consultas y ventas de mostrador
 - **Qué:** `GET /api/consultations` (`fetchQueue`) lee `fetchCounterSales` (V1.2) dentro del mismo `Promise.all` (un fallo de la lectura de ventas falla el poll: 502, nunca una cola sin ventas ni promesa sin manejar) y concatena `buildCounterSaleQueue` (V1.3) tras las filas de consultas. Todo cae en el mismo `queueReadCache` (30 s): corte, estado de cola (`crossQueueState`, `queueCutoffFacts`) y coincidencia con Siigo corren por fila sobre la lista unida. `meta.provetConsultations` sigue contando solo consultas.
 - **Refresco:** el poller de 20 s y `queue-state` (sin proveedor nuevo). Una venta sin fecha válida ⇒ 502 en voz alta, nunca «ahora».
@@ -1998,6 +2004,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V1.6 ✅ (2026-11-20) — no mergear hasta V8.4/V1.5
+- La cola muestra bajo el número de factura el tipo «Consulta» / «Venta de mostrador» (icono de tienda) y el ojo (resumen de solo lectura) lo dice en su cabecera; el paciente «—» de una venta no se repite. Gates: `tsc`, `vitest` (6468 ✔, 198 `.pg` omitidos), `next build`. Siguiente: **V1.5 (Opus, tras V8.5)**; en orden: V8.1–V8.5.
 ### Plan V · V1.4 ✅ (2026-11-20) — no mergear hasta V8.4/V1.5
 - `GET /api/consultations` junta consultas y ventas de mostrador (`fetchCounterSales` + `buildCounterSaleQueue`, mismo caché de 30 s; fallo de la lectura de ventas ⇒ 502). Corte, estado y coincidencia con Siigo corren sobre la lista unida; refresco: poller de 20 s y `queue-state`. Gates: `tsc`, `vitest` (6465 ✔), `next build`. Siguiente: **V1.5 (Opus, tras V8.5)**; en orden: V8.1–V8.5.
 ### Plan V · V1.3 ✅ (2026-11-20) — no mergear hasta V8.4
