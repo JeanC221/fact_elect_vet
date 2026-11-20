@@ -52,7 +52,7 @@ export function syncWindowDays(): number {
 }
 
 /** Format a Date as Provet's documented filter format: `YYYY-MM-DD hh:mm+00:00` (UTC). */
-function toProvetDateParam(d: Date): string {
+export function toProvetDateParam(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}+00:00`;
 }
@@ -289,7 +289,7 @@ function sameOriginNext(next: string, path: string): string {
  * throws when exceeded — loudly, rather than returning a truncated set that
  * would look like valid data.
  */
-async function firstPage<S extends z.ZodTypeAny>(
+export async function firstPage<S extends z.ZodTypeAny>(
   path: string,
   token: string,
   schema: S,

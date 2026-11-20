@@ -1877,6 +1877,14 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V1.2 ✅ (2026-11-20) — lectura de ventas de mostrador
+- **Qué:** servicio nuevo `src/services/provetCounterSales.ts` (87 líneas): `fetchCounterSales(token, deadline?)` → `{finalized, drafts, clients, phones, rows}`. Finalized: `status__is=3&invoice_date__gte=<windowStart>`; borradores: `status__is=0&modified__gte=<windowStart>`; ambos `countersale__is=true`, re-filtrados en el cliente (venta, no NC, estado) y deduplicados por id. Hijos con los lectores por id de la cola; las filas se filtran por factura. `too_many_pages`, `*_batch_too_large` o un lote hijo fallido ⇒ toda la lectura falla. En `provetApi.ts` solo se añadió `export` a `firstPage` y `toProvetDateParam` (0 líneas).
+- **Refresco:** sin dato nuevo en pantalla (lo conecta V1.4 al poller de 20 s).
+- **Tests:** `provetCounterSales.test.ts` (10). RED confirmado (módulo inexistente).
+- **Gates:** `tsc` limpio · `vitest` 267 archivos / 6436 pasan (198 omitidos) · `next build` OK.
+- **`wc -l`:** `provetApi.ts` 783 → 783 · `provetCounterSales.ts` nuevo, 87.
+- **Evidence gate:** no hay guard de emisión (solo lectura; filtros medidos H-2 y PV3; la app no escribe en Provet).
+
 #### V1.1 ✅ (2026-11-20) — `countersale` obligatorio en `provetInvoiceRawSchema`
 - **Qué:** `countersale: z.boolean()` sin `.catch` ni valor por defecto (`src/schemas/provetApi.ts`, 252 → 260 líneas; archivo de `src/schemas`, fuera del límite de 150). Falta o no booleano (`null`, `"true"`, `1`, `0`, `""`) ⇒ la página de `/invoice/` falla en voz alta (`parse_failed`); `passthrough` intacto. Medido H-2: 159/159 facturas Finalized lo traen.
 - **Fixtures existentes:** 40 fixtures de factura cruda en 16 archivos de test (y `pgRouteHarness`/`.pg`) ganan `countersale: false`; ninguna expectativa cambia.
@@ -1971,6 +1979,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V1.2 ✅ (2026-11-20)
+- `fetchCounterSales` (`src/services/provetCounterSales.ts`, nuevo, 87 líneas): lee ventas de mostrador (Finalized por `invoice_date__gte`, borradores por `modified__gte`, ambos con `countersale__is=true` y re-filtrados en el cliente) más clientes, teléfonos y filas por lotes. Truncado o lote fallido ⇒ error, nunca lista parcial; solo lectura. Gates: `tsc`, `vitest` (6436 ✔), `next build`. Siguiente: **V1.3 (Opus)**.
 ### Plan V · V1.1 ✅ (2026-11-20)
 - `countersale` booleano obligatorio en `provetInvoiceRawSchema` (falta o no booleano ⇒ falla); 40 fixtures de test ganan `countersale: false`. Gates: `tsc`, `vitest` (6426 ✔), `next build`. Fixtures de las 6 ventas reales pendientes (se toman en V1.3/V1.7). Siguiente: **V1.2 (Sonnet)**.
 ### Plan V · V2.7 ✅ (2026-11-20) — no mergear hasta V8.4
