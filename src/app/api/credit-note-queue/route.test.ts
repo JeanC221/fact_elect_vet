@@ -319,6 +319,17 @@ describe("GET /api/credit-note-queue — V8.3: NC → original by credit_note_or
     expect(json.items.find((i: { provetCreditNoteId: string }) => i.provetCreditNoteId === "60").state).toBe("ready");
   });
 
+  it("V8.7 — an NC de NC (Q7: manual) is not listed, costs no read by id and no /invoicerow/ id; the NC it undoes stays ready", async () => {
+    // H-17b shape: same day, positive total, linked to the NC it undoes (60). original_consultation not measured: carried here.
+    const NC_OF_NC = provetInvoiceRawSchema.parse({ ...NC, id: 61, url: `${B}/invoice/61/`, total_with_vat: 100, credit_note_original_invoice: `${B}/invoice/60/` });
+    const calls = fakeTenant([ORIGINAL, OTHER, NC, NC_OF_NC]);
+    const json = await (await get()).json();
+    expect(json.items.map((i: { provetCreditNoteId: string }) => i.provetCreditNoteId)).toEqual(["60"]);
+    expect(json.items[0]).toMatchObject({ state: "ready", documentKey: KEY });
+    expect(detailCalls(calls)).toEqual([]);
+    expect(rowCalls(calls).flatMap((u) => u.searchParams.get("invoice__in")!.split(",")).sort()).toEqual(["50", "60"]);
+  });
+
   it("consultation originals cost no read by id (they come from consultation__in)", async () => {
     const calls = fakeTenant([ORIGINAL, OTHER, NC]);
     await get();

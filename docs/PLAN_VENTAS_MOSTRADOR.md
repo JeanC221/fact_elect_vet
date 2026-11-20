@@ -228,7 +228,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V8.4 | ✅ (`.pg` corridos en Postgres 16 local; **no mergear hasta V8.5/V1.5**: la emisión de ventas sigue sin salir) | 2026-11-20 | (este commit) |
 | V8.5 | ✅ (mapeador listo; lo conecta V1.5; **no mergear hasta V1.5**) | 2026-11-20 | (este commit) |
 | V8.6 | ✅ | 2026-11-20 | (este commit) |
-| V8.7, V8.8 | ⬜ | | |
+| V8.7 | ✅ (sin cambio de código: V8.3/V8.4 ya lo hacían; tests que lo fijan, validados por mutación) | 2026-11-20 | (este commit) |
+| V8.8 | ⬜ | | |
 | VZ.1 – VZ.3 | ⬜ | | |
 
 (Al cerrar una tarea, `/subtarea` reemplaza su fila por una propia con ✅, fecha y commit.)

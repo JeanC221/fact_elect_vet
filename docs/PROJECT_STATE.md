@@ -1896,6 +1896,15 @@ Siigo/Provet reales.
 - **No cambia:** payload de contado, claims y su máquina, la app no escribe en Provet (solo GET), sin DDL, sin ID de Siigo en código, sin dato nuevo en pantalla (sin refresco nuevo).
 - **Pendiente para Jean:** ninguna acción manual. Antes de mergear: V1.7 (aceptación con las 6 ventas reales) y que la cola no ofrezca «Facturar» en una venta con NC.
 
+#### V8.7 ✅ (2026-11-20) — NC de una NC: manual, fuera de la app (Q7)
+- **Qué:** sin cambio de código. La exclusión ya existía: `creditNoteToAnalyse` (V8.3) descarta la NC cuya original es otra NC **antes** de leer `/invoicerow/`, `POST /api/partial-credit-notes` (V8.4) responde 409 `credit_note_invalid` sin claim ni POST a Siigo, y `findFullReversalOfInvoice` solo suma las NC enlazadas a la factura. V8.7 fija ese contrato con las formas de H-17b.
+- **Tests:** nuevo `src/mappers/creditNoteOfCreditNote.test.ts` (9): exclusión sin filas, con y sin `original_consultation` (no medido); consulta y venta de mostrador: solo la NC original queda, `ready` y sin netear; cadena NC→NC→NC; NC deshecha ya `resolved` no reaparece; la NC de NC no cuenta en `findFullReversalOfInvoice` ni en `findFullReversal` por consulta. `credit-note-queue/route.test.ts` (+1): la NC de NC no sale en la respuesta, 0 lecturas por id y su id no va en `invoice__in`. La emisión (409) ya la cubría `partial-credit-notes/route.test.ts:299`.
+- **RED:** no hay (la lógica precede a la tarea). Validado por mutación: la cola conservando la NC de NC como «inválida» ⇒ 7 fallos en unit y 1 en la ruta; revertida.
+- **Compuerta de evidencia:** (1) documentado: Q7 de Jean («manual, fuera de la app»); el enlace `credit_note_original_invoice` está en 70/70 NC [M10]; (2) nativo: sí, ese campo y `credit_note`; (3) posible en los datos: sí, 5 de 70 NC [H-17b]; (4) radio si dispara mal: una NC legítima no aparece en la cola de devoluciones; solo dispara si la original es `credit_note: true`, y la NC que deshace sigue visible.
+- **Gates:** `tsc` ✔ · `vitest` 278 archivos, 6629 ✔, 201 omitidos (`.pg`) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** `creditNoteQueue.ts` 229 → 229 (no se tocó); nuevo test 106.
+- **Observación (no medido, fuera de alcance):** si una NC de NC trajera `original_consultation`, la cola de consultas marcaría `hasCreditNote` por consulta (lado seguro: bloquea, no emite). Lo confirma V8.8 o una medición.
+
 #### V8.6 ✅ (2026-11-20) — «Anular» y devoluciones con número de factura y «Venta de mostrador»
 - **Qué:** nuevo `src/mappers/creditNoteOriginView.ts` (puro): número de la factura original + tipo («Consulta» / «Venta de mostrador», de `originKind`, nunca del número) + frase («factura 1126…»); una fila vieja sin clave conserva «consulta #id»; sin original resuelta, «—». Nuevo `CreditNoteOriginCell.tsx`. `CreditNoteQueuePanel`: columna «Factura original» (antes «Consulta #id», que era `null` en ventas). `PartialCreditNoteDrawer`: título por número de factura y fila «Origen» con el tipo. `CreditNoteModal` («Anular»): prop `kind`; la consecuencia dice «la venta vuelve a la cola» solo si la fila en vivo es venta, «la consulta» si es consulta (sin dato no se afirma venta). `page.tsx`: el contexto de la cola y el cliente del cajón buscan por `documentKey` (antes por `consultationId`, que es `null` en ventas) y pasa `kind` al modal.
 - **Refresco:** sin dato nuevo en pantalla; el tipo sale de `rows` (poller de la cola, 20 s) y de `cnQueue` (su refresco actual).
@@ -2072,6 +2081,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V8.7 ✅ (2026-11-20)
+- NC de NC (5 de 70, Q7): ni en la cola de devoluciones ni emitible; sin cambio de código, 10 tests que lo fijan (validados por mutación). Gates: `tsc`, `vitest` 6629 ✔, `next build`. Siguiente: V8.8 (Sonnet).
 ### Plan V · V8.6 ✅ (2026-11-20)
 - Cola de devoluciones, cajón de NC parcial y «Anular» muestran el número de factura y «Venta de mostrador»; sin «consulta #null». Gates: `tsc`, `vitest` 6619 ✔, `next build`. Siguiente: V8.7 (Opus).
 ### Plan V · V1.7 ✅ (2026-11-20) — no mergear hasta V8.6
