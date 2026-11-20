@@ -46,6 +46,7 @@
 - **D-3 — Servidor:** la emisión recibe `documentKey` + `invoiceId`, vuelve a leer `/invoice/{id}/` y verifica `invoice_number == documentKey` y la clase (consulta / venta). **No confía en el cliente.**
 - **D-4 — Descartes (P3):** tabla propia en Postgres; **nada se escribe en Provet ni en Siigo**; reversible; con auditoría.
 - **D-5 — «Control y corte de puntos»:** se omite la línea **solo si `sum_total == 0`**; si algún día trae precio, se factura normal y se avisa.
+- **Código de D-1/D-2 (V0.1):** `src/mappers/documentKey.ts` — `documentKeySchema` (`/^[0-9]{11}$/`, solo texto), `draftKey`/`draftKeySchema` (`borrador-<id>`), `queueRowKeySchema`, `rowKeyFromInvoice` (Finalized ⇒ número o error; borrador ⇒ `borrador-<id>`; otro estado ⇒ error; nunca cae al id de consulta) y `assertEmittableKey` (puerta de claims y emisión: un borrador o un id de consulta lanzan `DocumentKeyError`).
 - **D-6 — Anular cualquier factura (P8):** dentro del alcance. Dos caminos, ambos con la clave nueva: (a) «Anular» desde el historial de la app (NC espejo en Siigo, ya existe); (b) NC creada en Provet que la app copia a Siigo (se enlaza por `credit_note_original_invoice`, no por `original_consultation`). La app sigue **sin escribir en Provet**.
 
 ### Compuerta de evidencia (`.claude/CLAUDE.md`)
@@ -189,7 +190,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 
 | Tarea | Estado | Fecha | Commit |
 | :--- | :-: | :--- | :--- |
-| V0.1 | ⬜ | | |
+| V0.1 | ✅ | 2026-11-20 | (este commit: `feat(cola): clave de documento…`) |
 | V0.2 | ✅ | 2026-11-20 | (respuestas de Jean, este plan) |
 | V0.3 | ⬜ | | |
 | V1.1 – V1.7 | ⬜ | | |

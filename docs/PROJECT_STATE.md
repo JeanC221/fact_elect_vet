@@ -1875,6 +1875,16 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 `docs/AUDIT_REPORT.md` (1,3 MB) se leyó por secciones (§0–2, §H). Sin credenciales de producción: nada se midió contra
 Siigo/Provet reales.
 
+### Resolved — Plan V
+
+#### V0.1 ✅ (2026-11-20)
+- **Qué:** `src/mappers/documentKey.ts` (nuevo, 109 líneas), D-1/D-2 de `docs/PLAN_VENTAS_MOSTRADOR.md`: `documentKeySchema` (`invoice_number` de 11 dígitos ASCII, marcado con `.brand`, un número JS se rechaza porque perdería ceros), `draftKey`/`draftKeySchema` (`borrador-<id de factura de Provet>`), `queueRowKeySchema`, `parseDocumentKey`, `rowKeyFromInvoice` (Finalized ⇒ número verbatim o `DocumentKeyError`; borrador (0) ⇒ `borrador-<id>`; Sent/Open/Invoicing/Voided ⇒ error) y `assertEmittableKey` (un borrador o un id de consulta no pasan a claims ni emisión). Puro, sin recortes ni respaldo al id de consulta. Aún no lo usa nadie (V1.3, V2.2, V2.3).
+- **Tests:** `src/mappers/documentKey.test.ts` (39): 11 dígitos; rechaza id de consulta (5–6 dígitos), 10/12 dígitos, espacios, prefijo, guion, dígitos no ASCII, número JS; borrador bien y mal formado; estados. RED confirmado (módulo inexistente) antes de implementar.
+- **Fuera del alcance, necesario para el gate:** `tsc` ya fallaba en la base por `scripts/medir-frecuencia-nc.ts` (único script sin `import`/`export`, sus globales chocaban). Se le añadió `export {};` (1 línea); el script corre igual con `tsx`.
+- **Gates:** `tsc` limpio (exit 0) · `vitest` 261 archivos / 6309 pasan (197 skipped) · `next build` OK.
+- **`wc -l` antes → después:** ningún archivo de §8 tocado (`provetToQueue.ts` 271, `invoices/route.ts` 1154, etc. sin cambios).
+- **Evidence gate:** no aplica (no es guard de emisión; tipo y validación de clave, aún sin uso).
+
 ### Resolved — Plan EM
 
 #### EM3 ✅ (2026-11-19)
@@ -1892,6 +1902,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V0.1 ✅ (2026-11-20)
+- Clave de documento (`src/mappers/documentKey.ts`): número de factura de Provet de 11 dígitos o `borrador-<id>`; un id de consulta o un borrador no pasan a claims. 39 tests. Arreglo de 1 línea en `scripts/medir-frecuencia-nc.ts` (rompía `tsc` en la base). Gates: `tsc`, `vitest` (6309 ✔), `next build`. Siguiente: **V0.3 (Sonnet)** mockup `24-cola-ventas.html`, o **V2.1 (Sonnet)** script de medición; V2.3 (Opus) ya solo depende de V0.1. Detalle en «Resolved — Plan V».
 ### Reunión 2026-11-20: ventas de mostrador, número de factura, cliente nuevo — entendimiento, sin código ✅ (2026-11-20)
 - Pedidos de la clínica (aún **sin plan ni código**): (1) la cola solo trae consultas; faltan las **ventas de mostrador**; (2) usar el **número de factura de Provet** (11 dígitos) en vez del id de consulta, en toda la app; (3) botón para quitar de «Listas» una factura ya hecha en Siigo + acortar «Posible factura en Siigo»; (4) cliente nuevo; (5) «CONTROL Y CORTE DE PUNTOS» solo no se factura. Decisiones de Jean: la app **no escribe nada en Provet**; el cliente nuevo se crea en Provet y la app lo lee y lo manda a Siigo (que crea el tercero); consumidor final `222222222222` como hoy (Facturar / Revisar y facturar) + opción explícita en el cajón; «Sin finalizar» pasa a «Otras» (barra Listas | Falta mapear | Todas | Otras), sin columnas Finalizada/Estado ni botones, solo el ojo; la línea $0 de «CONTROL Y CORTE DE PUNTOS» se puede omitir en facturas mixtas.
 - **Medido en producción** (`scripts/medir-mostrador.ts`, 5 d, solo lectura): 159 facturas Finalized = 111 consultas + 47 ventas de mostrador + 1 NC; `countersale` es **booleano**; `countersale__is=true` filtra bien (47/47); `invoice_number` = 11 dígitos, prefijo vacío, departamento 1, 0 repetidos; los borradores (55) no tienen número; 99–100 % de los clientes traen documento; «CONTROL Y CORTE DE PUNTOS» (item 504) siempre `sum_total` 0 (3 facturas solo con él, total $0, 1 mixta). Salida cruda fuera de git (`medicion-mostrador.txt`).
