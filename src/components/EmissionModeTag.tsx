@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { FlaskConical, HelpCircle } from "lucide-react";
 import { emissionModeTag, type EmissionModeTag as Tag } from "@/mappers/emissionModeState";
-import { credentialsConfigSchema } from "@/mappers/credentials";
-import { apiRequest } from "@/services/apiClient";
+import type { EnvironmentMode } from "@/mappers/credentials";
+import { fetchServerMode } from "@/hooks/emissionOptionsStorage";
+import { nextServerMode, subscribeEmissionModeSync } from "@/hooks/emissionModeSync";
 
 const ICON = {
   production: null,
@@ -37,19 +38,20 @@ const MEANING: Record<Tag["kind"], string> = {
  * (nunca se muestra una suposición). Compartido por la etiqueta y la franja del menú.
  */
 export function useEmissionModeTag(): Tag | null {
-  const [tag, setTag] = useState<Tag | null>(null);
+  // `undefined` = la primera lectura no terminó (no se muestra nada); `null` = el servidor no respondió (sin confirmar).
+  const [mode, setMode] = useState<EnvironmentMode | null | undefined>(undefined);
   useEffect(() => {
     let active = true;
-    apiRequest("/api/emission-mode", { cache: "no-store" })
-      .then(({ ok, data }) => {
-        const parsed = ok ? credentialsConfigSchema.safeParse(data) : null;
-        return emissionModeTag(parsed?.success ? parsed.data.mode : null);
-      })
-      .catch(() => emissionModeTag(null))
-      .then((next) => { if (active) setTag(next); });
-    return () => { active = false; };
+    const load = async () => {
+      const fetched = await fetchServerMode();
+      if (active) setMode((previous) => nextServerMode(previous ?? null, fetched));
+    };
+    void load();
+    // Al guardar el modo, al volver a la pestaña y cada minuto: sin F5, y sin tumbar el chip por un corte de red breve.
+    const stop = subscribeEmissionModeSync(() => void load());
+    return () => { active = false; stop(); };
   }, []);
-  return tag;
+  return mode === undefined ? null : emissionModeTag(mode);
 }
 
 /** Chip de modo: ícono o punto + texto + explicación (Q-10, nunca solo color). `compact`: bajo 1280 px solo el modo; el texto largo queda en el title. `data-mode` lo usan las pruebas y las capturas. */

@@ -18,6 +18,7 @@ import {
   readLocalCatalog,
   readLocalMapping,
 } from "./emissionOptionsStorage";
+import { nextServerMode, subscribeEmissionModeSync } from "./emissionModeSync";
 
 // Re-exported: settings/mapping/page.tsx imports these storage keys from here.
 export {
@@ -79,6 +80,12 @@ export function useEmissionOptions(): EmissionOptionsResult {
     setIsModeReady(true);
   }, []);
 
+  // Relectura silenciosa del modo (sin cerrar la compuerta): si falla, queda el último modo que el servidor confirmó.
+  const syncMode = useCallback(async () => {
+    const fetched = await fetchServerMode();
+    setServerMode((previous) => nextServerMode(previous, fetched));
+  }, []);
+
   const loadCatalogNow = useCallback(async () => {
     const next = await loadCatalog();
     setCatalog(next);
@@ -129,12 +136,17 @@ export function useEmissionOptions(): EmissionOptionsResult {
         // (which is exactly what the previous `setMode(readMode())` did).
         setCachedMode(readCachedMode());
         setServerMode(null);
+        void syncMode(); // y se vuelve a confirmar de inmediato, sin esperar al sondeo
       }
       if (e.key === FALLBACK_ITEM_CODE_KEY) setFallbackItemCode(readFallbackItemCode());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [syncMode]);
+
+  // Un cambio de modo (esta pestaña, otra o otro PC) llega a la pantalla sin F5: aviso al guardar, volver a la pestaña
+  // y un sondeo por minuto. El servidor sigue exigiendo que el modo de cada emisión coincida con el guardado.
+  useEffect(() => subscribeEmissionModeSync(() => void syncMode()), [syncMode]);
 
   // Poll: an admin's sync or mapping save reaches this PC within CATALOG_POLL_MS, no manual sync. Ref-fed so the
   // interval never restarts; nothing is polled before the first load settled (a late poll must not be overwritten

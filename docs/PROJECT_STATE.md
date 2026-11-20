@@ -956,6 +956,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 181 · `credentials.ts` 125 → 141.
 - **Textos de ayuda** modificados: `ayuda.ts` (pantalla `credenciales`) sigue `aprobado`; Jean revise la redacción.
 
+#### El modo de emisión se actualiza solo en pantalla (2026-11-20, fuera de plan)
+- **Por qué:** el chip de modo de la barra (`useEmissionModeTag`) leía `/api/emission-mode` una sola vez al montarse; tras guardar el modo en Credenciales, la barra seguía con el viejo hasta F5. `useEmissionOptions` (el cajón) igual: solo releía con «Reintentar». Sin riesgo fiscal (el servidor compara el modo de cada emisión con el guardado, `emission_mode_mismatch`), pero la pantalla podía decir «Producción» estando en Pruebas.
+- **Qué:** `src/hooks/emissionModeSync.ts` (nuevo): aviso `announceEmissionModeChange()`, suscripción `subscribeEmissionModeSync()` (aviso + volver a la pestaña + sondeo de 60 s solo con la pestaña a la vista) y `nextServerMode()` (si la relectura falla se conserva el último modo confirmado; sin modo previo sigue «sin confirmar»). El chip y `useEmissionOptions` usan la misma lectura (`fetchServerMode`, ahora `cache: "no-store"`). Credenciales avisa al guardar y ante un 409. En `useEmissionOptions`, el evento `storage` de otra pestaña vuelve a confirmar al instante en vez de esperar al sondeo.
+- **Evidence gate:** no es un guard de emisión; la ruta `POST /api/invoices` y la comparación de modo del servidor no se tocan. Radio de daño si falla: la barra muestra un modo viejo hasta el siguiente disparo (≤ 60 s) o F5, igual que antes.
+- **Tests (RED → verde):** `src/hooks/emissionModeSync.test.ts` (12): relectura, visibilidad, sondeo con temporizador simulado, cancelación, sin navegador y que chip, cajón y Credenciales lo usen. **No probado en navegador real.**
+- **Gates:** `tsc` 0 · `vitest run` 260 archivos ✔ / 14 saltados, 6.246 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `EmissionModeTag.tsx` 111 → 113; `emissionModeSync.ts` 57 (nuevo).
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1877,6 +1884,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### El modo de emisión se actualiza solo en pantalla ✅ (2026-11-20)
+- El chip de la barra y el cajón de emisión releen el modo al guardarlo en Credenciales, al volver a la pestaña y cada minuto; ya no hace falta F5. Una relectura fallida conserva el último modo confirmado. Falta (Jean): probarlo en un entorno de pruebas (cambiar el modo en un PC y mirar la barra en otro). Detalle en «Resolved — El modo de emisión se actualiza solo».
 ### Cambio de modo sin llaves de Siigo ✅ (2026-11-19)
 - El formulario de Credenciales ya no exige las llaves para guardar el modo (el servidor nunca las usó); solo «Probar conexión» las pide. Falta (Jean): revisar el texto de ayuda y probarlo en un entorno de pruebas.
 ### Plan MD · MD4 ✅ (2026-11-19) — cierre del plan MD
