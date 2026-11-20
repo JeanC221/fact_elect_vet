@@ -46,6 +46,14 @@ export function drawerRowStatus(
         blocksEmit: true,
         offerClose: true,
       };
+    case "DESCARTADA":
+      // V3.2 — quitada de la lista con «Ya está en Siigo»; el servidor la rechaza desde V3.3.
+      return {
+        tone: "amber",
+        text: "Esta factura se quitó de la lista porque ya está en Siigo. No la emita aquí; si fue un error, vuelva a ponerla en la lista.",
+        blocksEmit: true,
+        offerClose: true,
+      };
     case "FACTURADO":
       return {
         tone: "green",

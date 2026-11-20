@@ -141,3 +141,28 @@ describe("crossQueueState — PC6 passes the session's person to the read", () =
     expect(vi.mocked(readQueueState).mock.calls.map((c) => c[3])).toEqual([USER, null]);
   });
 });
+
+describe("crossQueueState — Plan V · V3.2: a dismissed billable row is DESCARTADA", () => {
+  const AT = new Date("2026-11-20T14:00:00.000Z");
+  const DISMISSED: QueueStateRow = { ...NO_CLAIM, dismissal: { at: AT, name: "Andrea" } };
+
+  it("no cutoff ⇒ DESCARTADA with who and since", async () => {
+    snapshot({ "11260000001": DISMISSED }, null);
+    const { states } = await cross(["11260000001"], () => null);
+    expect(states?.get("11260000001")).toEqual({ state: "DESCARTADA", reason: null, message: "Descartada por Andrea", since: AT });
+  });
+
+  it("with a cutoff: DESCARTADA wins over the cutoff, and the lookup is not even asked", async () => {
+    snapshot({ "11260000001": DISMISSED }, CUTOFF);
+    const lookup = vi.fn<CutoffLookup>(() => "before");
+    const { states } = await cross(["11260000001"], lookup);
+    expect(states?.get("11260000001")).toMatchObject({ state: "DESCARTADA" });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("a claim state wins over the dismissal (an invoiced row stays FACTURADO)", async () => {
+    snapshot({ "11260000009": { ...EMITTED, dismissal: { at: AT, name: "Andrea" } } }, null);
+    const { states } = await cross(["11260000009"], () => null);
+    expect(states?.get("11260000009")).toMatchObject({ state: "FACTURADO", invoiceId: "inv-9" });
+  });
+});

@@ -2,14 +2,15 @@ import type { Deadline } from "@/services/httpTimeout";
 import { readQueueState, QueueStateReadError } from "@/services/queueStateStore";
 import { canBill, queueRowState, type QueueRowState } from "@/mappers/queueState";
 import { rowCutoffClass, type BillingCutoffClass } from "@/mappers/billingCutoff";
+import { applyDismissal } from "@/mappers/queueDismissal";
 import { minAgeMinutesSetting } from "@/mappers/claimReconciliation";
 import type { ProvetStatus } from "@/mappers/consultationQueue";
 
 /**
  * Task 5.5 / M.6a / F.2b — the per-request cross both queue routes answer with
  * (`GET /api/consultations` and `GET /api/queue-state`): `readQueueState`
- * (claims × history × soft locks × the billing cutoff, one statement) +
- * `queueRowState` for every id. The routes differ only in where the Provet
+ * (claims × history × soft locks × the billing cutoff × V3.2's dismissals, one
+ * statement) + `queueRowState` + `applyDismissal` for every id. The routes differ only in where the Provet
  * facts of a row come from (`CutoffLookup`).
  */
 
@@ -51,9 +52,10 @@ export async function crossQueueState(
     if (!serverNow) return { states: new Map(), serverNow: null };
     const minAgeMinutes = minAgeMinutesSetting();
     const states = new Map<string, QueueRowState>();
-    for (const [id, row] of rows) {
+    for (const [id, { dismissal, ...row }] of rows) {
       const input = { ...row, now: serverNow, minAgeMinutes };
-      const plain = queueRowState(input);
+      // V3.2 — a dismissal only replaces a billable state, and before the cutoff: DESCARTADA is never billable.
+      const plain = applyDismissal(queueRowState(input), dismissal);
       // The cutoff only ever takes a billable row out of billing (F.2).
       if (cutoff === null || !canBill(plain.state)) {
         states.set(id, plain);

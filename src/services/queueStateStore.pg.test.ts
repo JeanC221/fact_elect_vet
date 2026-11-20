@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
-import { billingStartScript, ensureSupabaseRoles } from "@/test/pgRouteHarness";
+import { billingStartScript, ensureSupabaseRoles, queueDismissalsScript } from "@/test/pgRouteHarness";
 
 /**
  * M.6a — `QUEUE_STATE_SQL` against a real Postgres
@@ -73,6 +73,8 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
         CHECK (editing_until > editing_since));`);
     await ensureSupabaseRoles(pool!);
     await pool!.query(billingScript);
+    // Plan V · V3.2 — the cross joins `queue_dismissals` (the REAL V3.1 script, as in production).
+    await pool!.query(queueDismissalsScript(SCHEMA));
     for (const [id, name] of Object.entries(NAMES)) {
       await pool!.query(`INSERT INTO ${SCHEMA}.staff_users (id, display_name) VALUES ($1, $2)`, [id, name]);
     }

@@ -79,6 +79,9 @@ export function queueStatusView(queueState: QueueStateWire | null | undefined): 
       return reason === "before_billing_start"
         ? { label: "Anterior al inicio de la app", tone: "neutral", icon: "archive", note: "Se factura en Siigo Nube", technical: null }
         : { label: "Sin fecha de finalización en Provet", tone: "warn", icon: "question", note: ASK_ADMIN, technical: null };
+    case "DESCARTADA":
+      // V3.2 — «Ya está en Siigo»: quién y cuándo vienen del servidor (`message`, `since`).
+      return { label: "Ya está en Siigo", tone: "neutral", icon: "archive", note: [message, sinceNote(queueState)].filter(Boolean).join(" · ") || null, technical: null };
     case "FACTURADO":
       return { label: "Facturada", tone: "ok", icon: "check", note: reason === "dian_pending" ? message : null, technical: reason === "legacy_history" || reason === "history_missing" ? technical : null };
     case "ERROR":
