@@ -36,19 +36,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * sin peticiones, sin bloqueo de edición y sin campos editables ni botón de emitir (esos viven en `QuickEditDrawer`,
  * que en el celular no se monta). El estado y los avisos del total salen de las mismas piezas que la tabla.
  */
-export function ConsultationReadOnlySummary({ row, isAdmin, onClose }: { row: ConsultationQueueRow | null; isAdmin: boolean; onClose: () => void }) {
+/** `mobile`: the phone cannot bill, so the footer says where to (the desktop view has the real buttons beside the eye). */
+export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onClose }: { row: ConsultationQueueRow | null; isAdmin: boolean; mobile?: boolean; onClose: () => void }) {
   return (
     <Drawer
       open={row !== null}
       title={row ? `Consulta #${row.id}` : ""}
       onClose={onClose}
       closeLabel="Volver a la cola"
-      footer={
+      footer={mobile ? (
         <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
           <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           Para facturar, abra esta consulta en un computador o una tablet.
         </p>
-      }
+      ) : undefined}
     >
       {row && (
         <>

@@ -7,6 +7,7 @@ import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { externalPairNotes } from "@/mappers/externalMatchView";
+import { QueueViewButton } from "./QueueViewButton";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
@@ -183,7 +184,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const readOnly = useIsReadOnlyViewport();
   const [viewId, setViewId] = useState<string | null>(null);
   const openDrawer = (id: string, focus?: RowFocus) => { try { onInvoiceClick?.(id, focus); } catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", id, err); } };
-  const viewRow = readOnly && viewId !== null ? rows.find((r) => r.id === viewId) ?? null : null;
+  const viewRow = viewId !== null ? rows.find((r) => r.id === viewId) ?? null : null;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
@@ -375,9 +376,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
                   <td className={`${TD} ${W.action} text-center`}>
-                    {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
-                      <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
-                    )}
+                    <div className="flex items-center justify-end gap-1.5">
+                      {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
+                        <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
+                      )}
+                      <QueueViewButton id={row.id} onView={setViewId} />
+                    </div>
                   </td>
                 </tr>
                 {busy && direct.state.phase === "confirming" && reading && <DirectConfirmStrip summary={reading.summary} colSpan={COLUMNS} />}
@@ -391,7 +395,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         {showEmpty && <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
       </div>
 
-      <ConsultationReadOnlySummary row={viewRow} isAdmin={isAdmin} onClose={() => setViewId(null)} />
+      <ConsultationReadOnlySummary row={viewRow} isAdmin={isAdmin} mobile={readOnly} onClose={() => setViewId(null)} />
 
       <Pagination
         page={page}

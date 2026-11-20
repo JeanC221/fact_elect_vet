@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { ConsultationQueue, countByQueueFilter, DateCell, DEFAULT_QUEUE_SORT, effectiveDate, filterByQueueFilter, finalizedDate, formatQueueDate, isOutsideCutoff, nextQueueSort, QUEUE_SORT_CHOICES } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { ConsultationReadOnlySummary } from "@/components/ConsultationReadOnlySummary";
+import { QueueViewButton } from "@/components/QueueViewButton";
 
 const SINCE = "2026-10-05T15:30:00.000Z"; // 10:30 Bogotá
 
@@ -498,5 +500,24 @@ describe("ConsultationQueue — vacío con fallo de conexión (429 en producció
   });
   it("sin connectionIssue el vacío «Todo facturado» sigue igual", () => {
     expect(html([], { isInitialLoading: false })).toContain("ya está facturado");
+  });
+});
+
+describe("«Ver consulta» (ojo) en el escritorio", () => {
+  it("cada fila de la tabla trae el botón con el número de consulta, también la que no se puede facturar", () => {
+    const markup = html([row("A", S("PENDIENTE", null, null)), row("B", S("ERROR", "unknown", "El resultado de la emisión no se pudo confirmar"))]);
+    for (const id of ["A", "B"]) expect(tr(markup, id)).toContain(`aria-label="Ver consulta #${id}"`);
+  });
+  it("el botón es de solo lectura: no emite, solo avisa cuál abrir", () => {
+    const markup = renderToStaticMarkup(createElement(QueueViewButton, { id: "17195", onView: () => {} }));
+    expect(markup).toContain('aria-label="Ver consulta #17195"');
+    expect(markup).toContain('title="Ver el detalle de la consulta"');
+    expect(markup).toContain('type="button"');
+  });
+  it("el cajón: en el celular dice que se factura en un computador; en el escritorio no", () => {
+    const r = row("X", S("FUERA_DE_CORTE", "before_billing_start", null));
+    const open = (mobile: boolean) => renderToStaticMarkup(createElement(ConsultationReadOnlySummary, { row: r, isAdmin: false, mobile, onClose: () => {} }));
+    expect(open(true)).toContain("Para facturar, abra esta consulta en un computador o una tablet.");
+    expect(open(false)).not.toContain("Para facturar, abra esta consulta");
   });
 });

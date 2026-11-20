@@ -43,7 +43,14 @@ const TODAY_CELLS = {
 
 function queueCells(rows: ConsultationQueueRow[], props: Record<string, unknown> = {}): string[] {
   const m = renderToStaticMarkup(createElement(ConsultationQueue, { rows, ...props }));
-  return m.split("<tr ").slice(2).map((c) => { const i = c.lastIndexOf("<td"); return c.slice(i, c.indexOf("</td>", i) + 5); });
+  return m.split("<tr ").slice(2).map((c) => { const i = c.lastIndexOf("<td"); return withoutEye(c.slice(i, c.indexOf("</td>", i) + 5)); });
+}
+
+/** The eye («Ver consulta», read-only) and its wrapper are newer than the capture: everything else in the cell stays pinned. */
+function withoutEye(cell: string): string {
+  return cell
+    .replace('<div class="flex items-center justify-end gap-1.5">', "")
+    .replace(/<button[^>]*aria-label="Ver consulta #[^"]*"[^>]*>.*?<\/button><\/div>/, "");
 }
 const TODAY_ROWS = (): ConsultationQueueRow[] => [
   queued("ok"), queued("edit", { queueState: { state: "EN_EDICION", reason: null, message: "x" } }), queued("nostate", { queueState: undefined }),
