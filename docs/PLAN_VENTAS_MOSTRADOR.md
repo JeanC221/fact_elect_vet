@@ -203,7 +203,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V0.2 | ✅ | 2026-11-20 | (respuestas de Jean, este plan) |
 | V0.3 | ✅ (aprobado por Jean) | 2026-11-20 | `0d8d824` |
 | V1.1 – V1.7 | ⬜ | | |
-| V2.1 – V2.7 | ⬜ | | |
+| V2.1 | 🟡 script listo (M11, `--dobles`); medición pendiente de Jean | 2026-11-20 | (este commit) |
+| V2.2 – V2.7 | ⬜ | | |
 | V3.1 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |

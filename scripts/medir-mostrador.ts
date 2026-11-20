@@ -29,7 +29,7 @@
  * PRESUPUESTO: tope de 60 llamadas a Provet (límite de /invoice/: 60/min; la medición espacia las páginas).
  *
  * Uso (PowerShell, desde la raíz, con credenciales de PRODUCCIÓN de Provet en `.env.local`):
- *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 [--nc --nc-dias=365] | Out-File -Encoding utf8 medicion-mostrador.txt
+ *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 [--nc --nc-dias=365] [--dobles] | Out-File -Encoding utf8 medicion-mostrador.txt
  * `medicion-*.txt` está en .gitignore. Después: borrar las credenciales de producción de `.env.local`.
  */
 
@@ -38,6 +38,8 @@ export {}; // módulo: sin esto sus constantes chocan con las de otros scripts (
 const TIMEOUT_MS = 30_000;
 const BUDGET = 60;
 const NC_BUDGET = 130; // solo con --nc
+const DOBLES_BUDGET = 40; // solo con --dobles
+const DOBLES_MAX_CONSULTATIONS = 400;
 const NC_MAX_ORIGINALS = 100;
 const PAGE = 50;
 const MAX_INVOICE_PAGES = 4;
@@ -168,6 +170,8 @@ async function main(): Promise<void> {
   const arg = (name: string): string | undefined => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
   const days = Number(arg("dias") ?? "5");
   const withNc = args.includes("--nc");
+  const withDobles = args.includes("--dobles");
+  let ncNotes: Rec[] | null = null;
   const ncDays = Number(arg("nc-dias") ?? "365");
   const wanted = (arg("numero") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!Number.isFinite(days) || days < 1 || days > 30) throw new Error("--dias debe estar entre 1 y 30.");
@@ -359,6 +363,7 @@ async function main(): Promise<void> {
     const ncSince = new Date(Date.now() - ncDays * DAY_MS).toISOString();
     const ncList = await getAll(`${base}/invoice/?credit_note__is=true&invoice_date__gte=${encodeURIComponent(ncSince)}&page_size=${PAGE}`, token, 8);
     const notes = ncList.rows.filter((i) => i.credit_note === true);
+    ncNotes = notes;
     L(`  Ventana ${ncDays} d · HTTP ${ncList.status} · NC leídas ${notes.length}${ncList.truncated ? " (TRUNCADO)" : ""} · estados: ${tally(notes.map((n) => str(n.status)))}`);
     L(`  Forma de credit_note_original_invoice: ${tally(notes.map((n) => shapeOf(n.credit_note_original_invoice)))}`);
     L(`  NC con consultation propia: ${notes.filter((n) => relId(n.consultation) !== null).length} · con original_consultation: ${pct(notes.filter((n) => relId(n.original_consultation) !== null).length, notes.length)}`);
@@ -385,6 +390,47 @@ async function main(): Promise<void> {
       const of = rowsOut.filter((r) => r.klass === k);
       L(`    ${k}: ${of.length} NC · con original_consultation ${of.filter((r) => r.hasOrigConsultation).length} · parciales ${of.filter((r) => r.partial === true).length} · totales ${of.filter((r) => r.partial === false).length}`);
     }
+    L("");
+  }
+
+  if (withDobles) {
+    budget += DOBLES_BUDGET;
+    L("## M11 — ¿Consultas con dos o más facturas Finalized (no NC)?");
+    const byConsultation = (rows: Rec[]): Map<string, Rec[]> => {
+      const m = new Map<string, Rec[]>();
+      for (const inv of rows) {
+        const c = relId(inv.consultation);
+        if (inv.credit_note === true || c === null) continue;
+        m.set(c, [...(m.get(c) ?? []), inv]);
+      }
+      return m;
+    };
+    const sample = byConsultation(invoices);
+    const sampleDup = [...sample].filter(([, r]) => r.length > 1);
+    L(`  (a) Muestra de M1: ${sample.size} consultas con factura Finalized · con 2 o más: ${sampleDup.length}`);
+    for (const [c, r] of sampleDup.slice(0, 10)) L(`      consulta ${c} → ${r.length} facturas · totales ${r.map((x) => str(x.total_with_vat)).join(" / ")} · fechas ${r.map((x) => str(x.invoice_date).slice(0, 10)).join(" / ")}`);
+    if (ncNotes === null) {
+      const ncSince = new Date(Date.now() - ncDays * DAY_MS).toISOString();
+      const l = await getAll(`${base}/invoice/?credit_note__is=true&invoice_date__gte=${encodeURIComponent(ncSince)}&page_size=${PAGE}`, token, 8);
+      ncNotes = l.rows.filter((i) => i.credit_note === true);
+      L(`  NC leídas (${ncDays} d): ${ncNotes.length}${l.truncated ? " (TRUNCADO)" : ""} · HTTP ${l.status}`);
+    }
+    const consIds = [...new Set(ncNotes.map((n) => relId(n.original_consultation)).filter((v): v is string => v !== null))].slice(0, DOBLES_MAX_CONSULTATIONS);
+    L(`  (b) NC con original_consultation: ${pct(ncNotes.filter((n) => relId(n.original_consultation) !== null).length, ncNotes.length)} · consultas distintas ${consIds.length}`);
+    const fromNc: Rec[] = [];
+    let ncBatchProblems = 0;
+    for (let i = 0; i < consIds.length; i += PAGE) {
+      const r = await getAll(`${base}/invoice/?consultation__in=${consIds.slice(i, i + PAGE).join(",")}&status__is=3&page_size=${PAGE}`, token, 3);
+      if (r.truncated || r.status !== 200) ncBatchProblems++;
+      fromNc.push(...r.rows);
+    }
+    const grouped = byConsultation(fromNc);
+    const dup = [...grouped].filter(([, r]) => r.length > 1);
+    const dist = tally([...grouped.values()].map((r) => String(r.length)));
+    L(`      consultas con factura Finalized: ${grouped.size}/${consIds.length} · facturas por consulta: ${dist} · lotes truncados o con error: ${ncBatchProblems}`);
+    L(`      consultas con 2 o más Finalized (no NC): ${dup.length}`);
+    for (const [c, r] of dup.slice(0, 10)) L(`        consulta ${c} → ${r.length} facturas · fechas ${r.map((x) => str(x.invoice_date).slice(0, 10)).join(" / ")} · totales ${r.map((x) => str(x.total_with_vat)).join(" / ")} · números ${r.map((x) => str(x.invoice_number)).join(" / ")}`);
+    L(`  Veredicto: ${sampleDup.length + dup.length > 0 ? "EXISTEN consultas con 2+ Finalized: V2.2 necesita el bloqueo en español." : "0 casos en las dos fuentes: sin evidencia para V2.2; el bloqueo queda como defensa documentada (Evidence gate), no se programa un guard sin caso."}`);
     L("");
   }
 

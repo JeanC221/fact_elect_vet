@@ -1908,6 +1908,9 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V2.1 🟡 script listo, medición pendiente de Jean (2026-11-20)
+- `scripts/medir-mostrador.ts` (400 → 446 líneas; scripts fuera del límite de 150) gana **M11** con `--dobles`: (a) consultas con 2+ facturas Finalized no-NC en la muestra de M1; (b) consultas citadas por las NC (`original_consultation`) leídas con `GET /invoice/?consultation__in=…&status__is=3` en lotes de 50, con distribución de facturas por consulta y veredicto para V2.2. Solo GET; presupuesto +40 llamadas; reusa la lista de NC de `--nc` si se pasó. Sin cifras de producción todavía. Gates: `tsc`, `vitest` (6309 ✔), `next build`.
+- **Jean:** `npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --nc --nc-dias=365 --dobles | Out-File -Encoding utf8 medicion-mostrador.txt` y pegar la sección M11. V2.2 (Opus) queda bloqueada hasta leer ese resultado.
 ### Plan V · V0.3 ✅ (2026-11-20)
 - Mockup `24-cola-ventas.html` aprobado por Jean con M-1…M-4 (Listas por facturar; sin ojo en Listas; tipo en las dos clases; «Cola de facturas»). Solo documentación. Siguiente en el orden del plan: **V2.1 (Sonnet)** script de medición (lo corre Jean); en paralelo posible **V2.3 (Opus)**, que solo depende de V0.1.
 ### Plan V · V0.1 ✅ (2026-11-20)
