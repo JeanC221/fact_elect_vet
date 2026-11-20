@@ -3,7 +3,7 @@ import type { ProvetConsultationRaw, ProvetClientRaw, ProvetPatientRaw, ProvetIn
 import type { ConsultationQueueRow, ProvetStatus, QueueCustomer, QuickEditItem } from "@/mappers/consultationQueue";
 import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
-import { findFullReversal } from "@/mappers/partialCreditNote";
+import { findFullReversal } from "@/mappers/creditNoteReversal";
 import { isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
 import { parseFinalizedAt } from "@/mappers/billingCutoff";
 import { consultationRowRef, invoicesByConsultation } from "@/mappers/queueRowKey";

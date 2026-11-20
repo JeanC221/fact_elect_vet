@@ -5,7 +5,7 @@ import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
-import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
+import { findFullReversal, invoiceIdOf } from "@/mappers/creditNoteReversal";
 import { extractId } from "@/mappers/provetToQueue";
 import {
   generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,

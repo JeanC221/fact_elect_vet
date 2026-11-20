@@ -2,7 +2,6 @@ import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
 import { DocumentKeyError, rowKeyFromInvoice, type DocumentKey } from "@/mappers/documentKey";
 import { OUTSIDE_APP_MESSAGE } from "@/mappers/creditNoteOutsideApp";
-import { invoiceIdOf } from "@/mappers/partialCreditNote";
 
 /**
  * V8.3 — the credit note → original invoice link, on the code side. Provet
@@ -21,6 +20,9 @@ export type CreditNoteOriginal =
   | { kind: "counter_sale"; original: ProvetInvoiceRaw; documentKey: DocumentKey; consultationId: null }
   | { kind: "credit_note"; original: ProvetInvoiceRaw }
   | { kind: "unresolved"; originalInvoiceId: string | null; message: string };
+
+/** Provet's id of an invoice (V8.4: lives here so the NC modules import no cycle). */
+export const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
 
 export const originalInvoiceIdOf = (nc: ProvetInvoiceRaw): string | null =>
   nc.credit_note ? extractId(nc.credit_note_original_invoice) : null;

@@ -356,7 +356,7 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
 export interface RecordPartialCreditNoteInput {
   /** M.2b — the attempt that sent the credit note: `closeCreditNoteClaim` is fenced on it. */
   attempt: CreditNoteAttempt;
-  /** Re-derived from Provet by the route (`analysis.consultationId`). */
+  /** The original's invoice number (D-1), re-derived from Provet by the route (V8.4). */
   consultationId: string;
   /** The Siigo invoice the credit note was issued against (`payload.invoice`). */
   siigoInvoiceId: string;

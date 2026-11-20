@@ -4,9 +4,11 @@ import { z } from "zod";
 import { unitPriceOf } from "@/mappers/creditNote";
 import { analyzeProvetCreditNote, PARTIAL_ALLOWED_DIAN_REASONS } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
+import { indexInvoicesById, originalInvoiceIdOf, resolveCreditNoteOriginal } from "@/mappers/creditNoteOriginal";
 import { toCents } from "@/schemas/provet";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { fetchCreditNotes, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import {
   generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
@@ -95,7 +97,9 @@ const notStartedTimeBudget = () =>
  *     same pure rules the queue uses (`analyzeProvetCreditNote`);
  *   - the payload's lines and amounts must match that analysis to the cent;
  *   - the Siigo invoice it references must be the one `invoice_claims` pins
- *     for the consultation (checked under the shared row lock);
+ *     for the original's number (checked under the shared row lock). V8.4:
+ *     the original is the invoice the NC's `credit_note_original_invoice`
+ *     names, consultation or counter sale; its 11-digit number is the key (D-1);
  *   - cumulative credit against that invoice may not exceed it.
  *
  * A FULL reversal is refused here on purpose: it goes through the existing
@@ -143,26 +147,35 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   // --- Re-derive the credit note from Provet ---------------------------------
   let analysis;
   let invoiceTotalCents: number;
+  /** V8.4 — the original's invoice number (D-1): the key of its `invoice_claims` row, the NC claim and history. */
+  let documentKey: string;
   // Task 2.5 — every read consumes the request deadline (§H 1.9).
   try {
     const token = await getProvetAccessToken(deadline);
-    // Task 2.9 — not the whole of `/invoice/` any more: every credit note
-    // (unwindowed, `credit_note__is=true`) plus the consultation's own
-    // invoices (`consultation__is`). Both fetchers filter client-side, so a
-    // Provet that ignored either filter returns the same sets. A lookup that
-    // fails throws (→ 502/503 below); only a COMPLETE credit-note list that
-    // lacks this id is a 404.
+    // Task 2.9 — not the whole of `/invoice/`: every credit note (unwindowed,
+    // `credit_note__is=true`, filtered client-side) and, V8.4, the ONE original
+    // its `credit_note_original_invoice` names, read by id (`GET /invoice/{id}/`,
+    // V8.3) — never by `original_consultation`, which a counter sale's NC lacks
+    // (H-14). A lookup that fails throws (→ 502/503 below); only a COMPLETE
+    // credit-note list that lacks this id is a 404.
     const creditNote = (await fetchCreditNotes(token, deadline)).find((i) => (extractId(i.url) ?? i.id) === provetCreditNoteId);
     if (!creditNote) return fail(404, "credit_note_not_found", `No se encontró en Provet la nota crédito #${provetCreditNoteId}.`);
-    const consultationId = extractId(creditNote.original_consultation);
-    const ordinary = consultationId ? (await fetchInvoicesForConsultation(consultationId, token, deadline)).filter((i) => !i.credit_note) : [];
-    const originalInvoice = ordinary.length === 1 ? ordinary[0] : null;
-    const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
-    const rows = await fetchInvoiceRowsForInvoices(rowIds, token, deadline);
+    const originals = await fetchInvoicesByIdOneByOne([originalInvoiceIdOf(creditNote)], token, deadline);
+    const link = resolveCreditNoteOriginal(creditNote, indexInvoicesById(originals));
+    // An unread, unfinished or numberless original, or an NC of an NC (Q7: manual, outside the app): refused before any claim.
+    if (link.kind === "unresolved") return fail(409, "credit_note_invalid", link.message);
+    if (link.kind === "credit_note") {
+      return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: revierte otra nota crédito. Ese caso se resuelve a mano, fuera de la app.`);
+    }
+    documentKey = link.documentKey;
+    const originalInvoice = link.original;
+    const rows = await fetchInvoiceRowsForInvoices([provetCreditNoteId, extractId(originalInvoice.url) ?? originalInvoice.id], token, deadline);
     analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
     // F-05 — a missing total is refused by the analysis (`missing_total`) before this value is used.
-    invoiceTotalCents = originalInvoice?.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
+    invoiceTotalCents = originalInvoice.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
+    // V8.4 — a link whose id is not numeric is the NC's own defect, not a Provet outage.
+    if (err instanceof ProvetApiError && err.code === "invalid_invoice_id") return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: ${err.message} Revísela en Provet.`);
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
     }
@@ -210,7 +223,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
         actor_role: guard.payload.admin ? "admin" : "employee",
         actor_user_id: actorUserId,
         code: write,
-        consultation_id: analysis.consultationId,
+        consultation_id: documentKey,
         document_id: documentId,
         related_id: provetCreditNoteId,
         vercel_id: req.headers.get("x-vercel-id"),
@@ -230,7 +243,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs()) < MIN_POST_TIMEOUT_MS) return notStartedTimeBudget();
     attempt = await acquireCreditNoteClaim({
       provetCreditNoteId,
-      consultationId: analysis.consultationId,
+      consultationId: documentKey,
       siigoInvoiceId: payload.invoice,
       dianReason: payload.reason,
       idempotencyKey,
@@ -272,7 +285,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // M.2b — a fence miss is still a 200 with the document: it exists.
     const { fenceMiss, ...history } = await recordPartialCreditNote({
       attempt: claimed,
-      consultationId: analysis.consultationId,
+      consultationId: documentKey,
       siigoInvoiceId: payload.invoice,
       response,
       actorUserId,

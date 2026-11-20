@@ -185,11 +185,38 @@ describe("V8.3 — the NC is linked to its original by credit_note_original_invo
     expect(item).toMatchObject({ provetCreditNoteId: "70", documentKey: SALE_KEY, originKind: "counter_sale", consultationId: null });
   });
 
-  it("until V8.4 (lines per invoice) a counter-sale NC is shown as invalid, loudly, never dropped nor emitted", () => {
-    for (const invoiceClaims of [[], [{ consultationId: SALE_KEY, status: "emitted", invoiceId: "GUID-51" }]]) {
-      const item = only(input({ invoices: [SALE, saleNc()], invoiceClaims }));
-      expect(item).toMatchObject({ state: "invalid", originKind: "counter_sale", documentKey: SALE_KEY, lines: [] });
-    }
+  describe("V8.4 — lines and full reversal per invoice, so a counter sale's NC is analysed like a consultation's", () => {
+    const SALE_ROWS = [
+      row({ url: `${B}/invoicerow/511/`, invoice: `${B}/invoice/51/`, item: `${B}/item/11/`, sum_total: 25 }),
+      row({ url: `${B}/invoicerow/512/`, invoice: `${B}/invoice/51/`, item: `${B}/item/12/`, sum_total: 15 }),
+    ];
+    const saleNcRow = (id: number, credited: number, sum: number) =>
+      row({ url: `${B}/invoicerow/${id}/`, invoice: `${B}/invoice/70/`, item: `${B}/item/99/`, quantity: -1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/${credited}/` });
+    const claim = [{ consultationId: SALE_KEY, status: "emitted", invoiceId: "GUID-51" }];
+
+    it("emitted sale + partial NC (H-17: 1 row, credited_invoicerow) → ready, with the credited line", () => {
+      const item = only(input({ invoices: [SALE, saleNc({ total_with_vat: -25 })], rows: [...SALE_ROWS, saleNcRow(701, 511, -25)], invoiceClaims: claim }));
+      expect(item).toMatchObject({ state: "ready", originKind: "counter_sale", documentKey: SALE_KEY, consultationId: null, siigoInvoiceId: "GUID-51", totalCents: 2500 });
+      expect(item.lines).toEqual([expect.objectContaining({ creditedRowId: "511", itemCode: "11", lineTotal: 25 })]);
+    });
+
+    it("§8.2 per invoice: a full reversal of a sale the app never invoiced is not a queue item", () => {
+      const rows = [...SALE_ROWS, saleNcRow(701, 511, -25), saleNcRow(702, 512, -15)];
+      expect(buildCreditNoteQueue(input({ invoices: [SALE, saleNc()], rows, invoiceClaims: [] }))).toEqual([]);
+      expect(only(input({ invoices: [SALE, saleNc()], rows, invoiceClaims: claim })).state).toBe("full_reversal");
+    });
+
+    it("the sum of two partial NC of the same sale reaches its total → §8.2, not a queue item", () => {
+      const second = saleNc({ id: 72, url: `${B}/invoice/72/`, total_with_vat: -15 });
+      const rows = [...SALE_ROWS, saleNcRow(701, 511, -25), row({ url: `${B}/invoicerow/721/`, invoice: `${B}/invoice/72/`, quantity: -1, sum_total: -15, credited_invoicerow: `${B}/invoicerow/512/` })];
+      expect(buildCreditNoteQueue(input({ invoices: [SALE, saleNc({ total_with_vat: -25 }), second], rows, invoiceClaims: [] }))).toEqual([]);
+    });
+
+    it("a sale NC crediting a row of ANOTHER invoice stays invalid, loudly (H-17: the URL target was not verified)", () => {
+      const item = only(input({ invoices: [SALE, saleNc({ total_with_vat: -100 })], rows: [...SALE_ROWS, ...ROWS, saleNcRow(701, 501, -100)], invoiceClaims: claim }));
+      expect(item).toMatchObject({ state: "invalid", originKind: "counter_sale", lines: [] });
+      expect(item.message).toMatch(/fila 501.*factura #51/);
+    });
   });
 
   it("an annulled claim on the sale's number excludes its NC, as for a consultation", () => {

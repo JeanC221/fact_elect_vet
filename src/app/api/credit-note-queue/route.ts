@@ -89,10 +89,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const byId = indexInvoicesById([...allCreditNotes, ...ordinaries, ...detailed]);
     // Corte C — rows only for what the queue can still list: the credit notes
     // that survive the row-free exclusions, every other credit note of the same
-    // consultation (`findFullReversal` sums them all) and their originals.
+    // ORIGINAL (V8.4: `findFullReversalOfInvoice` sums them all, by the NC's link) and their originals.
     const listed = inScope.filter((i) => creditNoteToAnalyse(i, byId, claimInputs) !== null);
-    const listedConsultations = new Set(listed.map((i) => extractId(i.original_consultation)).filter((id): id is string => id !== null));
-    const creditNotes = allCreditNotes.filter((i) => listed.includes(i) || listedConsultations.has(extractId(i.original_consultation) ?? ""));
+    const listedOriginals = new Set(listed.map(originalInvoiceIdOf).filter((id): id is string => id !== null));
+    const creditNotes = allCreditNotes.filter((i) => listed.includes(i) || listedOriginals.has(originalInvoiceIdOf(i) ?? ""));
     const originalIds = new Set(creditNotes.map(originalInvoiceIdOf));
     const originals = [...byId.values()].filter((i) => !creditNotes.includes(i) && originalIds.has(extractId(i.url) ?? i.id));
     const invoices = [...creditNotes, ...originals];

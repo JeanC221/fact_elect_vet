@@ -12,11 +12,8 @@ import {
   type CreditNoteOriginal,
   type CreditNoteOriginKind,
 } from "@/mappers/creditNoteOriginal";
-import {
-  analyzeProvetCreditNote,
-  findFullReversal,
-  type PartialCreditLine,
-} from "@/mappers/partialCreditNote";
+import { analyzeProvetCreditNote, type PartialCreditLine } from "@/mappers/partialCreditNote";
+import { findFullReversalOfInvoice } from "@/mappers/creditNoteReversal";
 
 /**
  * C-19 — the credit-note queue: every Provet credit note that still needs a
@@ -149,8 +146,8 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       : ({ kind: "invalid", message: link.kind === "unresolved" ? link.message : "" } as const);
 
     // §8.2 — before any invoice exists, a full reversal (single note or the
-    // sum of several) is "no sale": not a queue item. (Per invoice for a counter sale: V8.4.)
-    if (resolved && !invoiceClaim && (analysis.kind === "full" || (consultationId && findFullReversal(consultationId, input.invoices, input.rows)))) continue;
+    // sum of several) is "no sale": not a queue item. V8.4: per invoice, by the NC's link.
+    if (resolved && !invoiceClaim && (analysis.kind === "full" || findFullReversalOfInvoice(resolved.original, input.invoices, input.rows))) continue;
 
     const businessDaysPending = detectedAt ? businessDaysElapsed(new Date(detectedAt), input.now) : null;
     const base = {

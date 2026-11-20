@@ -10,8 +10,8 @@ import { assertCreditNoteAllowedByPaymentMode } from "@/services/creditModeBlock
  * second invoice being stamped for the same consultation, and it is NOT
  * touched — no column, no PK, no `ON CONFLICT` change.
  *
- * Natural key: the Provet credit-note id. One consultation can carry more than
- * one credit note, and a credit note has `consultation: null` in Provet.
+ * Natural key: the Provet credit-note id. One invoice can carry more than one
+ * credit note. V8.4: `original_consultation_id` holds the ORIGINAL's invoice number (D-1, no column renamed).
  *
  * ## The one shared mutex
  *
@@ -45,8 +45,7 @@ import { assertCreditNoteAllowedByPaymentMode } from "@/services/creditModeBlock
  *   annulled — reserved for parity with invoice_claims; re-claimable. No
  *              code path sets it today.
  *
- * Statuses are plain `text` with no CHECK (`docs/sql/SQL_C19_credit_note_claims.sql`),
- * so `rejected` needs no DDL.
+ * Statuses are plain `text` with no CHECK (`SQL_C19_credit_note_claims.sql`): `rejected` needs no DDL.
  */
 export type CreditNoteClaimStatus = "pending" | "resolved" | "unknown" | "rejected" | "annulled";
 
@@ -110,12 +109,12 @@ export class CreditNotePreconditionError extends Error {
   ) {
     super(
       reason === "no_invoice"
-        ? `Emita primero la factura de la consulta #${consultationId}. La nota crédito referencia una factura que todavía no existe en Siigo.`
+        ? `Emita primero la factura ${consultationId}. La nota crédito referencia una factura que todavía no existe en Siigo.`
         : reason === "invoice_mismatch"
-          ? `La factura indicada no es la factura vigente de la consulta #${consultationId} en esta app. Recargue antes de emitir la nota crédito.`
+          ? `La factura de Siigo indicada no es la que la app emitió para la factura ${consultationId}. Recargue antes de emitir la nota crédito.`
           : invoiceClaimStatus === "annulling" || invoiceClaimStatus === "annulled"
-            ? `La factura de la consulta #${consultationId} está anulada o en anulación (botón Anular). No se emite una nota crédito parcial sobre ella.`
-            : `La factura de la consulta #${consultationId} no está confirmada como emitida (estado: ${invoiceClaimStatus}). Resuélvalo en el panel de Emisiones Bloqueadas antes de emitir la nota crédito.`,
+            ? `La factura ${consultationId} está anulada o en anulación (botón Anular). No se emite una nota crédito parcial sobre ella.`
+            : `La factura ${consultationId} no está confirmada como emitida (estado: ${invoiceClaimStatus}). Resuélvalo en el panel de Emisiones Bloqueadas antes de emitir la nota crédito.`,
     );
     this.name = "CreditNotePreconditionError";
   }
@@ -158,6 +157,7 @@ export class CreditNoteExceedsInvoiceError extends Error {
 
 export interface AcquireCreditNoteClaimInput {
   provetCreditNoteId: string;
+  /** V8.4 — the original's invoice number (D-1), as in `invoice_claims.consultation_id` since V2.3. */
   consultationId: string;
   siigoInvoiceId: string;
   dianReason: number;
@@ -466,7 +466,7 @@ export async function releaseCreditNoteClaim(attempt: CreditNoteAttempt): Promis
   return Boolean(result.rowCount);
 }
 
-/** Every claim, for the queue (which must know which Provet credit notes are already done). */
+/** Every claim, for the queue. */
 export async function listCreditNoteClaims(): Promise<CreditNoteClaim[]> {
   const result = await getPool().query<CreditNoteClaimRow>(`SELECT ${COLUMNS} FROM credit_note_claims ORDER BY claimed_at ASC`);
   return result.rows.map(rowToClaim);
