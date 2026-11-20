@@ -20,6 +20,9 @@
  *       ¿no tienen filas de verdad (`GET /invoice/{id}/` → `invoice_row`) o el filtro no las devolvió?
  *   M10 (solo con --nc) Notas crédito de Provet: ¿de qué clase es su factura original (consulta / venta de mostrador)?
  *       ¿traen `original_consultation`? ¿totales o parciales? Lee cada original con `GET /invoice/{id}/` (≤ 100).
+ *   V8.1 (con --nc) NC de venta de mostrador: ¿las parciales traen `credited_invoicerow` en sus filas y apuntan a filas
+ *       de la original? ¿Qué son las NC cuya original es otra NC (estado, signo, enlaces)? Con --siigo además: ¿cuántas
+ *       tienen NC en Siigo? (solo GET /v1/credit-notes; cruce heurístico por importe y fecha).
  *   M9  Solo ventas de mostrador, en un lote aparte (sin las facturas de hospitalización de 50–255 filas que
  *       saturan el lote de M8): cobertura de filas y ¿Σ sum_total = total_with_vat?
  *
@@ -29,7 +32,7 @@
  * PRESUPUESTO: tope de 60 llamadas a Provet (límite de /invoice/: 60/min; la medición espacia las páginas).
  *
  * Uso (PowerShell, desde la raíz, con credenciales de PRODUCCIÓN de Provet en `.env.local`):
- *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 [--nc --nc-dias=365] [--dobles] | Out-File -Encoding utf8 medicion-mostrador.txt
+ *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 [--nc --nc-dias=365 [--siigo]] [--dobles] | Out-File -Encoding utf8 medicion-mostrador.txt
  * `medicion-*.txt` está en .gitignore. Después: borrar las credenciales de producción de `.env.local`.
  */
 
@@ -39,6 +42,7 @@ const TIMEOUT_MS = 30_000;
 const BUDGET = 60;
 const NC_BUDGET = 130; // solo con --nc
 const DOBLES_BUDGET = 40; // solo con --dobles
+const V81_BUDGET = 40; // V8.1: ≤ 4 parciales × 2 lecturas + margen (se suma al de --nc)
 const DOBLES_MAX_CONSULTATIONS = 400;
 const NC_MAX_ORIGINALS = 100;
 const PAGE = 50;
@@ -162,6 +166,118 @@ const numberFields = (inv: Rec): { number: string; prefix: string; joined: strin
 };
 
 // ---------------------------------------------------------------------------
+// V8.1 — detalle de las NC de venta de mostrador y de las NC de NC (con --nc; Siigo solo con --siigo)
+// ---------------------------------------------------------------------------
+
+interface NcRow {
+  note: Rec;
+  orig: Rec | null;
+  klass: string;
+  hasOrigConsultation: boolean;
+  partial: boolean | null;
+}
+
+const cents = (v: unknown): number | null => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Math.abs(Number(v)) * 100));
+const day = (v: unknown): string => str(v).slice(0, 10);
+
+/** Filas de una factura: `invoice_row` embebido en `GET /invoice/{id}/` (el lote de /invoicerow/ se trunca, medido en M8). */
+async function rowsOfInvoice(base: string, token: string, id: string): Promise<{ status: number; rows: Rec[] | null }> {
+  const r = await get(`${base}/invoice/${id}/`, token);
+  const embedded = isRec(r.json) ? r.json.invoice_row : undefined;
+  return { status: r.status, rows: Array.isArray(embedded) ? embedded.filter(isRec) : null };
+}
+
+async function siigoNcs(sinceIso: string): Promise<{ ref: string; date: string; cents: number }[]> {
+  const { siigoApiBaseUrl } = await import("../src/services/siigoConfig");
+  const env = (n: string): string => requireEnv(n);
+  const partnerId = env("SIIGO_PARTNER_ID");
+  const auth = await fetch(`${siigoApiBaseUrl()}/auth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Partner-Id": partnerId },
+    body: JSON.stringify({ username: env("SIIGO_USERNAME"), access_key: env("SIIGO_ACCESS_KEY") }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const token = auth.ok ? ((await auth.json()) as { access_token?: string }).access_token : undefined;
+  if (!token) throw new Error(`POST /auth de Siigo: HTTP ${auth.status}.`);
+  const found: { ref: string; date: string; cents: number }[] = [];
+  const end = new Date(Date.now() + DAY_MS).toISOString().slice(0, 10);
+  for (let page = 1; page <= 40; page++) {
+    if (page > 1) await sleep(1_000);
+    const res = await fetch(`${siigoApiBaseUrl()}/v1/credit-notes?created_start=${sinceIso.slice(0, 10)}&created_end=${end}&page=${page}&page_size=100`, {
+      headers: { Accept: "application/json", "Partner-Id": partnerId, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status !== 200) throw new Error(`Siigo GET /v1/credit-notes página ${page}: HTTP ${res.status}.`);
+    const body: unknown = await res.json();
+    const results = isRec(body) && Array.isArray(body.results) ? body.results.filter(isRec) : [];
+    for (const n of results) {
+      const c = cents(n.total);
+      if (c !== null) found.push({ ref: str(n.name ?? n.id), date: day(n.date), cents: c });
+    }
+    if (results.length < 100) break;
+  }
+  return found;
+}
+
+async function v81(base: string, token: string, rows: NcRow[], withSiigo: boolean, ncDays: number): Promise<void> {
+  budget += V81_BUDGET;
+  const sales = rows.filter((r) => r.klass === "venta de mostrador");
+  const ncOfNc = rows.filter((r) => r.klass === "nota crédito");
+  L("## V8.1 — NC de venta de mostrador, NC de NC y NC en Siigo");
+
+  L(`  (a) NC de venta de mostrador: ${sales.length} (${sales.filter((r) => r.partial === true).length} parciales, ${sales.filter((r) => r.partial === false).length} totales)`);
+  for (const r of sales.filter((x) => x.partial === true)) {
+    const nid = str(r.note.id);
+    const got = await rowsOfInvoice(base, token, nid);
+    const credited = got.rows?.filter((x) => relId(x.credited_invoicerow) !== null).length ?? 0;
+    const origRows = r.orig ? relId(r.orig.id) : null;
+    const orig = origRows ? await rowsOfInvoice(base, token, origRows) : { status: 0, rows: null };
+    const origIds = new Set((orig.rows ?? []).map((x) => str(x.id)).concat((orig.rows ?? []).map((x) => relId(x.url) ?? "")));
+    const pointing = (got.rows ?? []).filter((x) => origIds.has(relId(x.credited_invoicerow) ?? "∅")).length;
+    L(`    NC ${nid} · ${day(r.note.invoice_date)} · HTTP ${got.status} · filas ${got.rows?.length ?? "n/d"} · con credited_invoicerow ${credited} · apuntan a una fila de la original ${pointing} · original: HTTP ${orig.status}, filas ${orig.rows?.length ?? "n/d"}`);
+  }
+  const totals = sales.filter((r) => r.partial === false);
+  L(`    (las ${totals.length} totales no se leen fila a fila: la anulación total no depende de credited_invoicerow)`);
+
+  L(`  (b) NC cuya original es otra NC: ${ncOfNc.length}`);
+  for (const r of ncOfNc) {
+    const o = r.orig!;
+    const oOrigClass = relId(o.credit_note_original_invoice) ? "con enlace propio" : "sin enlace";
+    L(`    NC ${str(r.note.id)} (${day(r.note.invoice_date)}, estado ${str(r.note.status)}) → original NC ${str(o.id)} (${day(o.invoice_date)}, estado ${str(o.status)}, ${oOrigClass}) · total NC/original ${str(r.note.total_with_vat) === "" ? "n/d" : Math.sign(Number(r.note.total_with_vat))}/${Math.sign(Number(o.total_with_vat))} (signo) · original_consultation propia ${relId(r.note.original_consultation) !== null ? "sí" : "no"}, de la original ${relId(o.original_consultation) !== null ? "sí" : "no"}`);
+  }
+
+  L("  (c) NC de Provet con NC en Siigo (heurística: mismo importe al centavo y fecha a ≤ 15 d, uno a uno; «sin par» = sin par probable)");
+  if (!withSiigo) {
+    L("    No corrido: agregue --siigo (necesita SIIGO_* de producción; solo GET /v1/credit-notes).");
+    L("");
+    return;
+  }
+  const since = new Date(Date.now() - (ncDays + 15) * DAY_MS).toISOString();
+  const siigo = await siigoNcs(since);
+  const free = new Set(siigo.keys());
+  const paired = new Map<Rec, string>();
+  for (const r of [...rows].sort((a, b) => day(a.note.invoice_date).localeCompare(day(b.note.invoice_date)))) {
+    const c = cents(r.note.total_with_vat);
+    let best = -1;
+    let bestGap = Infinity;
+    for (const k of free) {
+      const gap = Math.abs(Date.parse(siigo[k].date) - Date.parse(day(r.note.invoice_date))) / DAY_MS;
+      if (c !== null && siigo[k].cents === c && gap <= 15 && gap < bestGap) [best, bestGap] = [k, gap];
+    }
+    if (best >= 0) {
+      free.delete(best);
+      paired.set(r.note, siigo[best].ref);
+    }
+  }
+  L(`    NC en Siigo leídas: ${siigo.length} · NC de Provet analizadas: ${rows.length} · con par probable: ${paired.size}`);
+  for (const [label, group] of [["venta de mostrador", sales], ["NC de NC", ncOfNc]] as const) {
+    L(`    ${label}: ${group.filter((r) => paired.has(r.note)).length}/${group.length} con par probable en Siigo`);
+    for (const r of group.filter((x) => !paired.has(x.note))) L(`      sin par: NC ${str(r.note.id)} · ${day(r.note.invoice_date)}`);
+  }
+  L("");
+}
+
+// ---------------------------------------------------------------------------
 // Medición
 // ---------------------------------------------------------------------------
 
@@ -171,6 +287,7 @@ async function main(): Promise<void> {
   const days = Number(arg("dias") ?? "5");
   const withNc = args.includes("--nc");
   const withDobles = args.includes("--dobles");
+  const withSiigo = args.includes("--siigo");
   let ncNotes: Rec[] | null = null;
   const ncDays = Number(arg("nc-dias") ?? "365");
   const wanted = (arg("numero") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -374,12 +491,14 @@ async function main(): Promise<void> {
       const r = await get(`${base}/invoice/${oid}/`, token);
       originals.set(oid, r.status === 200 && isRec(r.json) ? r.json : null);
     }
-    const rowsOut: { klass: string; hasOrigConsultation: boolean; partial: boolean | null }[] = notes.slice(0, NC_MAX_ORIGINALS).map((n) => {
+    const rowsOut: { note: Rec; orig: Rec | null; klass: string; hasOrigConsultation: boolean; partial: boolean | null }[] = notes.slice(0, NC_MAX_ORIGINALS).map((n) => {
       const oid = relId(n.credit_note_original_invoice);
       const orig = oid ? originals.get(oid) ?? null : null;
       const total = Math.abs(Number(n.total_with_vat));
       const origTotal = orig ? Math.abs(Number(orig.total_with_vat)) : NaN;
       return {
+        note: n,
+        orig,
         klass: !oid ? "sin enlace a la original" : orig === null ? "original no legible" : classify(orig),
         hasOrigConsultation: relId(n.original_consultation) !== null,
         partial: Number.isFinite(total) && Number.isFinite(origTotal) ? total !== origTotal : null,
@@ -391,6 +510,7 @@ async function main(): Promise<void> {
       L(`    ${k}: ${of.length} NC · con original_consultation ${of.filter((r) => r.hasOrigConsultation).length} · parciales ${of.filter((r) => r.partial === true).length} · totales ${of.filter((r) => r.partial === false).length}`);
     }
     L("");
+    await v81(base, token, rowsOut, withSiigo, ncDays);
   }
 
   if (withDobles) {

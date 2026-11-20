@@ -221,7 +221,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
-| V8.1 – V8.8 | ⬜ | | |
+| V8.1 | 🟡 script listo (`--nc --siigo`); **medición pendiente de Jean** (no ✅ hasta pegar la salida) | 2026-11-20 | (este commit) |
+| V8.2 – V8.8 | ⬜ | | |
 | VZ.1 – VZ.3 | ⬜ | | |
 
 (Al cerrar una tarea, `/subtarea` reemplaza su fila por una propia con ✅, fecha y commit.)

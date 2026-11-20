@@ -2004,6 +2004,10 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V8.1 🟡 script listo, medición pendiente de Jean (2026-11-20)
+- `scripts/medir-mostrador.ts` (446 → 566 líneas; es script, fuera del límite de 150) gana la sección **V8.1** bajo `--nc`: (a) de las NC de venta de mostrador, por cada parcial: filas de la NC (`GET /invoice/{id}/` → `invoice_row`), cuántas traen `credited_invoicerow` y cuántas apuntan a una fila de la original; (b) las NC cuya original es otra NC (estado, fecha, signo, enlaces, `original_consultation`); (c) con `--siigo`, cruce heurístico con `GET /v1/credit-notes` (mismo importe al centavo y fecha ≤ 15 d, uno a uno; «sin par» = sin par probable). Solo GET; no imprime nombres, documentos ni importes. Presupuesto +40 llamadas a Provet.
+- Comando (PowerShell, credenciales de producción de Provet y Siigo en `.env.local`): `npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=1 --nc --nc-dias=365 --siigo | Out-File -Encoding utf8 medicion-mostrador-v81.txt` (la salida queda fuera de git). Luego pegar la salida a Claude.
+- Gates: `tsc`, `vitest` (6468 ✔, 198 omitidos), `next build`. Sin guards ni cambios de emisión. **V8.2 y V8.3 no dependen de esta salida para empezar**; V8.7 sí usará (b).
 ### Plan V · V1.6 ✅ (2026-11-20) — no mergear hasta V8.4/V1.5
 - La cola muestra bajo el número de factura el tipo «Consulta» / «Venta de mostrador» (icono de tienda) y el ojo (resumen de solo lectura) lo dice en su cabecera; el paciente «—» de una venta no se repite. Gates: `tsc`, `vitest` (6468 ✔, 198 `.pg` omitidos), `next build`. Siguiente: **V1.5 (Opus, tras V8.5)**; en orden: V8.1–V8.5.
 ### Plan V · V1.4 ✅ (2026-11-20) — no mergear hasta V8.4/V1.5
