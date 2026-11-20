@@ -73,7 +73,7 @@ describe("provetInvoiceRowRawSchema — sum_total (C-17)", () => {
  * `null`; a non-numeric string still fails the page, as before.
  */
 describe("F-05 — no fabricated amounts or quantities", () => {
-  const invoice = { id: "5", status: "3" };
+  const invoice = { id: "5", status: "3", countersale: false };
   const rowBase = { invoice: "INV-1", item: "ITEM-1", name: "Consulta", sum_total: 100 };
 
   it("an invoice without totals reads null, never 0", () => {
@@ -107,5 +107,34 @@ describe("F-05 — no fabricated amounts or quantities", () => {
     expect(parsed.sum_vat).toBeNull();
     expect(parsed.vat_percentage).toBeNull();
     expect(parsed.price_with_vat).toBeNull();
+  });
+});
+
+/**
+ * V1.1 (docs/PLAN_VENTAS_MOSTRADOR.md, H-2) — `invoice.countersale` es un
+ * booleano medido en producción (2026-11-20: 159 Finalized = 111 consultas +
+ * 47 ventas de mostrador + 1 NC). La app decide «venta de mostrador» solo por
+ * él: si falta, no se asume `false` (una venta se vería como consulta sin
+ * enlace y se perdería de la cola): falla en voz alta.
+ */
+describe("V1.1 — countersale obligatorio en provetInvoiceRawSchema", () => {
+  const invoice = { id: "5", status: "3", consultation: null, countersale: true };
+
+  it("lee true y false tal cual", () => {
+    expect(provetInvoiceRawSchema.parse(invoice).countersale).toBe(true);
+    expect(provetInvoiceRawSchema.parse({ ...invoice, countersale: false }).countersale).toBe(false);
+  });
+
+  it("falla en voz alta si Provet no manda countersale", () => {
+    const { countersale: _omit, ...sin } = invoice;
+    expect(provetInvoiceRawSchema.safeParse(sin).success).toBe(false);
+  });
+
+  it.each([null, "true", 1, 0, ""])("falla si countersale no es booleano (%j)", (valor) => {
+    expect(provetInvoiceRawSchema.safeParse({ ...invoice, countersale: valor }).success).toBe(false);
+  });
+
+  it("sigue tolerando campos extra (passthrough)", () => {
+    expect(provetInvoiceRawSchema.parse({ ...invoice, campo_nuevo: 1 })).toMatchObject({ campo_nuevo: 1 });
   });
 });

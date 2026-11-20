@@ -51,7 +51,7 @@ const pat = (over: Partial<ProvetPatientRaw> = {}): ProvetPatientRaw => ({
 });
 const inv = (over: Partial<ProvetInvoiceRaw> = {}): ProvetInvoiceRaw => ({
   id: "901", url: null, status: "3", total: 80000, total_vat: 12797, total_with_vat: 92797,
-  consultation: "1", credit_note: false, original_consultation: null,
+  consultation: "1", credit_note: false, countersale: false, original_consultation: null,
   client: "CL-1", invoice_number: "11260000001", ...over,
 });
 
@@ -254,6 +254,7 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
     url: "https://api.provet.test/invoice/11/",
     consultation: "https://api.provet.test/consultation/8/",
     credit_note: false,
+    countersale: false,
     original_consultation: null,
     total: 2380.85,
     total_vat: 0,
@@ -264,6 +265,7 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
     url: "https://api.provet.test/invoice/12/",
     consultation: null,
     credit_note: true,
+    countersale: false,
     original_consultation: "https://api.provet.test/consultation/8/",
     total: 158.28,
     total_vat: 0,
@@ -386,6 +388,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
     url: "https://api.provet.test/invoice/5/",
     consultation: "https://api.provet.test/consultation/4/",
     credit_note: false,
+    countersale: false,
     original_consultation: null,
     total: 1697.77,
     total_vat: 1.27,
@@ -396,6 +399,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
     url: "https://api.provet.test/invoice/6/",
     consultation: null,
     credit_note: true,
+    countersale: false,
     original_consultation: "https://api.provet.test/consultation/4/",
     total: 125.0,
     total_vat: 0,
@@ -470,6 +474,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
       id: "I-5", url: "https://api.provet.test/invoice/5/",
       consultation: "https://api.provet.test/consultation/4/",
       credit_note: false,
+      countersale: false,
       original_consultation: "https://api.provet.test/consultation/99/",
       total: 1697.77, total_vat: 1.27, total_with_vat: 1699.04,
     });
@@ -541,7 +546,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
   const invoice15 = inv({
     id: "I-15", url: "https://api.provet.test/invoice/15/",
     consultation: "https://api.provet.test/consultation/9/",
-    credit_note: false, original_consultation: null,
+    credit_note: false, countersale: false, original_consultation: null,
     total: 115, total_vat: 0, total_with_vat: 115,
   });
   const creditNote16 = inv({
@@ -607,7 +612,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     const invoice27 = inv({
       id: "I-27", url: "https://api.provet.test/invoice/27/",
       consultation: "https://api.provet.test/consultation/18/",
-      credit_note: false, original_consultation: null,
+      credit_note: false, countersale: false, original_consultation: null,
       total: 75, total_vat: 0, total_with_vat: 75,
     });
     const paid = row({ url: "https://api.provet.test/invoicerow/87/", invoice: "https://api.provet.test/invoice/27/", item: "https://api.provet.test/item/40/", name: "Exam Consultation", quantity: 1, price_with_vat: 75, sum_total: 75 });
@@ -647,9 +652,9 @@ import { provetConsultationRawSchema, provetInvoiceRawSchema, provetInvoiceRowRa
 describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)", () => {
   const B = "https://p.test/api/0.1";
   const con10 = provetConsultationRawSchema.parse({ id: "10", url: `${B}/consultation/10/`, client: null, patients: [], created: "2026-09-20T10:00:00Z", finished: true });
-  const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false, invoice_number: "11260000018" });
+  const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false, countersale: false, invoice_number: "11260000018" });
   const r48 = provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "X", quantity: 0.1, sum_total: 24.11 });
-  const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true });
+  const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true, countersale: false });
   const ncRow = (sum: number) => provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "X", quantity: -0.1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/48/` });
 
   it("full native credit note → fullyReversed true (C-16 alone could not see it after C-18(a))", () => {

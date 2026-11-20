@@ -382,7 +382,7 @@ const validBody = { documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, c
 function provetInvoice(consultationId: string, totalWithVat: number) {
   return {
     id: ORDINARY_INVOICE_ID, url: null, status: "3", total: totalWithVat, total_vat: 0,
-    total_with_vat: totalWithVat, consultation: consultationId, credit_note: false,
+    total_with_vat: totalWithVat, consultation: consultationId, credit_note: false, countersale: false,
     original_consultation: null, client: null, invoice_number: DOCUMENT_KEY,
   };
 }
@@ -1709,7 +1709,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     function creditNoteInvoice(originalConsultationId: string) {
       return {
         id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
-        total_with_vat: -29.22, consultation: null, credit_note: true,
+        total_with_vat: -29.22, consultation: null, credit_note: true, countersale: false,
         original_consultation: originalConsultationId, client: null, invoice_number: null,
       };
     }
@@ -1782,8 +1782,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     // nothing is emitted, and the confirmation checkbox does not change that.
     describe("full reversal before invoicing (§8.2)", () => {
       const B = "https://p.test/api/0.1";
-      const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: DOCUMENT_KEY };
-      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
+      const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: DOCUMENT_KEY };
+      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, countersale: false, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
       const rows = (ncSum: number) => [
         { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/100/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
         { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/100/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
@@ -2020,7 +2020,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     const savedBaseUrl = process.env.PROVET_BASE_URL;
     const inv = (id: string, over: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw => ({
       id, url: `${PROVET_BASE}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
-      consultation: null, credit_note: false, original_consultation: null, client: null, invoice_number: null, ...over,
+      consultation: null, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: null, ...over,
     });
     const row = (id: string, invoiceId: string, sum: number, credited: string | null) => ({
       url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/100/`,

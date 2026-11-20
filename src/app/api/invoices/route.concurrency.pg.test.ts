@@ -217,7 +217,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
       {
         id: ORDINARY_INVOICE_ID, url: null, status: "3", total: 80000, total_vat: 0, total_with_vat: 80000,
-        consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: consultationId,
+        consultation: consultationId, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: consultationId,
       },
     ]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(async (ids) =>
@@ -378,7 +378,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
         {
           id: ORDINARY_INVOICE_ID, url: null, status: "3", total: 80000, total_vat: 0, total_with_vat: 80000,
-          consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: consultationId,
+          consultation: consultationId, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: consultationId,
           invoice_date: new Date(Date.now() - 86_400_000).toISOString(),
         },
       ]);

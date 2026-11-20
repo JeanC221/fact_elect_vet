@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V1.1 ✅ (2026-11-20) — `countersale` obligatorio en `provetInvoiceRawSchema`
+- **Qué:** `countersale: z.boolean()` sin `.catch` ni valor por defecto (`src/schemas/provetApi.ts`, 252 → 260 líneas; archivo de `src/schemas`, fuera del límite de 150). Falta o no booleano (`null`, `"true"`, `1`, `0`, `""`) ⇒ la página de `/invoice/` falla en voz alta (`parse_failed`); `passthrough` intacto. Medido H-2: 159/159 facturas Finalized lo traen.
+- **Fixtures existentes:** 40 fixtures de factura cruda en 16 archivos de test (y `pgRouteHarness`/`.pg`) ganan `countersale: false`; ninguna expectativa cambia.
+- **Pendiente (no inventado):** los datos de las 6 ventas reales ($174.100) no están en el repo (la salida de `medir-mostrador` queda fuera de git). Se anonimizan en V1.3/V1.7 cuando Jean los pegue.
+- **Refresco:** sin dato nuevo en pantalla.
+- **Tests:** `provetApi.test.ts` (+8: true/false verbatim, falta ⇒ falla, 5 no booleanos ⇒ falla, passthrough). RED confirmado (6 fallos) antes de implementar.
+- **Gates:** `tsc` limpio · `vitest` 6426 ✔ (198 omitidos: `.pg`) · `next build` ok.
+- **Evidence gate:** no es guard de emisión (esquema de lectura); fallo en voz alta exigido por el plan y por la «Tolerance contract».
+
 #### V2.7 ✅ (2026-11-20) — historial: venta de mostrador emitida aparece y se anula
 - **Qué:** `buildInvoiceHistory` (`invoiceHistory.ts`, 485 → 485 líneas, una línea cambiada): una entrada con snapshot, sin `patientName` y sin fila en vivo muestra paciente «—» (una venta no tiene paciente) en vez de «Paciente desconocido»; sin snapshot sigue «Paciente desconocido». El resto ya cubierto por V2.3: la entrada se guarda con el número de factura (`consultation_id`), se une a la cola por clave (`row.id`) y `POST /api/credit-notes` (H-15) no lee la consulta.
 - **Refresco:** sin dato nuevo en pantalla; mismas cargas del historial tras emitir/anular.
@@ -1962,6 +1971,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V1.1 ✅ (2026-11-20)
+- `countersale` booleano obligatorio en `provetInvoiceRawSchema` (falta o no booleano ⇒ falla); 40 fixtures de test ganan `countersale: false`. Gates: `tsc`, `vitest` (6426 ✔), `next build`. Fixtures de las 6 ventas reales pendientes (se toman en V1.3/V1.7). Siguiente: **V1.2 (Sonnet)**.
 ### Plan V · V2.7 ✅ (2026-11-20) — no mergear hasta V8.4
 - El historial muestra una venta de mostrador emitida con paciente «—» y la anula con la clave de la factura (el camino ya estaba abierto desde V2.3; 5 tests lo fijan). Gates: `tsc`, `vitest` (6418 ✔), `next build`. Siguiente: V3.1 (Opus) o V1.1 según el orden global.
 ### Plan V · V2.6 ✅ (2026-11-20) — no mergear hasta V8.4

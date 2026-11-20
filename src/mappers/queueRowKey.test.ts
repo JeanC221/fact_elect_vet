@@ -10,7 +10,7 @@ const N2 = "11260000102";
 
 const inv = (over: Partial<ProvetInvoiceRaw> = {}): ProvetInvoiceRaw => ({
   id: "501", url: "https://api.provet.test/invoice/501/", status: "3", total: 100, total_vat: 19, total_with_vat: 119,
-  consultation: "https://api.provet.test/consultation/17219/", credit_note: false, original_consultation: null,
+  consultation: "https://api.provet.test/consultation/17219/", credit_note: false, countersale: false, original_consultation: null,
   client: "https://api.provet.test/client/9/", invoice_number: N1, ...over,
 });
 

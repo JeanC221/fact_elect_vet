@@ -50,7 +50,7 @@ const consultation = (id: string) => ({
 });
 const invoice = (consultationId: string) => ({
   id: `INV-${consultationId}`, url: null, status: "3", total: 100, total_vat: 19, total_with_vat: 119,
-  consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: "F-1",
+  consultation: consultationId, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: "F-1",
 });
 const claimRow = (consultationId: string, status: string) => ({
   consultation_id: consultationId, status, invoice_id: null, claimed_at: new Date(NOW - 9 * 86_400_000), last_error: null,

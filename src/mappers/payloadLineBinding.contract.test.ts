@@ -37,7 +37,7 @@ const row = (id: number, item: string | null, quantity: number, sum: number): Pr
 });
 const invoice = (total: number): ProvetInvoiceRaw => ({
   id: "18", url: `${B}/invoice/18/`, status: "3", total, total_vat: 0, total_with_vat: total,
-  consultation: "1", credit_note: false, original_consultation: null, client: "CL-1", invoice_number: "11260000018",
+  consultation: "1", credit_note: false, countersale: false, original_consultation: null, client: "CL-1", invoice_number: "11260000018",
 });
 const consultation = {
   id: "1", client: "CL-1", patients: ["P-1"], consultation_items: [], invoice: null, status: "finished",

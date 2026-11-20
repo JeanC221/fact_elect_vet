@@ -103,6 +103,14 @@ export const provetInvoiceRawSchema = z
      */
     credit_note: z.boolean().catch(false),
     /**
+     * V1.1 — `true` on a counter sale (venta de mostrador: `consultation: null`
+     * and no patient). Measured 2026-11-20 on production: a plain boolean,
+     * `countersale__is=true` filters it (47/47). REQUIRED, with no `.catch`:
+     * an absent or non-boolean value must not read as `false`, or a sale would
+     * pass for a consultation-less invoice and vanish from the queue.
+     */
+    countersale: z.boolean(),
+    /**
      * C-1 — the consultation this document reverses. A Provet credit note
      * always carries `consultation: null`, which is why the whole document
      * used to fall out of the queue; the link lives here instead.

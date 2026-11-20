@@ -59,7 +59,7 @@ const CONSULTATIONS = ["7", "9", "11"].map((id) =>
 const CLIENTS = [provetClientRawSchema.parse({ id: 1, url: `${B}/client/1/`, firstname: "Ana", lastname: "Ruiz", organization_name: "", id_number: "123" })];
 const PATIENTS = [provetPatientRawSchema.parse({ id: 2, url: `${B}/patient/2/`, client: `${B}/client/1/`, name: "Rex", species: "Canino" })];
 const invoice = (id: string, over: Record<string, unknown>) =>
-  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, invoice_number: String(11260000000 + (Number(id) || 0)), ...over });
+  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, countersale: false, invoice_number: String(11260000000 + (Number(id) || 0)), ...over });
 const row = (n: string, invoiceId: string, sum: number, over: Record<string, unknown> = {}) =>
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/${n}/`, invoice: `${B}/invoice/${invoiceId}/`, item: `${B}/item/${n}/`, name: `I${n}`, quantity: 1, sum_total: sum, ...over });
 const WINDOW_INVOICES = [

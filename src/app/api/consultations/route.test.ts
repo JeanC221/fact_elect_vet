@@ -134,6 +134,7 @@ const rawInvoice = (id: string) => ({
   original_consultation: null,
   invoice_number: null,
   credit_note: false,
+  countersale: false,
 });
 
 describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", () => {

@@ -422,10 +422,10 @@ describe("fetchInvoicesForConsultation — C-12", () => {
   it("task 2.9 — filters client-side by consultation: a Provet that ignores the filter returns the same set, and never a credit note", async () => {
     fetchMock.mockResolvedValue(
       fakeRes(page([
-        { id: "5", url: null, status: "3", total: 1699.04, total_vat: 0, total_with_vat: 1699.04, consultation: "https://api.provet.test/consultation/4/", credit_note: false },
-        { id: "6", url: null, status: "3", total: 125.0, total_vat: 0, total_with_vat: 125.0, consultation: null, credit_note: true },
-        { id: "7", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "https://api.provet.test/consultation/40/", credit_note: false },
-        { id: "8", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "4", credit_note: false },
+        { id: "5", url: null, status: "3", total: 1699.04, total_vat: 0, total_with_vat: 1699.04, consultation: "https://api.provet.test/consultation/4/", credit_note: false, countersale: false },
+        { id: "6", url: null, status: "3", total: 125.0, total_vat: 0, total_with_vat: 125.0, consultation: null, credit_note: true, countersale: false },
+        { id: "7", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "https://api.provet.test/consultation/40/", credit_note: false, countersale: false },
+        { id: "8", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "4", credit_note: false, countersale: false },
       ])),
     );
     const rows = await fetchInvoicesForConsultation("4", "tok");
@@ -435,7 +435,7 @@ describe("fetchInvoicesForConsultation — C-12", () => {
 
 describe("fetchCreditNotes — task 2.9 (C-19)", () => {
   const inv = (id: string, creditNote: boolean) => ({
-    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation: null, credit_note: creditNote, original_consultation: null,
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation: null, credit_note: creditNote, countersale: false, original_consultation: null,
   });
 
   it("asks for credit_note__is=true, UNWINDOWED, with no other filter", async () => {
@@ -467,7 +467,7 @@ describe("fetchCreditNotes — task 2.9 (C-19)", () => {
 
 describe("fetchInvoicesForConsultations — task 2.9", () => {
   const inv = (id: string, consultation: string | null, creditNote = false) => ({
-    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation, credit_note: creditNote,
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation, credit_note: creditNote, countersale: false,
   });
 
   it("sends consultation__in with the deduped, non-blank ids, unwindowed", async () => {
@@ -518,7 +518,7 @@ describe("fetchQueueInvoices — task 2.10", () => {
   const B = "https://api.provet.test/api/0.1";
   const inv = (id: string, over: Record<string, unknown>) => ({
     id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
-    consultation: null, credit_note: false, original_consultation: null, ...over,
+    consultation: null, credit_note: false, countersale: false, original_consultation: null, ...over,
   });
   // The whole `/invoice/`: window consultations 7 and 9, history 70.
   const everything = [
@@ -620,7 +620,7 @@ describe("fetchCreditNotesInProvet — H-14", () => {
   it("returns whatever Provet answers verbatim, unfiltered — callers apply their own join logic", async () => {
     fetchMock.mockResolvedValue(
       fakeRes(page([
-        { id: "13", url: null, status: "3", total: 29.22, total_vat: 0, total_with_vat: 29.22, consultation: null, credit_note: true, original_consultation: null },
+        { id: "13", url: null, status: "3", total: 29.22, total_vat: 0, total_with_vat: 29.22, consultation: null, credit_note: true, countersale: false, original_consultation: null },
       ])),
     );
     const rows = await fetchCreditNotesInProvet("tok");
@@ -632,7 +632,7 @@ describe("fetchCreditNotesForConsultation — task 2.8 (C-18/C-19)", () => {
   const B = "https://api.provet.test/api/0.1";
   const inv = (id: string, over: Record<string, unknown>) => ({
     id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
-    consultation: null, credit_note: false, original_consultation: null, ...over,
+    consultation: null, credit_note: false, countersale: false, original_consultation: null, ...over,
   });
   // What a full `/invoice/` looks like: ordinaries, this consultation's credit
   // notes (URI and bare-id links), another consultation's, an orphan one, and

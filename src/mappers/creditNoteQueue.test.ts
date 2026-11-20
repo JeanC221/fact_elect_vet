@@ -7,7 +7,7 @@ import {
 } from "@/mappers/creditNoteQueue";
 
 const B = "https://provet.example/api/0.1";
-const inv = (over: Record<string, unknown>): ProvetInvoiceRaw => provetInvoiceRawSchema.parse({ status: 3, credit_note: false, ...over });
+const inv = (over: Record<string, unknown>): ProvetInvoiceRaw => provetInvoiceRawSchema.parse({ status: 3, credit_note: false, countersale: false, ...over });
 const row = (over: Record<string, unknown>): ProvetInvoiceRowRaw => provetInvoiceRowRawSchema.parse({ name: "Ítem", quantity: 1, ...over });
 
 const ORIGINAL = inv({ id: 50, url: `${B}/invoice/50/`, consultation: `${B}/consultation/7/`, total_with_vat: 300 });

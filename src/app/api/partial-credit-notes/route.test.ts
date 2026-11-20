@@ -151,8 +151,8 @@ import { STAFF_ID, staffRow, staffSessionToken } from "@/test/staffSession";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const B = "https://provet.example/api/0.1";
-const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
-const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true });
+const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false, countersale: false });
+const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true, countersale: false });
 const r = (o: Record<string, unknown>) => provetInvoiceRowRawSchema.parse({ name: "Consulta", quantity: 1, ...o });
 const ROWS = [
   r({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, sum_total: 100 }),
@@ -916,7 +916,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
   describe("POST /api/partial-credit-notes — task 2.9: Provet load does not grow with the invoice history", () => {
     const savedBaseUrl = process.env.PROVET_BASE_URL;
     const inv = (id: string, over: Record<string, unknown>) =>
-      provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+      provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, countersale: false, ...over });
 
     /**
      * `history` ordinaries of other consultations (1 in 10 with its own credit

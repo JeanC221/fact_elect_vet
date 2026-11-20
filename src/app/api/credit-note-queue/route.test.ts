@@ -26,9 +26,9 @@ import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 const B = "https://provet.example/api/0.1";
-const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
-const OTHER = provetInvoiceRawSchema.parse({ id: 80, url: `${B}/invoice/80/`, status: 3, consultation: `${B}/consultation/9/`, total_with_vat: 10, credit_note: false });
-const NC = provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: -100, credit_note: true, invoice_date: new Date().toISOString() });
+const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false, countersale: false });
+const OTHER = provetInvoiceRawSchema.parse({ id: 80, url: `${B}/invoice/80/`, status: 3, consultation: `${B}/consultation/9/`, total_with_vat: 10, credit_note: false, countersale: false });
+const NC = provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: -100, credit_note: true, countersale: false, invoice_date: new Date().toISOString() });
 const ROWS = [
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, name: "C", quantity: 1, sum_total: 100 }),
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/502/`, invoice: `${B}/invoice/50/`, item: `${B}/item/12/`, name: "V", quantity: 2, sum_total: 200 }),
@@ -47,9 +47,9 @@ const lastSegment = (rel: string | null | undefined) => rel?.split("/").filter(B
 function fakeTenant(base: ProvetInvoiceRaw[], { history = 0, honorFilters = true, status = 200 } = {}) {
   const invoices = [...base];
   for (let i = 0; i < history; i++) {
-    invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false }));
+    invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false, countersale: false }));
     if (i % 200 === 0) {
-      invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, invoice_date: "2020-01-01T00:00:00Z" }));
+      invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, countersale: false, invoice_date: "2020-01-01T00:00:00Z" }));
     }
   }
   const calls: URL[] = [];

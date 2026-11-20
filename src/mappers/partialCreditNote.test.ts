@@ -25,7 +25,7 @@ import type { SiigoProduct } from "@/schemas/siigo";
 const BASE = "https://provet.example/api/0.1";
 
 function inv(over: Record<string, unknown>): ProvetInvoiceRaw {
-  return provetInvoiceRawSchema.parse({ status: 3, credit_note: false, ...over });
+  return provetInvoiceRawSchema.parse({ status: 3, credit_note: false, countersale: false, ...over });
 }
 function row(over: Record<string, unknown>): ProvetInvoiceRowRaw {
   return provetInvoiceRowRawSchema.parse({ name: "Ítem", quantity: 1, price: 0, ...over });
