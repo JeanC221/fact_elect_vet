@@ -108,6 +108,11 @@ export function siigoCatalogScript(schema: string): string {
   return transactionOf("docs/sql/SQL_C12_catalogo_siigo.sql", schema);
 }
 
+/** Plan V · V3.1 — the transaction of `docs/sql/SQL_V_descartes.sql` (`queue_dismissals`), moved to `schema`. Needs `staff_users` there. */
+export function queueDismissalsScript(schema: string): string {
+  return transactionOf("docs/sql/SQL_V_descartes.sql", schema);
+}
+
 function transactionOf(file: string, schema: string): string {
   const sql = readFileSync(path.resolve(process.cwd(), file), "utf8");
   const begin = sql.search(/^BEGIN;\r?$/m);

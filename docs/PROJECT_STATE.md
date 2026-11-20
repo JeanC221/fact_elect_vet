@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V3.1 ✅ (2026-11-20) — DDL de descartes de la cola (`queue_dismissals`)
+- **Qué:** nuevo `docs/sql/SQL_V_descartes.sql` (una transacción, `lock_timeout` 5 s, aditiva e idempotente). Tabla `public.queue_dismissals`: `document_key text PK CHECK ~ '^[0-9]{11}$'` (mismo patrón que `documentKeySchema`: id de consulta, `consulta-<id>` y `borrador-<id>` no entran), `dismissed_by uuid NOT NULL` y `restored_by uuid` → `staff_users(id)` sin `ON DELETE` (como `attempt_by`, T8), `dismissed_at timestamptz NOT NULL DEFAULT now()`, `restored_at`; CHECK `restored_pair` (ambos o ninguno) y `restored_after` (restaurar no precede al descarte). Descartada = `restored_at IS NULL`; volver a descartar reescribe la misma fila; el historial completo va a `audit_events` (V3.2). RLS sin políticas + `REVOKE` a anon/authenticated. Verificación V1–V3 después del `COMMIT`. `pgRouteHarness.ts` + `queueDismissalsScript` (198 → 203; `src/test` fuera del límite).
+- **Tests (RED visto: 2 archivos fallan sin el SQL):** `src/test/queueDismissalsSchema.test.ts` (6: forma, solo sentencias aditivas, 5 columnas, sin `ON DELETE`, el patrón del CHECK acepta/rechaza lo mismo que `documentKeySchema`, RLS/REVOKE, verificación de solo lectura) y `src/test/queueDismissalsDdl.pg.test.ts` (15, el SQL real en Postgres: idempotente con filas, una fila por clave (23505), restaurar y volver a descartar, 7 claves no emitibles (23514), autor obligatorio y real (23502/23503), pares de `restored_*` (23514), no se borra a quien descartó (23503), RLS/anon/authenticated).
+- **Supabase producción (`fact-elect-vet`), 2026-11-20, por Claude vía MCP a pedido explícito de Jean:** precheck (`staff_users` existe, `queue_dismissals` no, rol `postgres`); transacción del archivo tal cual; **V1** 5 columnas como lo esperado; **V2** 1 PK, 2 FK sin `ON DELETE`, 3 CHECK; **V3** RLS true, 0 políticas, anon y authenticated false, `backup_reader` true, 0 filas.
+- **Gates:** `tsc` ✔ · `vitest` con `TEST_PG_URL` (Postgres 16 local) **295 archivos, 6862 ✔, 0 omitidos** · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** ningún archivo de §1.3 tocado; nuevos: SQL 81, tests 62 y 113.
+- **No cambia:** código de la app, emisión, claims, `src/app/api/**`; nada en Provet ni Siigo. Sin guarda nueva (no aplica la compuerta de evidencia; la de «descartada no se emite» es V3.3).
+- **Pendiente para Jean:** nada; el SQL ya está aplicado. V3.2 puede declararse lista para merge en cuanto al SQL.
+
 #### V1.7 ✅ (2026-11-20) — aceptación de las 6 ventas de mostrador (formas medidas, montos sintéticos)
 - **Qué:** `src/test/ventasMostradorAceptacion.test.ts` (nuevo, 172 líneas, 4 pruebas). Seis ventas con Σ = $174.100 pasan por `GET /api/consultations` (mapeador, corte y cruce de estado reales; Provet mockeado) → filtro «Listas por facturar» → mapeador del cajón → `siigoInvoicePayloadSchema` en sandbox. Comprueba: 6 filas en «Listas» con el número de factura como id y sin consulta; Σ = 174.100; `sum_total` verbatim por línea; por venta, líneas = pagos = total y `stamp.send=false`.
 - **Montos NO reales:** los de la clínica siguen fuera del repo (la salida de `medir-mostrador` queda fuera de git y Jean no los pegó); las fixtures reproducen las formas medidas (H-2, H-3, H-4) con montos sintéticos. Al pegarlos Jean, solo cambia la constante `SALES`. El ítem `504` a $0 (H-11) lo cubre `counterSaleToQueue.test.ts`; V6.2 cambia cómo se emite, por eso no entra aquí.
@@ -2088,6 +2097,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V3.1 ✅ (2026-11-20)
+- DDL `docs/sql/SQL_V_descartes.sql`: tabla `queue_dismissals` (una fila por factura, clave de 11 dígitos), RLS sin políticas. **Aplicada en Supabase producción** (pedido de Jean: «corre tú en supabase»), V1–V3 verificadas, 0 filas. Gates: `tsc`, `vitest` 6862 ✔ con Postgres, `next build`. Siguiente: V3.2 (Opus).
 ### Plan V · V8.8 ✅ (2026-11-20)
 - Pruebas con las formas medidas de NC (consulta, venta total, venta parcial, NC de NC): 11 tests, sin cambio de código, validados por mutación. Gates: `tsc`, `vitest` 6640 ✔, `next build`. **Hallazgo cerrado:** la NC 22379 es de $0 (medido) y `zero_line` la rechaza con razón; sin cambio de guardas. Siguiente: V3.1 (Opus) o V6.1.
 ### Plan V · V8.7 ✅ (2026-11-20)
