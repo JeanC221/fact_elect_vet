@@ -192,7 +192,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | :--- | :-: | :--- | :--- |
 | V0.1 | ✅ | 2026-11-20 | `b48a21f` |
 | V0.2 | ✅ | 2026-11-20 | (respuestas de Jean, este plan) |
-| V0.3 | ⬜ | | |
+| V0.3 | 🟡 mockup listo, pendiente del «sí» de Jean | 2026-11-20 | |
 | V1.1 – V1.7 | ⬜ | | |
 | V2.1 – V2.7 | ⬜ | | |
 | V3.1 – V3.5 | ⬜ | | |
