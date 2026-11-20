@@ -1034,6 +1034,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Textos:** Jean dio el «sí» el 2026-11-19: los 3 términos pasan a `aprobado` (el glosario ya los muestra).
 - **Pendiente de Jean:** la prueba manual de UP4 (plan §3).
 
+### Resolved — Revisión de la base y los workers (2026-11-20)
+- **Qué:** revisión de Supabase (`fact-elect-vet`, Postgres 17, 13 MB, 11 tablas con RLS) y de los 3 workflows de GitHub Actions. Medido: `ops.reconcile_run` con trigger `cron` 1077 corridas desde 2026-10-05, 24 en las últimas 24 h; `backup.yml` 98 corridas, las 20 últimas `success`; `backup_reader` solo con `SELECT`. Índices, triggers, columnas y CHECK coinciden con `docs/sql`.
+- **Corregido (aplicado a mano, ver `docs/sql/SQL_HARDENING.sql`):** (1) `anon` y `authenticated` tenían todos los privilegios (incluido `TRUNCATE`) en `invoices`, `invoice_claims`, `credit_note_claims`, `catalog_mapping`, `credentials_config`, `login_rate_limits` (permisos por defecto de Supabase); `REVOKE` aplicado y verificado en 0 filas, más `ALTER DEFAULT PRIVILEGES`. (2) Índice duplicado `idx_invoices_consultation` borrado; queda `invoices_consultation_id_idx`.
+- **Abierto, sin tocar:** `invoices`, `invoice_claims`, `credit_note_claims`, `catalog_mapping` y `credentials_config` están vacías (comprobar antes del primer uso); el repo no trae el `CREATE TABLE` de 5 tablas y Supabase registra 1 sola migración, así que el esquema no se reconstruye solo con el repo; función `rls_auto_enable` en vivo sin mención en el repo; el plan Free pausa tras 7 días sin actividad (hoy no ocurre: reconciliación horaria y keep-alive diario) y no ofrece respaldos descargables, por eso T-4 sigue en «mitigado» hasta un simulacro con la clave `age`.
+- **Ruido conocido:** el log de Postgres de Supabase repite `schema "pg_pgrst_no_exposed_schemas" does not exist` (~112/h, anterior al `REVOKE`); es de la API REST (PostgREST), que la app no usa. Causa inferida, no confirmada en la documentación.
+- **Gates:** solo documentación y un `.sql` a mano; no hay código, así que tsc/vitest/build no cambian.
+
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
 1. **Vercel Pro es el destino de producción.** La razón no es el precio: es cero
@@ -1885,6 +1892,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Revisión de la base y los workers ✅ (2026-11-20)
+- Revisión de solo lectura de Supabase `fact-elect-vet` y de los workers: reconciliación horaria (1081 corridas, últimas 10 `success`) y respaldo nocturno (últimas 20 `success`) sanos; esquema vivo = `docs/sql`. Aplicado a mano por Jean/Claude y registrado en `docs/sql/SQL_HARDENING.sql`: `REVOKE` de `anon`/`authenticated` en 6 tablas y `DROP INDEX idx_invoices_consultation` (duplicado). Falta: simulacro de restauración real (T-4) y decisión de la dueña sobre el plan Pro. Detalle en «Resolved — Revisión de la base y los workers».
 ### El modo de emisión se actualiza solo en pantalla ✅ (2026-11-20)
 - El chip de la barra y el cajón de emisión releen el modo al guardarlo en Credenciales, al volver a la pestaña y cada minuto; ya no hace falta F5. Una relectura fallida conserva el último modo confirmado. Falta (Jean): probarlo en un entorno de pruebas (cambiar el modo en un PC y mirar la barra en otro). Detalle en «Resolved — El modo de emisión se actualiza solo».
 ### Cambio de modo sin llaves de Siigo ✅ (2026-11-19)
