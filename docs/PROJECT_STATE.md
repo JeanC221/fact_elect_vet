@@ -962,6 +962,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Evidence gate:** no es un guard de emisión; la ruta `POST /api/invoices` y la comparación de modo del servidor no se tocan. Radio de daño si falla: la barra muestra un modo viejo hasta el siguiente disparo (≤ 60 s) o F5, igual que antes.
 - **Tests (RED → verde):** `src/hooks/emissionModeSync.test.ts` (12): relectura, visibilidad, sondeo con temporizador simulado, cancelación, sin navegador y que chip, cajón y Credenciales lo usen. **No probado en navegador real.**
 - **Gates:** `tsc` 0 · `vitest run` 260 archivos ✔ / 14 saltados, 6.246 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `EmissionModeTag.tsx` 111 → 113; `emissionModeSync.ts` 57 (nuevo).
+- **Decisión (Jean, 2026-11-20): regla anotada, proveedor compartido diferido.** La regla «contrato de refresco» quedó en `.claude/CLAUDE.md` (§Code). El chip y el cajón piden el modo por separado (2 GET por minuto por PC en `/`, solo a Postgres). Un proveedor compartido del modo (React Context en el layout) **no se hace antes del primer uso real**: toca `useEmissionOptions`, que arma la compuerta de emisión. Se retoma si el chip o el cajón se desincronizan en la práctica, o si se agrega otro dato global a la barra. No se reescriben cola, historial ni catálogo con una librería sin un problema medido.
 
 ### Resolved — Plan AJ
 
