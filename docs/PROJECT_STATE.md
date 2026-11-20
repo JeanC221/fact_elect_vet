@@ -1892,6 +1892,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Cola: el ojo solo en filas sin acciones ✅ (2026-11-20)
+- Jean: el ojo «Ver consulta» no tiene sentido en la cola de facturar (esas filas ya tienen «Facturar» / «Revisar y facturar», que abre el cajón). Ahora el ojo sale **solo** en las filas sin botones: «Anterior al inicio de la app» y «Ya facturada en Siigo» (`rowHasActions`, `queueFilters.ts`). La celda de acción del resto de filas vuelve a ser, carácter por carácter, la del golden original de `QueueRowActions.test.ts` (se quitó el ajuste que le hice al golden). Gates: `tsc`, `vitest` (6270 ✔), `next build`.
 ### Opciones de hosting: datos anotados ✅ (2026-11-20)
 - Jean pidió revisar a fondo las alternativas a Vercel y dejar los datos escritos: `docs/OPCIONES_HOSTING.md` (precios, límites, términos y lo que no se pudo confirmar, con fuentes; clase B, **vigencia hasta 2026-12-20**). **No cambia ninguna decisión**: sigue vigente Vercel Pro (2026-10-14) y Render Starter como alternativa condicionada (§21). Lo nuevo: Render cobra además una cuota por *workspace* (Hobby $0 / Pro $25), Hetzner en EE. UU. ronda $20,49 (el «$5» es solo Europa), Cloudflare Workers sigue bloqueado por los 128 MB por isolate (scrypt 2^17) y App Runner de AWS cerró a clientes nuevos. **Riesgo que sigue abierto:** el proyecto está en Vercel **Hobby** (no comercial, puede cerrarse sin aviso) y T-3 sigue sin pagar; es decisión de la dueña. Solo documentación: los gates no cambian.
 ### Cola: ojo «Ver consulta» en cada fila ✅ (2026-11-20)

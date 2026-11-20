@@ -18,12 +18,12 @@ import { QueueEmpty } from "@/components/QueueEmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
-import { isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
+import { siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { displayName } from "@/mappers/displayName";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isOutsideCutoff, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
+import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, rowHasActions, type QueueFilter } from "@/mappers/queueFilters";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -376,12 +376,9 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
                   <td className={`${TD} ${W.action} text-center`}>
-                    <div className="flex items-center justify-end gap-1.5">
-                      {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
-                        <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
-                      )}
-                      <QueueViewButton id={row.id} onView={setViewId} />
-                    </div>
+                    {rowHasActions(row)
+                      ? <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
+                      : <QueueViewButton id={row.id} onView={setViewId} />}
                   </td>
                 </tr>
                 {busy && direct.state.phase === "confirming" && reading && <DirectConfirmStrip summary={reading.summary} colSpan={COLUMNS} />}
