@@ -208,7 +208,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V2.2 | ✅ (**no mergear hasta V2.3**: el servidor aún busca por consulta) | 2026-11-20 | `8698411` |
 | V2.3 | ✅ (`.pg` corridos en Postgres 16 local; **no mergear hasta V8.4**: el flujo de NC de Provet sobre facturas de la app queda bloqueado en voz alta) | 2026-11-20 | `a4c2fe0` |
 | V2.4 | ✅ (sin cambio de código: la marca no depende de la consulta; tests que lo fijan) | 2026-11-20 | `db83cbf` |
-| V2.5 | ✅ | 2026-11-20 | ver commit de esta tarea |
+| V2.5 | ✅ | 2026-11-20 | `4251be4` |
 | V2.6 – V2.7 | ⬜ | | |
 | V3.1 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
