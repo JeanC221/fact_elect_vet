@@ -16,6 +16,8 @@
  *   M5  Los números que se pasen con --numero=: a qué factura corresponden y por qué campo.
  *   M6  Clientes de la ventana: porcentaje con documento (`id_number`/`vat_number`) y con correo, por clase.
  *   M7  Ítem «CONTROL Y CORTE DE PUNTOS»: ¿hay facturas que traen solo eso? ¿con qué `sum_total`?
+ *   M8  Cobertura de filas (`/invoicerow/?invoice__in`) por clase y diagnóstico de las facturas sin filas:
+ *       ¿no tienen filas de verdad (`GET /invoice/{id}/` → `invoice_row`) o el filtro no las devolvió?
  *
  * PRIVACIDAD: imprime claves, tipos, conteos, formatos y fechas. Nunca nombres, documentos, correos ni teléfonos.
  * Los números de factura solo se imprimen los que usted pasa con --numero y los duplicados. Revise la salida.
@@ -33,7 +35,9 @@ const TIMEOUT_MS = 30_000;
 const BUDGET = 60;
 const PAGE = 50;
 const MAX_INVOICE_PAGES = 4;
-const MAX_ROW_BATCHES = 3;
+const MAX_ROW_BATCHES = 4;
+const MAX_ROW_PAGES = 10;
+const NO_ROW_PROBES = 5;
 const DAY_MS = 86_400_000;
 const SPACING_MS = 1_100;
 
@@ -270,27 +274,49 @@ async function main(): Promise<void> {
   }
   L("");
 
-  // M7 — CONTROL Y CORTE DE PUNTOS
-  L("## M7 — Ítem «CONTROL Y CORTE DE PUNTOS»");
-  const candidates = invoices.filter((i) => classify(i) !== "nota crédito").map((i) => str(i.id));
+  // M7 / M8 — filas de factura
+  const candidates = invoices.filter((i) => classify(i) !== "nota crédito");
   const rowsByInvoice = new Map<string, Rec[]>();
   let batches = 0;
+  let truncatedBatches = 0;
   for (let i = 0; i < candidates.length && batches < MAX_ROW_BATCHES; i += PAGE, batches++) {
-    const r = await getAll(`${base}/invoicerow/?invoice__in=${candidates.slice(i, i + PAGE).join(",")}&page_size=${PAGE}`, token, 6);
+    const ids = candidates.slice(i, i + PAGE).map((c) => str(c.id));
+    const r = await getAll(`${base}/invoicerow/?invoice__in=${ids.join(",")}&page_size=${PAGE}`, token, MAX_ROW_PAGES);
+    if (r.truncated || r.status !== 200) truncatedBatches++;
     for (const row of r.rows) {
       const id = relId(row.invoice);
       if (id) rowsByInvoice.set(id, [...(rowsByInvoice.get(id) ?? []), row]);
     }
   }
   const covered = candidates.slice(0, batches * PAGE);
+  const rowsOf = (inv: Rec): Rec[] => rowsByInvoice.get(str(inv.id)) ?? [];
   const isPoints = (row: Rec) => /corte\s+de\s+puntos/i.test(str(row.name));
-  const withPoints = covered.filter((id) => (rowsByInvoice.get(id) ?? []).some(isPoints));
-  const onlyPoints = withPoints.filter((id) => (rowsByInvoice.get(id) ?? []).every(isPoints));
-  L(`  Facturas con filas leídas: ${covered.filter((id) => rowsByInvoice.has(id)).length}/${covered.length}`);
+  L("## M7 — Ítem «CONTROL Y CORTE DE PUNTOS»");
+  const withPoints = covered.filter((inv) => rowsOf(inv).some(isPoints));
+  const onlyPoints = withPoints.filter((inv) => rowsOf(inv).every(isPoints));
+  L(`  Facturas cubiertas: ${covered.length}/${candidates.length} · lotes truncados o con error: ${truncatedBatches}`);
   L(`  Con el ítem: ${withPoints.length} · SOLO con el ítem: ${onlyPoints.length} · mixtas: ${withPoints.length - onlyPoints.length}`);
-  L(`  sum_total del ítem: ${tally(withPoints.flatMap((id) => (rowsByInvoice.get(id) ?? []).filter(isPoints).map((r) => str(r.sum_total))))}`);
-  L(`  Forma de \`item\` en esas filas: ${tally(withPoints.flatMap((id) => (rowsByInvoice.get(id) ?? []).filter(isPoints).map((r) => `item=${relId(r.item) ?? "null"}`)))}`);
-  L(`  Total (total_with_vat) de las facturas SOLO-ítem: ${tally(onlyPoints.map((id) => str(invoices.find((i) => str(i.id) === id)?.total_with_vat)))}`);
+  L(`  sum_total del ítem: ${tally(withPoints.flatMap((inv) => rowsOf(inv).filter(isPoints).map((r) => str(r.sum_total))))}`);
+  L(`  Forma de \`item\` en esas filas: ${tally(withPoints.flatMap((inv) => rowsOf(inv).filter(isPoints).map((r) => `item=${relId(r.item) ?? "null"}`)))}`);
+  L(`  Total (total_with_vat) de las facturas SOLO-ítem: ${tally(onlyPoints.map((inv) => str(inv.total_with_vat)))}`);
+  L("");
+
+  L("## M8 — Cobertura de filas por clase");
+  for (const k of ["consulta", "venta de mostrador"] as Klass[]) {
+    const rows = covered.filter((inv) => classify(inv) === k);
+    const withRows = rows.filter((inv) => rowsOf(inv).length > 0);
+    const noRows = rows.filter((inv) => rowsOf(inv).length === 0);
+    L(`  ${k}: con filas ${pct(withRows.length, rows.length)} · sin filas ${noRows.length} (de ellas total $0: ${noRows.filter((inv) => Number(inv.total_with_vat) === 0).length})`);
+    L(`    filas por factura (con filas): ${tally(withRows.map((inv) => String(rowsOf(inv).length)))}`);
+  }
+  const probes = covered.filter((inv) => rowsOf(inv).length === 0 && Number(inv.total_with_vat) !== 0).slice(0, NO_ROW_PROBES);
+  L(`  Diagnóstico de ${probes.length} facturas sin filas y con total ≠ 0 (GET /invoice/{id}/):`);
+  for (const inv of probes) {
+    const one = await get(`${base}/invoice/${str(inv.id)}/`, token);
+    const full = isRec(one.json) ? one.json : {};
+    const embedded = full.invoice_row;
+    L(`    ${classify(inv)} · HTTP ${one.status} · invoice_row = ${Array.isArray(embedded) ? `lista de ${embedded.length}` : shapeOf(embedded)} · total_with_vat ${str(full.total_with_vat)}`);
+  }
   L("");
   L(`Llamadas a Provet: ${calls} (tope ${BUDGET}) · 429: ${rateLimited}`);
 }
