@@ -10,14 +10,15 @@ const B = "https://provet.example/api/0.1";
 const inv = (over: Record<string, unknown>): ProvetInvoiceRaw => provetInvoiceRawSchema.parse({ status: 3, credit_note: false, countersale: false, ...over });
 const row = (over: Record<string, unknown>): ProvetInvoiceRowRaw => provetInvoiceRowRawSchema.parse({ name: "Ítem", quantity: 1, ...over });
 
-const ORIGINAL = inv({ id: 50, url: `${B}/invoice/50/`, consultation: `${B}/consultation/7/`, total_with_vat: 300 });
+const KEY = "10000000050";
+const ORIGINAL = inv({ id: 50, url: `${B}/invoice/50/`, consultation: `${B}/consultation/7/`, invoice_number: KEY, total_with_vat: 300 });
 const ROWS = [
   row({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, sum_total: 100 }),
   row({ url: `${B}/invoicerow/502/`, invoice: `${B}/invoice/50/`, item: `${B}/item/12/`, quantity: 2, sum_total: 200 }),
 ];
 const NC_DATE = "2026-09-18T15:00:00Z"; // Friday, 10:00 in Bogotá
 const nc = (total: number, over: Record<string, unknown> = {}) =>
-  inv({ id: 60, url: `${B}/invoice/60/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, invoice_date: NC_DATE, ...over });
+  inv({ id: 60, url: `${B}/invoice/60/`, credit_note: true, credit_note_original_invoice: `${B}/invoice/50/`, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, invoice_date: NC_DATE, ...over });
 const ncRow = (id: number, credited: number | null, sum: number, qty = -1) =>
   row({ url: `${B}/invoicerow/${id}/`, invoice: `${B}/invoice/60/`, item: `${B}/item/99/`, quantity: qty, sum_total: sum, ...(credited ? { credited_invoicerow: `${B}/invoicerow/${credited}/` } : {}) });
 
@@ -28,7 +29,7 @@ function input(over: Partial<CreditNoteQueueInput> = {}): CreditNoteQueueInput {
   return {
     invoices: [ORIGINAL, nc(-100)],
     rows: PARTIAL_ROWS,
-    invoiceClaims: [{ consultationId: "7", status: "emitted", invoiceId: "GUID-50" }],
+    invoiceClaims: [{ consultationId: KEY, status: "emitted", invoiceId: "GUID-50" }],
     creditNoteClaims: [],
     now: new Date("2026-09-22T17:00:00Z"), // Tuesday
     windowStart: new Date("2026-08-23T00:00:00Z"),
@@ -116,7 +117,7 @@ describe("buildCreditNoteQueue — states", () => {
       expect(run({ invoices: [before, nc(-100)] }).state).toBe("needs_invoice");
     });
     it("with an invoice_claims row → as today, even if Provet's date is before the start", () => {
-      const claimed = { invoiceClaims: [{ consultationId: "7", status: "emitted", invoiceId: "GUID-50" }] };
+      const claimed = { invoiceClaims: [{ consultationId: KEY, status: "emitted", invoiceId: "GUID-50" }] };
       expect(run({ invoices: [before, nc(-100)], billingStart: START, ...claimed }).state).toBe("ready");
     });
   });
@@ -133,11 +134,11 @@ describe("buildCreditNoteQueue — states", () => {
   });
 
   it("invoice annulled by C-10 → excluded (the whole invoice is already reversed)", () => {
-    expect(buildCreditNoteQueue(input({ invoiceClaims: [{ consultationId: "7", status: "annulled", invoiceId: "NC-X" }] }))).toEqual([]);
+    expect(buildCreditNoteQueue(input({ invoiceClaims: [{ consultationId: KEY, status: "annulled", invoiceId: "NC-X" }] }))).toEqual([]);
   });
 
   it.each(["pending", "unknown", "annulling"])("invoice claim '%s' → invoice_blocked", (status) => {
-    expect(only(input({ invoiceClaims: [{ consultationId: "7", status, invoiceId: null }] })).state).toBe("invoice_blocked");
+    expect(only(input({ invoiceClaims: [{ consultationId: KEY, status, invoiceId: null }] })).state).toBe("invoice_blocked");
   });
 
   it("an invalid credit note is shown as invalid with the guard's own message", () => {
@@ -151,12 +152,66 @@ describe("buildCreditNoteQueue — states", () => {
   });
 
   it("pre-app history filter never hides a credit note whose invoice the app DID emit, however old", () => {
-    expect(only(input({ invoices: [ORIGINAL, nc(-100, { invoice_date: "2025-01-10T12:00:00Z" })] })).state).toBe("ready");
+    // V8.3: «however old» = after the app start (production refuses to emit an invoice before it).
+    const billingStart = new Date("2024-12-01T00:00:00Z");
+    expect(only(input({ billingStart, invoices: [ORIGINAL, nc(-100, { invoice_date: "2025-01-10T12:00:00Z" })] })).state).toBe("ready");
   });
 
-  it("ordinary invoices and credit notes without original_consultation are ignored", () => {
-    const orphan = nc(-10, { id: 70, url: `${B}/invoice/70/`, original_consultation: null });
-    expect(buildCreditNoteQueue(input({ invoices: [ORIGINAL, orphan] }))).toEqual([]);
+  it("ordinary invoices are not queue items", () => {
+    expect(buildCreditNoteQueue(input({ invoices: [ORIGINAL] }))).toEqual([]);
+  });
+});
+
+describe("V8.3 — the NC is linked to its original by credit_note_original_invoice, not original_consultation", () => {
+  const SALE_KEY = "10000000051";
+  const SALE = inv({ id: 51, url: `${B}/invoice/51/`, consultation: null, countersale: true, invoice_number: SALE_KEY, total_with_vat: 40 });
+  const saleNc = (over: Record<string, unknown> = {}) =>
+    nc(-40, { id: 70, url: `${B}/invoice/70/`, original_consultation: null, credit_note_original_invoice: `${B}/invoice/51/`, ...over });
+
+  it("the invoice claim is matched by the ORIGINAL's invoice number (the key since V2.3), never by consultation id", () => {
+    const byConsultationId = only(input({ invoiceClaims: [{ consultationId: "7", status: "emitted", invoiceId: "GUID-50" }] }));
+    expect(byConsultationId.state).toBe("needs_invoice");
+    const item = only(input());
+    expect(item).toMatchObject({ state: "ready", documentKey: KEY, originKind: "consultation", consultationId: "7" });
+  });
+
+  it("a consultation NC whose original_consultation disagrees is still joined by its URL link", () => {
+    const item = only(input({ invoices: [ORIGINAL, nc(-100, { original_consultation: `${B}/consultation/8/` })] }));
+    expect(item.documentKey).toBe(KEY);
+  });
+
+  it("a counter-sale NC (no original_consultation) is NOT dropped: it is listed, classified as counter_sale", () => {
+    const item = only(input({ invoices: [SALE, saleNc()], invoiceClaims: [{ consultationId: SALE_KEY, status: "emitted", invoiceId: "GUID-51" }] }));
+    expect(item).toMatchObject({ provetCreditNoteId: "70", documentKey: SALE_KEY, originKind: "counter_sale", consultationId: null });
+  });
+
+  it("until V8.4 (lines per invoice) a counter-sale NC is shown as invalid, loudly, never dropped nor emitted", () => {
+    for (const invoiceClaims of [[], [{ consultationId: SALE_KEY, status: "emitted", invoiceId: "GUID-51" }]]) {
+      const item = only(input({ invoices: [SALE, saleNc()], invoiceClaims }));
+      expect(item).toMatchObject({ state: "invalid", originKind: "counter_sale", documentKey: SALE_KEY, lines: [] });
+    }
+  });
+
+  it("an annulled claim on the sale's number excludes its NC, as for a consultation", () => {
+    expect(buildCreditNoteQueue(input({ invoices: [SALE, saleNc()], invoiceClaims: [{ consultationId: SALE_KEY, status: "annulled", invoiceId: "NC-X" }] }))).toEqual([]);
+  });
+
+  it("an original that was not read is shown as invalid (never dropped, never guessed)", () => {
+    const item = only(input({ invoices: [saleNc()] }));
+    expect(item).toMatchObject({ state: "invalid", documentKey: null, originKind: null, consultationId: null, siigoInvoiceId: null });
+    expect(item.message).toMatch(/#51/);
+  });
+
+  it("an NC whose original is another NC (Q7: manual, outside the app) is not a queue item", () => {
+    const first = saleNc();
+    const second = nc(40, { id: 71, url: `${B}/invoice/71/`, original_consultation: null, credit_note_original_invoice: `${B}/invoice/70/` });
+    const q = buildCreditNoteQueue(input({ invoices: [SALE, first, second], invoiceClaims: [] }));
+    expect(q.map((i) => i.provetCreditNoteId)).toEqual(["70"]);
+  });
+
+  it("an NC older than the window and the app start is pre-app history even if its original was not read", () => {
+    const billingStart = new Date("2026-08-01T00:00:00Z");
+    expect(buildCreditNoteQueue(input({ billingStart, invoices: [saleNc({ invoice_date: "2026-07-01T12:00:00Z" })] }))).toEqual([]);
   });
 });
 

@@ -26,16 +26,20 @@ export const CREDIT_NOTE_QUEUE_CACHE_TTL_MS = 30_000;
  * - `ordinaries`: the ordinary invoices of the consultations the claims leave to
  *   analyse, key = those ids sorted (a claim change that alters the set reads
  *   afresh instead of serving another set's data).
+ * - `originals`: V8.3 — originals read one by one (`fetchInvoicesByIdOneByOne`),
+ *   key = those ids sorted, same rule as `ordinaries`.
  * - `rowCache`: its OWN instance — `rowsFor` evicts what it is not asked for, so
  *   sharing the consultation queue's would make both routes evict each other.
  */
 export const creditNoteQueueCache = {
   creditNotes: ttlFlight<"all", ProvetInvoice[]>(CREDIT_NOTE_QUEUE_CACHE_TTL_MS),
   ordinaries: ttlFlight<string, ProvetInvoice[]>(CREDIT_NOTE_QUEUE_CACHE_TTL_MS),
+  originals: ttlFlight<string, ProvetInvoice[]>(CREDIT_NOTE_QUEUE_CACHE_TTL_MS),
   rowCache: createInvoiceRowCache(),
   clear() {
     this.creditNotes.clear();
     this.ordinaries.clear();
+    this.originals.clear();
     this.rowCache.clear();
   },
 };

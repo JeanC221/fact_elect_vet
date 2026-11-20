@@ -5,7 +5,9 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
 import { readBillingStart } from "@/services/billingStartStore";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
-import { alertBusinessDays, buildCreditNoteQueue, creditNoteConsultationToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
+import { alertBusinessDays, buildCreditNoteQueue, creditNoteToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
+import { creditNoteInScope, indexInvoicesById, missingOriginalIds, originalInvoiceIdOf } from "@/mappers/creditNoteOriginal";
+import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
 import { extractId } from "@/mappers/provetToQueue";
 import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { requireSession } from "@/services/routeGuard";
@@ -25,9 +27,16 @@ export const dynamic = "force-dynamic";
  * alert exists to prevent. The window only filters pre-app history, by the
  * credit note's own date, inside `buildCreditNoteQueue`.
  *
- * Task 2.9 — the ordinaries come from `consultation__in` with the consultations
- * those credit notes reverse, not from the whole of `/invoice/`: the queue only
- * ever looks at an ordinary through its credit note's `original_consultation`.
+ * V8.3 — each credit note is joined to its original by
+ * `credit_note_original_invoice` (Provet ignores that filter, so the join is in
+ * `creditNoteOriginal.ts`), never by `original_consultation`. The originals are
+ * read as cheaply as Provet allows, only for credit notes in scope
+ * (`creditNoteInScope`): another NC is already in the NC list; a consultation
+ * invoice comes from `consultation__in`, using the NC's `original_consultation`
+ * only as a READ HINT (task 2.9: 1 call per 200); whatever is still missing — a
+ * counter sale, or a hint that pointed elsewhere — is read one by one
+ * (`fetchInvoicesByIdOneByOne`, capped, fail-loud). An original that cannot be
+ * read is shown as invalid by the mapper, never dropped.
  *
  * M.13 — the Provet reads go through `creditNoteQueueCache` (30 s per
  * instance, concurrent loads share one read); claims are read on every request.
@@ -64,25 +73,29 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const token = await getProvetAccessToken();
     const now = new Date();
     const windowStart = new Date(now.getTime() - syncWindowDays() * 24 * 60 * 60 * 1000);
-    const allCreditNotes = (await creditNoteQueueCache.creditNotes.run("all", () => fetchCreditNotes(token))).filter((i) => extractId(i.original_consultation));
-    // Corte C — only consultations with a credit note the queue can still list
-    // (same predicate as `buildCreditNoteQueue`); EVERY credit note of those
-    // consultations is kept, since `findFullReversal` sums them all.
-    const consultations = Array.from(new Set(
-      allCreditNotes
-        .map((i) => creditNoteConsultationToAnalyse(i, { invoiceClaims, creditNoteClaims, windowStart }))
-        .filter((id): id is string => id !== null),
-    ));
-    const wanted = new Set(consultations);
-    const creditNotes = allCreditNotes.filter((i) => wanted.has(extractId(i.original_consultation)!));
-    // M.13 — the Provet side is shared for 30 s (`creditNoteQueueCache`); the
-    // claims above are read per request and crossed below.
+    const allCreditNotes = await creditNoteQueueCache.creditNotes.run("all", () => fetchCreditNotes(token));
+    const claimInputs = { invoiceClaims, creditNoteClaims, windowStart, billingStart };
+    const inScope = allCreditNotes.filter((i) => creditNoteInScope(i, claimInputs));
+    const consultations = Array.from(new Set(inScope.map((i) => extractId(i.original_consultation)).filter((id): id is string => id !== null)));
     const ordinaries = (
       consultations.length
         ? await creditNoteQueueCache.ordinaries.run([...consultations].sort().join(","), () => fetchInvoicesForConsultations(consultations, token))
         : []
     ).filter((i) => !i.credit_note);
-    const invoices = [...creditNotes, ...ordinaries];
+    const missing = missingOriginalIds(inScope, [...allCreditNotes, ...ordinaries]).sort();
+    const detailed = missing.length
+      ? await creditNoteQueueCache.originals.run(missing.join(","), () => fetchInvoicesByIdOneByOne(missing, token))
+      : [];
+    const byId = indexInvoicesById([...allCreditNotes, ...ordinaries, ...detailed]);
+    // Corte C — rows only for what the queue can still list: the credit notes
+    // that survive the row-free exclusions, every other credit note of the same
+    // consultation (`findFullReversal` sums them all) and their originals.
+    const listed = inScope.filter((i) => creditNoteToAnalyse(i, byId, claimInputs) !== null);
+    const listedConsultations = new Set(listed.map((i) => extractId(i.original_consultation)).filter((id): id is string => id !== null));
+    const creditNotes = allCreditNotes.filter((i) => listed.includes(i) || listedConsultations.has(extractId(i.original_consultation) ?? ""));
+    const originalIds = new Set(creditNotes.map(originalInvoiceIdOf));
+    const originals = [...byId.values()].filter((i) => !creditNotes.includes(i) && originalIds.has(extractId(i.url) ?? i.id));
+    const invoices = [...creditNotes, ...originals];
     const rows = invoices.length ? await creditNoteQueueCache.rowCache.rowsFor(invoices, token) : [];
     const threshold = alertBusinessDays();
     const items = buildCreditNoteQueue({

@@ -126,6 +126,8 @@ describe("partialCreditNoteErrorView (M-26)", () => {
 const item: CreditNoteQueueItem = {
   provetCreditNoteId: "7731",
   consultationId: "48211",
+  documentKey: "10000048211",
+  originKind: "consultation",
   state: "ready",
   message: "",
   siigoInvoiceId: row.invoiceId,

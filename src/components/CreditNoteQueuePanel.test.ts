@@ -7,7 +7,7 @@ import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 
 function item(id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem {
   return {
-    provetCreditNoteId: id, consultationId: `4${id}`, state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
+    provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
     lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", ...extra,
   };
 }
