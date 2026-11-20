@@ -1896,6 +1896,14 @@ Siigo/Provet reales.
 - **No cambia:** payload de contado, claims y su máquina, la app no escribe en Provet (solo GET), sin DDL, sin ID de Siigo en código, sin dato nuevo en pantalla (sin refresco nuevo).
 - **Pendiente para Jean:** ninguna acción manual. Antes de mergear: V1.7 (aceptación con las 6 ventas reales) y que la cola no ofrezca «Facturar» en una venta con NC.
 
+#### V8.6 ✅ (2026-11-20) — «Anular» y devoluciones con número de factura y «Venta de mostrador»
+- **Qué:** nuevo `src/mappers/creditNoteOriginView.ts` (puro): número de la factura original + tipo («Consulta» / «Venta de mostrador», de `originKind`, nunca del número) + frase («factura 1126…»); una fila vieja sin clave conserva «consulta #id»; sin original resuelta, «—». Nuevo `CreditNoteOriginCell.tsx`. `CreditNoteQueuePanel`: columna «Factura original» (antes «Consulta #id», que era `null` en ventas). `PartialCreditNoteDrawer`: título por número de factura y fila «Origen» con el tipo. `CreditNoteModal` («Anular»): prop `kind`; la consecuencia dice «la venta vuelve a la cola» solo si la fila en vivo es venta, «la consulta» si es consulta (sin dato no se afirma venta). `page.tsx`: el contexto de la cola y el cliente del cajón buscan por `documentKey` (antes por `consultationId`, que es `null` en ventas) y pasa `kind` al modal.
+- **Refresco:** sin dato nuevo en pantalla; el tipo sale de `rows` (poller de la cola, 20 s) y de `cnQueue` (su refresco actual).
+- **Tests:** `creditNoteOriginView.test.ts` (4, nuevo), `CreditNoteQueuePanel.test.ts` (+2: venta y consulta con clave), `CreditNoteModal.test.ts` (+2 y 1 actualizado: título por número). RED confirmado antes del código.
+- **Gates:** `tsc` ✔ · `vitest` 277 archivos, 6619 ✔, 201 omitidos (`.pg`) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `CreditNoteQueuePanel.tsx` 207 → 207; `PartialCreditNoteDrawer.tsx` 156 → 156; `CreditNoteModal.tsx` 127 → 129 (<150); nuevos `CreditNoteOriginCell.tsx` 14, `creditNoteOriginView.ts` 25.
+- **No tocado:** `InvoiceHistory.tsx` (la tabla ya muestra el número; el tipo no está en la fila del historial, no se infiere). Sin guard nuevo.
+
 #### V8.5 ✅ (2026-11-20) — «esta factura tiene una NC real de Provet», por factura
 - **Qué:** nuevo `src/mappers/invoiceCreditNote.ts` (puro, O(n)): `invoiceCreditNotes(original, invoices)` devuelve las NC (`credit_note === true`) cuyo `credit_note_original_invoice` nombra la factura (dedupe, en orden) y, aparte, la cadena de NC de NC que las revierten (seguida hasta el final, sin ciclos); `hasRealCreditNoteOfInvoice`; `assertNoCreditNoteOfInvoice` + `InvoiceHasCreditNoteError` (español, con el número de factura y los #id de las NC) para que **V1.5** no emita una venta con NC; `CreditNoteAsOriginalError` si se pregunta por una NC como original (V8.7). **NC de NC no netea** (H-17b, Q7 «manual»): la factura sigue «con NC» y el mensaje lo manda a resolver a mano. El estado de la NC no se lee (igual que `hasRealCreditNote`): una NC anulada no está medida y bloquear es el lado seguro.
 - **Sin cambio de código:** `consultationInvoiceTotal.ts` (139 → 139; la emisión de consultas conserva su unión por `original_consultation`). `AnnulmentBlockedByCreditNoteError` ya es por factura: busca `credit_note_claims` por `siigo_invoice_id` (`invoiceClaims.test.ts:348`; el `.pg` de V8.4 lo fija para una venta de mostrador). Nadie llama aún al mapeador nuevo: lo conecta V1.5.
@@ -2064,6 +2072,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V8.6 ✅ (2026-11-20)
+- Cola de devoluciones, cajón de NC parcial y «Anular» muestran el número de factura y «Venta de mostrador»; sin «consulta #null». Gates: `tsc`, `vitest` 6619 ✔, `next build`. Siguiente: V8.7 (Opus).
 ### Plan V · V1.7 ✅ (2026-11-20) — no mergear hasta V8.6
 - Aceptación de las 6 ventas de mostrador (Σ $174.100, montos sintéticos con las formas medidas): aparecen en «Listas» y generan payload válido de Siigo en mock. Gates: `tsc`, `vitest` 6611 ✔ (201 `.pg` omitidos), `next build`. Siguiente: V8.6 o V3.1.
 ### Plan V · V1.5 ✅ (2026-11-20) — no mergear hasta V1.7

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { formatCOP } from "@/mappers/consultationQueue";
+import { CreditNoteOriginCell } from "@/components/CreditNoteOriginCell";
 import type { CreditModeBlockView } from "@/mappers/creditModeView";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -140,7 +141,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
             <thead className={THEAD_CLASS}>
               <tr className={THEAD_ROW_CLASS}>
                 <th className={TH}>Devolución en Provet</th>
-                <th className={`${TH} ${LG_ONLY}`}>Consulta</th>
+                <th className={`${TH} ${LG_ONLY}`}>Factura original</th>
                 <th className={`${TH} ${LG_ONLY}`}>Cliente · paciente</th>
                 <th className={`${TH} text-right`}>Valor</th>
                 <th className={TH}>Plazo</th>
@@ -164,12 +165,11 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                     <tr key={item.provetCreditNoteId} className="border-b border-grid-line hover:bg-cool-grey">
                       <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}
                         <span className="mt-0.5 block max-w-[230px] whitespace-normal text-xs font-normal text-muted lg:hidden">
-                          Consulta #{item.consultationId}{ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}{clientPatient && <> · {clientPatient}</>}
+                          <CreditNoteOriginCell item={item} siigoNumber={ctx.invoiceNumber} />{clientPatient && <> · {clientPatient}</>}
                         </span>
                       </td>
                       <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
-                        #{item.consultationId}
-                        {ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}
+                        <CreditNoteOriginCell item={item} siigoNumber={ctx.invoiceNumber} />
                       </td>
                       <td className={`${TD} ${LG_ONLY} text-slate-text`}>
                         {clientPatient ? clientPatient : <span className="text-muted">—</span>}

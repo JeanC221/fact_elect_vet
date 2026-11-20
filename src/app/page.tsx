@@ -12,6 +12,7 @@ import { creditModeBlockView } from "@/mappers/creditModeView";
 import { InvoiceHistory, isCreditNoteKind } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
+import { queueRowKind } from "@/components/QueueCells";
 import { CreditNoteQueuePanel, type CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
 import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
 import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
@@ -181,7 +182,7 @@ export default function HomePage() {
   const cnHistoryRows = useMemo(() => buildInvoiceHistory(history, rows), [history, rows]);
   const cnRowContext = useCallback((item: CreditNoteQueueItem): CreditNoteRowContext => {
     const inv = item.siigoInvoiceId ? cnHistoryRows.find((r) => r.invoiceId === item.siigoInvoiceId) : undefined;
-    const row = rows.find((r) => r.id === item.consultationId);
+    const row = rows.find((r) => r.id === (item.documentKey ?? item.consultationId));
     return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber, creditBlock: inv ? creditModeBlockView(inv.paymentMode) : undefined };
   }, [cnHistoryRows, rows]);
   const handleCnGoToInvoice = useCallback((item: CreditNoteQueueItem) => {
@@ -189,7 +190,9 @@ export default function HomePage() {
     historyPage.setSearch(cnRowContext(item).invoiceNumber ?? item.siigoInvoiceId ?? "");
     setTab("history");
   }, [historyPage, cnRowContext]);
-  const cnQueueClient = useMemo(() => (cnTarget ? rows.find((r) => r.id === cnTarget.consultationId) ?? null : null), [cnTarget, rows]);
+  // V8.6 — the invoice kind comes from the live queue row; without it the dialog claims none.
+  const annulKind = useMemo(() => { const r = annulTarget ? rows.find((x) => x.id === annulTarget.consultationId) : undefined; return r ? queueRowKind(r) : null; }, [annulTarget, rows]);
+  const cnQueueClient = useMemo(() => (cnTarget ? rows.find((r) => r.id === (cnTarget.documentKey ?? cnTarget.consultationId)) ?? null : null), [cnTarget, rows]);
   const selectedDetail = useMemo(
     () => (selectedRow ? buildQuickEditDetailFromQueueRow(selectedRow, options.mapping) : null),
     [selectedRow, options.mapping],
@@ -634,7 +637,7 @@ export default function HomePage() {
           onConfirm={(names) => { if (externalMatch) { if (externalMatch.target.origin === "drawer") void handleSubmit(externalMatch.values, names); else resendDirectMatch(names); } }}
           onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
-        {!readOnly && <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
+        {!readOnly && <CreditNoteModal row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
         {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         <ToastRegion>

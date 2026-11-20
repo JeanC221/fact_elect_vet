@@ -6,6 +6,7 @@ import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { DIAN_CREDIT_NOTE_REASONS, PARTIAL_DEFAULT_DIAN_REASON } from "@/mappers/partialCreditNote";
 import { reasonOptionsForPartial } from "@/mappers/creditNoteQueueView";
 import { formatCOP } from "@/mappers/consultationQueue";
+import { creditNoteOriginView } from "@/mappers/creditNoteOriginView";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
 import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
@@ -67,14 +68,13 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
       setObservations("");
     }
   }, [item]);
-
   if (item === null) return null;
   const total = formatCOP((item.totalCents ?? 0) / 100);
   const invoiceLabel = original ? annulmentInvoiceLabel(original) : null;
-  const title = invoiceLabel ? `Nota crédito parcial para ${invoiceLabel}` : `Nota crédito parcial para la consulta #${item.consultationId}`;
+  const title = invoiceLabel ? `Nota crédito parcial para ${invoiceLabel}` : `Nota crédito parcial para ${creditNoteOriginView(item).text}`;
   const subtitle = `Devolución #${item.provetCreditNoteId} registrada en Provet`;
   const client = original ?? fallbackClient ?? null;
-
+  const origin = creditNoteOriginView(item);
   if (creditNoteErrorBlocksRetry(error) && error) {
     return (
       <ConfirmDialog open wide title={title} subtitle={subtitle} confirmLabel="Emitir nota crédito" acknowledgeLabel="Entendido, cerrar" notice={<CreditNoteErrorNotice view={error} />} onConfirm={() => {}} onCancel={onClose} />
@@ -95,10 +95,10 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
             <>
               <dt className="text-muted">Cliente</dt>
               <dd><b>{client.clientName}</b>{original && hasClientDoc(original.clientDoc) ? ` · ${original.clientDoc}` : ""}</dd>
-              <dt className="text-muted">Paciente</dt><dd>{client.patientName} · consulta #{item.consultationId}</dd>
+              <dt className="text-muted">Paciente</dt><dd>{client.patientName}</dd>
             </>
           )}
-          {!client && (<><dt className="text-muted">Consulta</dt><dd>#{item.consultationId}</dd></>)}
+          <dt className="text-muted">Origen</dt><dd>{origin.kind ? `${origin.kind} · ` : ""}{origin.number}</dd>
           {original && (<><dt className="text-muted">Factura</dt><dd>{invoiceLabel} · {formatCOP(original.total)} · {formatAnnulmentDate(original.emittedAt)}</dd></>)}
         </dl>
       }
