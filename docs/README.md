@@ -10,6 +10,7 @@ correr, configurar y desplegar la app; aquí vive todo lo demás.
 | `docs/PROJECT_STATE.md` | Estado verificado y backlog (`## Current State` es la fuente de verdad) |
 | `docs/AUDIT_REPORT.md` | Roadmap pre-producción y microtareas |
 | `docs/PROMPTS_SIGUIENTES.md` | Prompts vigentes para las próximas sesiones |
+| `docs/OPCIONES_HOSTING.md` | Datos de hosting (precios, límites, términos) de ~15 opciones, recogidos el 2026-11-20; clase B, vigencia hasta 2026-12-20. No cambia decisiones |
 
 ## Gobernanza del proyecto — `docs/proyecto/`
 
