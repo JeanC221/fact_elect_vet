@@ -58,11 +58,11 @@ export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQue
 }
 
 /** Estado de la fila: «Sin finalizar en Provet» o el estado de facturación del servidor. Una sola fuente para la tabla y las tarjetas. */
-export function QueueStatusContent({ row, isAdmin, unmappedCount }: { row: ConsultationQueueRow; isAdmin: boolean; unmappedCount?: number }) {
+export function QueueStatusContent({ row, isAdmin, unmappedCount, pairNote }: { row: ConsultationQueueRow; isAdmin: boolean; unmappedCount?: number; pairNote?: string }) {
   // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
   const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
   // F.7: the Siigo verdict replaces «Por facturar» (never a state that says more).
-  const mark = openInProvet ? null : externalMarkView(row);
+  const mark = openInProvet ? null : externalMarkView(row, pairNote);
   return (
     <>
         {mark ? (

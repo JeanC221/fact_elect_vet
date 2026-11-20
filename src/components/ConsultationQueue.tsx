@@ -6,6 +6,7 @@ import { Fragment, useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
+import { externalPairNotes } from "@/mappers/externalMatchView";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
@@ -148,6 +149,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
 
   // Provet sends «Pendiente» until the payment is registered (the real method is chosen when billing): a column of only that says nothing.
   const showPayment = useMemo(() => rows.some((r) => r.paymentMethod !== "" && r.paymentMethod !== "Pendiente"), [rows]);
+  const pairNotes = useMemo(() => externalPairNotes(rows), [rows]);
   const counts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
   // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
   const siigoNotice = siigoIndexNotice(siigoIndex, Date.now());
@@ -306,7 +308,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                       <span className="break-words text-sm font-semibold text-slate-text">{displayName(row.clientName)}</span>
                       <span className="break-words text-xs text-muted">{[row.clientDoc, displayName(row.patientName), row.paymentMethod].filter(Boolean).join(" · ")}</span>
                       {/* El detalle técnico (solo administración) va plegado en el estado de la consulta, no dentro de un botón. */}
-                      <QueueStatusContent row={row} isAdmin={false} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
+                      <QueueStatusContent row={row} isAdmin={false} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                     </span>
                     <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                   </button>
@@ -370,7 +372,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                   <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
                   <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>
                   <td className={TD}>
-                    <QueueStatusContent row={row} isAdmin={isAdmin} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
+                    <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
                   <td className={`${TD} ${W.action} text-center`}>
                     {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (

@@ -1892,6 +1892,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### «Posible factura en Siigo»: texto de pares consultas/FV ✅ (2026-11-20)
+- Jean preguntó si se puede filtrar por mascota: **no**. Medido por Jean en Siigo (FV-3-20841/20842/20802/20832): las FV manuales **no llevan la mascota** ni en observaciones ni en el ítem, así que no hay con qué desempatar (el listado no trae ese campo). Cambio solo de **texto**: las filas «Posible…» con el mismo conjunto de FV se cuentan contra esas FV (`externalPairNotes`): 2 consultas y 2 FV iguales ⇒ «probablemente ya facturadas»; más consultas que FV ⇒ «puede faltar facturar alguna»; 1 consulta y 2 FV ⇒ «para esta consulta · revise antes de emitir». El aviso, el botón y la comprobación en vivo al emitir **no cambian**. Evidence gate: 1) la regla de coincidencia es la de F.5; 2) no hay campo nativo de mascota en el listado; 3) los pares salen en datos reales (#17219/#17220); 4) radio mínimo: solo texto. Gates: `tsc`, `vitest` (6266 ✔), `next build`.
 ### Corrección: «Elegir contraseña» ya no obliga a cambiarla ✅ (2026-11-20)
 - Jean probó el panel en producción: la cuenta con la clave elegida por el administrador pedía crear otra al entrar. Era una decisión mía mal tomada: la clave que elige el administrador queda **definitiva** (`must_change_password = false`; sesiones abiertas cerradas, auditoría `staff.password_reset`). Solo «Restablecer» (clave aleatoria temporal) sigue obligando a cambiarla. `resetStaffPassword(..., { mustChange })`; el script no cambia. Gates: `tsc`, `vitest`, `next build`.
 ### Usuarios: el administrador elige la contraseña ✅ (2026-11-20)
