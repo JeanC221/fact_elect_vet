@@ -21,6 +21,7 @@ import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination
 import { siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { displayName } from "@/mappers/displayName";
+import { documentNumberLabel, matchesDocumentSearch } from "@/mappers/documentNumberView";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, rowHasActions, type QueueFilter } from "@/mappers/queueFilters";
@@ -157,13 +158,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
 
   const filtered = useMemo(() => {
     const scoped = filterByQueueFilter(rows, queueFilter, unmappedByRow);
-    const q = search.trim().toLowerCase();
-    if (!q) return scoped;
-    return scoped.filter((r) =>
-      r.clientName.toLowerCase().includes(q) ||
-      r.clientDoc.toLowerCase().includes(q) ||
-      r.patientName.toLowerCase().includes(q) ||
-      r.id.toLowerCase().includes(q));
+    return search.trim() ? scoped.filter((r) => matchesDocumentSearch(r, search)) : scoped;
   }, [rows, queueFilter, search]);
 
   const sorted = useMemo(
@@ -190,7 +185,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       {direct && <span className="sr-only" aria-live="polite">{directAnnouncement(direct.state, direct.readings)}</span>}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Consultas por facturar</h2>
+        <h2 className="text-base font-semibold text-slate-text">Cola de facturas</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           {loadingEmpty ? (
             <>
@@ -287,7 +282,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             type="text"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Cliente, paciente o n.º de consulta"
+            placeholder="Cliente, paciente o n.º de factura"
             className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
           />
         </label>
@@ -303,7 +298,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                   <button type="button" onClick={() => setViewId(row.id)} className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-row-hover">
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="flex items-baseline justify-between gap-3 text-[13px]">
-                        <span className="font-semibold text-slate-text">#{row.id} <span className="font-normal text-muted">· {date.day} {date.time}</span></span>
+                        <span className="font-semibold text-slate-text">{documentNumberLabel(row.id)} <span className="font-normal text-muted">· {date.day} {date.time}</span></span>
                         <span className="text-right font-medium tabular-nums text-slate-text"><QueueTotalContent row={row} /></span>
                       </span>
                       <span className="break-words text-sm font-semibold text-slate-text">{displayName(row.clientName)}</span>
@@ -321,7 +316,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         <table className={`w-full border-collapse ${TEXT_SIZE}`}>
           <thead className={THEAD_CLASS}>
             <tr className={THEAD_ROW_CLASS}>
-              <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={`${TH} ${W.id}`} />
+              <SortableHeader label="Factura" column="id" sort={sort} onSort={handleSort} className={`${TH} ${W.id}`} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={handleSort} align="center" className={`${TH} ${XL_ONLY} text-center`} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
@@ -345,7 +340,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                 <Fragment key={row.id}>
                 <tr className={`group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover${busy ? " bg-row-hover" : ""}`}>
                   <td className={`${TD} ${W.id} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
-                    #{row.id}
+                    {documentNumberLabel(row.id)}
                     <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
                   </td>
                   <td className={TD}>

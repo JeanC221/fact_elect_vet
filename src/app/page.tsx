@@ -348,7 +348,7 @@ export default function HomePage() {
     // Only the focus the removed row took with it: never pull it from where the person went meanwhile.
     if (document.activeElement && document.activeElement !== document.body) return;
     const next = f.next ? document.querySelector<HTMLElement>(`[data-direct-cell="${CSS.escape(f.next)}"] button:not([disabled])`) : null;
-    (next ?? document.querySelector<HTMLElement>('input[placeholder="Cliente, paciente o n.º de consulta"]'))?.focus();
+    (next ?? document.querySelector<HTMLElement>('input[placeholder="Cliente, paciente o n.º de factura"]'))?.focus();
   }, [readings]);
   // §6: what the page does once an emission answered. Errors of a direct emission open that row's drawer with the error
   // (it lives in the hook, so it survives the drawer's reset); F.8 opens its dialog; a rejection is held (D9).

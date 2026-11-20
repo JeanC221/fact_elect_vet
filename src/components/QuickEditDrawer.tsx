@@ -3,13 +3,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleHelp, Loader2, Pencil, Send } from "lucide-react";
-import {
-  formatCOP,
-  formatDate,
-  sumQuickEditItems,
-  type QuickEditDetail,
-  type QuickEditFormValues,
-} from "@/mappers/consultationQueue";
+import { formatCOP, formatDate, sumQuickEditItems, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
+import { documentRefText } from "@/mappers/documentNumberView";
 import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
@@ -324,7 +319,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       open
       busy={isSubmitting}
       onClose={onClose}
-      title={<>Facturar consulta #{detail.id}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
+      title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       footer={showHelp ? helpFooter : footer}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>

@@ -107,10 +107,10 @@ export function AuditPanel() {
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
-        <label htmlFor="audit-consultation" className="text-xs font-semibold text-muted">Consulta</label>
+        <label htmlFor="audit-consultation" className="text-xs font-semibold text-muted">Factura</label>
         <input
           id="audit-consultation"
-          placeholder="N.º de consulta"
+          placeholder="N.º de factura"
           value={consultationId}
           onChange={(e) => setConsultationId(e.target.value)}
           className={`${inputClasses()} !w-36`}

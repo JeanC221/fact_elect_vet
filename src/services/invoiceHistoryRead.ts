@@ -127,7 +127,7 @@ export function buildHistoryListSql(query: InvoiceHistoryQuery): HistoryListSql 
     params.push(`%${escapeLike(query.q)}%`);
     const n = `$${params.length}`;
     where.push(
-      `(invoice_id ILIKE ${n} OR invoice_number ILIKE ${n} OR form_snapshot->>'name' ILIKE ${n} OR form_snapshot->>'identificationNumber' ILIKE ${n})`,
+      `(invoice_id ILIKE ${n} OR invoice_number ILIKE ${n} OR form_snapshot->>'name' ILIKE ${n} OR form_snapshot->>'identificationNumber' ILIKE ${n} OR consultation_id ILIKE ${n})`,
     );
   }
   const whereSql = where.length ? ` WHERE ${where.join(" AND ")}` : "";

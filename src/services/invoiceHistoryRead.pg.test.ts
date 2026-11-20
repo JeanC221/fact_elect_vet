@@ -85,6 +85,13 @@ describe.skipIf(!url)("invoiceHistoryRead on Postgres", () => {
     expect((await listInvoiceHistory({ ...q, q: "inv0" })).total).toBe(0);
   });
 
+  it("V2.5: el número de factura de Provet (consultation_id) también se busca", async () => {
+    await pool!.query(`UPDATE t1310.invoices SET consultation_id = '11260004512' WHERE invoice_id = 'inv_07'`);
+    expect((await listInvoiceHistory({ ...q, q: "11260004512" })).entries.map((e) => e.invoiceId)).toEqual(["inv_07"]);
+    expect((await listInvoiceHistory({ ...q, q: "4512" })).total).toBe(1);
+    await pool!.query(`UPDATE t1310.invoices SET consultation_id = '7' WHERE invoice_id = 'inv_07'`);
+  });
+
   it("an invalid row is skipped, the rest comes out", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await pool!.query(`UPDATE t1310.invoices SET status = 'Weird' WHERE invoice_id = 'inv_01'`);

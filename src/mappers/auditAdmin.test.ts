@@ -65,6 +65,15 @@ describe("auditAdmin (task 3.11)", () => {
     expect(auditOutcomeTone("novel")).toBe("draft");
   });
 
+  it("V2.5: un número de factura de Provet se muestra como «factura <número>»; un id anterior sigue como «consulta #id»", () => {
+    expect(describeAuditContext(ev({ consultationId: "11260004512" }))).toBe("factura 11260004512 · $119 · HTTP 200");
+    expect(describeAuditSubject(ev({ consultationId: "11260004512" }))).toBe("factura 11260004512 · $ 119");
+  });
+  it("V2.5: el filtro por número acepta «#», espacios y puntos pegados; el resto va como se escribió", () => {
+    expect(buildAuditQuery({ consultationId: " #1126-0004 512 " })).toBe("?consultationId=11260004512");
+    expect(buildAuditQuery({ consultationId: "borrador-4" })).toBe("?consultationId=borrador-4");
+  });
+
   it("describes the context line", () => {
     expect(describeAuditContext(ev())).toBe("consulta #77 · $119 · HTTP 200");
     expect(describeAuditContext(ev({ consultationId: null, httpStatus: null, amountCents: null, code: "Rejected", detail: { persisted: true } })))

@@ -1877,6 +1877,14 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V2.5 ✅ (2026-11-20) — número de factura visible + búsqueda por número (cola, cajón, historial, auditoría)
+- **Qué:** `src/mappers/documentNumberView.ts` (nuevo, 57 líneas): `documentNumberLabel` (número tal cual, sin «#»; `Borrador N`; `Consulta N · sin factura`), `documentRefText` («factura 11260004512»; un id anterior a V2.2 conserva «consulta #id»), `matchesDocumentSearch` (cliente, documento, paciente y tramo del número, aunque se pegue con «#», puntos o espacios; un texto sin dígitos no coincide con todo) y `normalizeDocumentFilter`. Cola: título «Cola de facturas» (M-4), columna «Factura», número sin «#» en tabla y tarjeta móvil, buscador «Cliente, paciente o n.º de factura» (el selector de `page.tsx` cambia con él), ojo «Ver factura <número>». Cajón «Facturar factura <número>», resumen de solo lectura y anuncio «Emitiendo la factura de <número>». Auditoría: «factura <número>» y filtro «N.º de factura» (acepta «#» y puntos; el API no cambia). Historial: la búsqueda del servidor también mira `consultation_id` (el número de Provet) y el cajón «lo que se envió» dice «Provet <número>».
+- **Refresco:** sin datos nuevos del servidor; todo sale de la fila que la cola ya tiene (poller de 20 s) y del historial/auditoría que ya se leen.
+- **Tests:** `documentNumberView.test.ts` (14), `auditAdmin.test.ts` (+2), `QuickEditDrawer.test.ts` (+1), `ConsultationQueue.test.ts` (+2 y 2 ajustados al texto nuevo), `QueueRowActions.test.ts` (1 ajustado), `invoiceHistoryRead.test.ts` (literal SQL) y `invoiceHistoryRead.pg.test.ts` (+1, Postgres 16 local). RED confirmado en el módulo nuevo antes de implementar.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` con `TEST_PG_URL` 279 archivos, 6.604 tests ✔ · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `ConsultationQueue.tsx` 406→401, `QuickEditDrawer.tsx` 595→590, `auditAdmin.ts` 197→197, `QueueRowActions.tsx` 126→127, `ConsultationReadOnlySummary.tsx` 92→93, `InvoiceSnapshotDrawer.tsx` 89→90, `invoiceHistoryRead.ts` 247→247.
+- **Fuera de alcance (V2.6):** los textos «consulta #» de `StalePendingPanel`, `InvoiceClaimsPanel`, `CreditNoteQueuePanel`, `AnnulmentDetectorPanel` y `src/content`. Mockup `24-cola-ventas.html` ya aprobado (plan, 2026-11-20). Siguiente: **V2.6 (Sonnet)**.
+
 #### V2.4 ✅ (2026-11-20) — sin cambio de código de producción
 - **Qué:** confirmado que la marca de emisión y el reconciliador **no dependen del id de consulta**. La marca es `FEV:<Idempotency-Key>` (`emissionMarker.ts`, por intento de emisión, no por documento). El único acople con una clave es el filtro F-14 (`resolveMarker` → `namesAnotherConsultation`), que compara `observations` contra la **clave del claim**: la ruta le pasa `documentKey` (`invoices/route.ts:925,954`) y el reconciliador `claim.identity.consultationId` (`claimReconciler.ts:291`), que desde V2.3 guarda el número de factura. Una venta de mostrador (sin consulta) reconcilia igual. `claimReconciler.ts` no se tocó (la fila decía «solo si hace falta»).
 - **Prefijo de `observations`:** queda «Consulta Provet #<número de factura> · FEV:…» (**decisión de Jean en esta sesión**: no cambiar el payload). Impreciso para ventas de mostrador, pero el payload de contado no cambia.
@@ -1938,6 +1946,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V2.5 ✅ (2026-11-20) — no mergear hasta V8.4
+- La cola, el cajón «Facturar», la vista de solo lectura, el historial y la auditoría muestran el **número de factura de Provet** (sin «#»; «Cola de facturas», columna «Factura»); el buscador encuentra por número (también pegado con «#» o puntos) y el historial busca por el número de Provet. Gates: `tsc`, `vitest` (6604 ✔, con `.pg`), `next build`. Siguiente: **V2.6 (Sonnet)**.
 ### Plan V · V2.4 ✅ (2026-11-20) — no mergear hasta V8.4
 - La búsqueda por marca en Siigo (`FEV:<Idempotency-Key>`) y el reconciliador **no dependen del id de consulta**; F-14 compara contra la clave del claim (número de factura). Sin cambio de código; 10 tests nuevos lo fijan (validados por mutación). Prefijo «Consulta Provet #» sin cambiar (Jean). Gates: `tsc`, `vitest` (6387 ✔), `next build`. Siguiente: **V2.5 (Sonnet)**.
 ### Plan V · V2.3 ✅ (2026-11-20) — no mergear hasta V8.4

@@ -313,7 +313,7 @@ describe("Ordenar la cola — selector y encabezados", () => {
     const out = html([{ ...row("A"), createdAt: new Date("2026-10-01T12:00:00Z") }, { ...row("B"), createdAt: new Date("2026-10-03T12:00:00Z") }]);
     expect(out).toContain("Ordenar por");
     expect(out).toContain('<option value="recent" selected="">Más recientes primero</option>');
-    expect(out.indexOf("#B")).toBeLessThan(out.indexOf("#A"));
+    expect(out.indexOf('title="B"')).toBeLessThan(out.indexOf('title="A"'));
   });
 
   it("el selector ofrece los ocho criterios en palabras", () => {
@@ -376,7 +376,7 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
 
   it("orden y títulos: Documento, Creada y Finalizada, cada una con su visibilidad por ancho", () => {
     const out = html([closed]);
-    for (const t of ["Consulta", "Cliente", "Documento", "Paciente", "Total", "Creada", "Finalizada", "Estado"]) expect(out).toContain(t);
+    for (const t of ["Factura", "Cliente", "Documento", "Paciente", "Total", "Creada", "Finalizada", "Estado"]) expect(out).toContain(t);
     expect(out.indexOf("Documento")).toBeLessThan(out.indexOf("Paciente"));
     expect(out.indexOf("Creada")).toBeLessThan(out.indexOf("Finalizada"));
     expect(out).toContain("min-[1500px]:table-cell");
@@ -517,6 +517,10 @@ describe("«Ver consulta» (ojo) en el escritorio", () => {
     expect(rowHasActions(row("A", S("PENDIENTE", null, null)))).toBe(true);
     expect(rowHasActions({ ...row("M", S("PENDIENTE", null, null)), externalMatch: { kind: "many", names: ["FV-1", "FV-2"] } })).toBe(true);
   });
+  it("V2.5: con el número de Provet el ojo dice «Ver factura <número>»", () => {
+    const markup = renderToStaticMarkup(createElement(QueueViewButton, { id: "11260004512", onView: () => {} }));
+    expect(markup).toContain('aria-label="Ver factura 11260004512"');
+  });
   it("el botón es de solo lectura: no emite, solo avisa cuál abrir", () => {
     const markup = renderToStaticMarkup(createElement(QueueViewButton, { id: "17195", onView: () => {} }));
     expect(markup).toContain('aria-label="Ver consulta #17195"');
@@ -528,5 +532,17 @@ describe("«Ver consulta» (ojo) en el escritorio", () => {
     const open = (mobile: boolean) => renderToStaticMarkup(createElement(ConsultationReadOnlySummary, { row: r, isAdmin: false, mobile, onClose: () => {} }));
     expect(open(true)).toContain("Para facturar, abra esta consulta en un computador o una tablet.");
     expect(open(false)).not.toContain("Para facturar, abra esta consulta");
+  });
+});
+
+describe("V2.5 — número de factura en la cola", () => {
+  const num = (id: string) => ({ ...row(id, S("PENDIENTE", null, null)) });
+  it("la columna se llama «Factura», muestra el número sin «#» y el buscador lo dice", () => {
+    const m = html([num("11260004512")]);
+    expect(m).toContain(">Factura<");
+    expect(m).toContain("11260004512");
+    expect(m).not.toContain("#11260004512");
+    expect(m).toContain('placeholder="Cliente, paciente o n.º de factura"');
+    expect(m).toContain("Cola de facturas");
   });
 });

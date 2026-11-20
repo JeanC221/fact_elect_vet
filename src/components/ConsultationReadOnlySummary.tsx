@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Monitor } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { documentNumberLabel } from "@/mappers/documentNumberView";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 
 /** «18/10 · 10:12» en hora de Colombia (UTC-5). */
@@ -41,7 +42,7 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
   return (
     <Drawer
       open={row !== null}
-      title={row ? `Consulta #${row.id}` : ""}
+      title={row ? documentNumberLabel(row.id) : ""}
       onClose={onClose}
       closeLabel="Volver a la cola"
       footer={mobile ? (

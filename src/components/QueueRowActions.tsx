@@ -2,6 +2,7 @@ import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { canBillState } from "@/mappers/queueStateWire";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { documentNumberLabel } from "@/mappers/documentNumberView";
 import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
 import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
@@ -67,7 +68,7 @@ export function DirectConfirmStrip({ summary: s, colSpan }: { summary: EmitSumma
 
 /** §4.3: the single `aria-live` text of the queue. */
 export function directAnnouncement(state: DirectConfirmState, readings: ReadonlyMap<string, EmitReadiness>): string {
-  if (state.phase === "emitting") return `Emitiendo la factura de #${state.id}`;
+  if (state.phase === "emitting") return `Emitiendo la factura de ${documentNumberLabel(state.id)}`;
   if (state.phase === "confirming") {
     const s = readings.get(state.id)?.summary;
     return s ? `Confirmar factura de ${money(s.total)} a ${s.clientName}, ${docLabel(s)}, ${s.email}. Cancelar tiene el foco.` : "";
