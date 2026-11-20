@@ -1,0 +1,304 @@
+/**
+ * medir-mostrador.ts — medición READ-ONLY de las ventas de mostrador de Provet y del número de factura.
+ * Contexto: reunión del 2026-11-20 (cola «Listas para facturar» solo muestra consultas; la clínica quiere ver
+ * también las ventas de mostrador y usar el número de factura de Provet, 11 dígitos, como identificador).
+ *
+ * NO emite nada, NO escribe en Postgres, NO llama a Siigo. Contra Provet: solo GET (más el POST del token OAuth2).
+ *
+ * Preguntas:
+ *   M1  Clasificación de las facturas Finalized de la ventana: consulta / venta de mostrador / nota crédito /
+ *       otra sin consulta. Forma del campo `countersale` (null, booleano, número, URL).
+ *   M2  `countersale__is=true` ¿filtra de verdad? (toda fila devuelta debe ser venta de mostrador) y forma de
+ *       `GET /countersale/` (claves, estados).
+ *   M3  `invoice_number` / `invoice_prefix`: formato por clase, longitud, ¿el número de 11 dígitos es
+ *       `invoice_number` solo o prefijo + número?, departamentos, duplicados entre facturas.
+ *   M4  Borradores (status 0) sin consulta: ¿traen número? ¿cuántos hay?
+ *   M5  Los números que se pasen con --numero=: a qué factura corresponden y por qué campo.
+ *   M6  Clientes de la ventana: porcentaje con documento (`id_number`/`vat_number`) y con correo, por clase.
+ *   M7  Ítem «CONTROL Y CORTE DE PUNTOS»: ¿hay facturas que traen solo eso? ¿con qué `sum_total`?
+ *
+ * PRIVACIDAD: imprime claves, tipos, conteos, formatos y fechas. Nunca nombres, documentos, correos ni teléfonos.
+ * Los números de factura solo se imprimen los que usted pasa con --numero y los duplicados. Revise la salida.
+ *
+ * PRESUPUESTO: tope de 60 llamadas a Provet (límite de /invoice/: 60/min; la medición espacia las páginas).
+ *
+ * Uso (PowerShell, desde la raíz, con credenciales de PRODUCCIÓN de Provet en `.env.local`):
+ *   npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --numero=11260011689,11260011698 | Out-File -Encoding utf8 medicion-mostrador.txt
+ * `medicion-*.txt` está en .gitignore. Después: borrar las credenciales de producción de `.env.local`.
+ */
+
+export {}; // módulo: sin esto sus constantes chocan con las de otros scripts (tsconfig incluye scripts/)
+
+const TIMEOUT_MS = 30_000;
+const BUDGET = 60;
+const PAGE = 50;
+const MAX_INVOICE_PAGES = 4;
+const MAX_ROW_BATCHES = 3;
+const DAY_MS = 86_400_000;
+const SPACING_MS = 1_100;
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const out: string[] = [];
+const L = (s = "") => out.push(s);
+const log = (s: string) => console.error(s);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function requireEnv(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`Falta la variable de entorno ${name}.`);
+  return v;
+}
+
+const relId = (v: unknown): string | null => {
+  if (v == null) return null;
+  const s = String(v).trim();
+  const m = s.match(/\/(\d+)\/?$/);
+  return m ? m[1] : s || null;
+};
+const resultsOf = (json: unknown): Rec[] => (isRec(json) && Array.isArray(json.results) ? json.results.filter(isRec) : []);
+const str = (v: unknown): string => (v == null ? "" : String(v).trim());
+const pattern = (s: string): string => s.replace(/\d/g, "9").replace(/[A-Za-z]/g, "A") || "(vacío)";
+const tally = (items: string[]): string =>
+  [...items.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>())]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${k} ×${n}`)
+    .join(" · ") || "(ninguno)";
+const pct = (n: number, d: number): string => (d === 0 ? "n/d" : `${n}/${d} (${Math.round((100 * n) / d)} %)`);
+
+function shapeOf(v: unknown): string {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "boolean") return `booleano:${v}`;
+  if (typeof v === "number") return "número";
+  if (typeof v === "string") return /^https?:\/\//.test(v) ? "URL" : /^\d+$/.test(v) ? "id numérico (texto)" : "texto";
+  return Array.isArray(v) ? "lista" : "objeto";
+}
+
+// ---------------------------------------------------------------------------
+// HTTP con presupuesto (solo GET)
+// ---------------------------------------------------------------------------
+
+let calls = 0;
+let rateLimited = 0;
+
+async function get(url: string, token: string): Promise<{ status: number; json: unknown }> {
+  if (calls >= BUDGET) throw new Error(`Presupuesto de Provet (${BUDGET}) agotado.`);
+  calls++;
+  await sleep(SPACING_MS);
+  const res = await fetch(url, { headers: { Accept: "application/json", Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 429) rateLimited++;
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* sin cuerpo JSON */
+  }
+  return { status: res.status, json };
+}
+
+async function getToken(): Promise<string> {
+  calls++;
+  const res = await fetch(requireEnv("PROVET_TOKEN_URL"), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: requireEnv("PROVET_CLIENT_ID"), client_secret: requireEnv("PROVET_CLIENT_SECRET") }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Token de Provet: HTTP ${res.status}.`);
+  const data = (await res.json()) as { access_token?: string };
+  if (!data.access_token) throw new Error("La respuesta del token no trae access_token.");
+  return data.access_token;
+}
+
+async function getAll(url: string, token: string, maxPages: number): Promise<{ rows: Rec[]; count: number | null; truncated: boolean; status: number }> {
+  const rows: Rec[] = [];
+  let next: string | null = url;
+  let pages = 0;
+  let count: number | null = null;
+  let status = 0;
+  while (next && pages < maxPages) {
+    const r: { status: number; json: unknown } = await get(next, token);
+    status = r.status;
+    if (r.status !== 200) break;
+    if (pages === 0 && isRec(r.json) && typeof r.json.count === "number") count = r.json.count;
+    rows.push(...resultsOf(r.json));
+    next = isRec(r.json) && typeof r.json.next === "string" ? r.json.next : null;
+    pages++;
+  }
+  return { rows, count, truncated: next !== null, status };
+}
+
+// ---------------------------------------------------------------------------
+// Clasificación
+// ---------------------------------------------------------------------------
+
+type Klass = "consulta" | "venta de mostrador" | "nota crédito" | "otra sin consulta";
+const KLASSES: Klass[] = ["consulta", "venta de mostrador", "nota crédito", "otra sin consulta"];
+
+function classify(inv: Rec): Klass {
+  if (inv.credit_note === true) return "nota crédito";
+  if (relId(inv.consultation) !== null) return "consulta";
+  const cs = inv.countersale;
+  return cs !== null && cs !== undefined && cs !== false ? "venta de mostrador" : "otra sin consulta";
+}
+
+const numberFields = (inv: Rec): { number: string; prefix: string; joined: string; dashed: string } => {
+  const number = str(inv.invoice_number);
+  const prefix = str(inv.invoice_prefix);
+  return { number, prefix, joined: `${prefix}${number}`, dashed: prefix ? `${prefix}-${number}` : number };
+};
+
+// ---------------------------------------------------------------------------
+// Medición
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const arg = (name: string): string | undefined => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const days = Number(arg("dias") ?? "5");
+  const wanted = (arg("numero") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!Number.isFinite(days) || days < 1 || days > 30) throw new Error("--dias debe estar entre 1 y 30.");
+
+  const base = requireEnv("PROVET_BASE_URL").replace(/\/$/, "");
+  const token = await getToken();
+  const since = new Date(Date.now() - days * DAY_MS).toISOString();
+  L(`# medir-mostrador — ventana ${days} d (desde ${since})`);
+  L("");
+
+  // M1 / M3 — facturas Finalized de la ventana
+  const fin = await getAll(`${base}/invoice/?status__is=3&invoice_date__gte=${encodeURIComponent(since)}&page_size=${PAGE}&ordering=-invoice_date`, token, MAX_INVOICE_PAGES);
+  const invoices = fin.rows;
+  L("## M1 — Clasificación de las facturas Finalized");
+  L(`GET /invoice/?status__is=3&invoice_date__gte=… → HTTP ${fin.status} · count=${fin.count ?? "n/d"} · leídas ${invoices.length}${fin.truncated ? " (TRUNCADO: hay más páginas)" : ""}`);
+  const byClass = new Map<Klass, Rec[]>(KLASSES.map((k) => [k, []]));
+  for (const inv of invoices) byClass.get(classify(inv))!.push(inv);
+  for (const k of KLASSES) L(`  ${k.padEnd(20)} ${byClass.get(k)!.length}`);
+  L(`  Forma de \`countersale\` por clase:`);
+  for (const k of KLASSES) L(`    ${k.padEnd(20)} ${tally(byClass.get(k)!.map((i) => shapeOf(i.countersale)))}`);
+  L(`  Claves que solo aparecen en ventas de mostrador (vs consultas):`);
+  const keysOf = (rows: Rec[]) => new Set(rows.flatMap((r) => Object.keys(r)));
+  const csKeys = keysOf(byClass.get("venta de mostrador")!);
+  const conKeys = keysOf(byClass.get("consulta")!);
+  L(`    ${[...csKeys].filter((k) => !conKeys.has(k)).sort().join(", ") || "(ninguna)"}`);
+  L(`  Ventas de mostrador: client presente ${pct(byClass.get("venta de mostrador")!.filter((i) => relId(i.client) !== null).length, byClass.get("venta de mostrador")!.length)}`);
+  L("");
+
+  L("## M3 — invoice_number / invoice_prefix");
+  for (const k of KLASSES) {
+    const rows = byClass.get(k)!;
+    if (rows.length === 0) continue;
+    const f = rows.map(numberFields);
+    L(`  ${k}:`);
+    L(`    formato de invoice_number : ${tally(f.map((x) => pattern(x.number)))}`);
+    L(`    prefijo (valores)         : ${tally(f.map((x) => x.prefix || "(vacío)"))}`);
+    L(`    número solo = 11 dígitos  : ${pct(f.filter((x) => /^\d{11}$/.test(x.number)).length, f.length)}`);
+    L(`    prefijo+número = 11 díg.  : ${pct(f.filter((x) => /^\d{11}$/.test(x.joined)).length, f.length)}`);
+    L(`    departamento              : ${tally(rows.map((i) => relId(i.department) ?? "(null)"))}`);
+  }
+  const seen = new Map<string, Rec[]>();
+  for (const inv of invoices) {
+    const f = numberFields(inv);
+    if (!f.number) continue;
+    const key = f.joined;
+    seen.set(key, [...(seen.get(key) ?? []), inv]);
+  }
+  const dupes = [...seen].filter(([, rows]) => rows.length > 1);
+  L(`  Números repetidos entre facturas de la muestra: ${dupes.length}`);
+  for (const [num, rows] of dupes.slice(0, 10)) L(`    ${num} → ${rows.map((r) => `${classify(r)}/dep ${relId(r.department) ?? "?"}/id ${str(r.id)}`).join(" · ")}`);
+  L("");
+
+  // M2 — filtro countersale__is y recurso /countersale/
+  L("## M2 — Filtro `countersale__is` y recurso /countersale/");
+  const probe = await get(`${base}/invoice/?countersale__is=true&status__is=3&invoice_date__gte=${encodeURIComponent(since)}&page_size=${PAGE}`, token);
+  const probeRows = resultsOf(probe.json);
+  const probeCs = probeRows.filter((r) => classify(r) === "venta de mostrador").length;
+  L(`GET /invoice/?countersale__is=true&… → HTTP ${probe.status} · count=${isRec(probe.json) ? String(probe.json.count) : "n/d"} · ${probeRows.length} filas · ${probeCs} son venta de mostrador`);
+  L(`  Clases devueltas: ${tally(probeRows.map(classify))}`);
+  L(`  Ventas de mostrador de la muestra M1 que el filtro devolvió: ${byClass.get("venta de mostrador")!.filter((i) => probeRows.some((p) => str(p.id) === str(i.id))).length}/${byClass.get("venta de mostrador")!.length}`);
+  const csList = await get(`${base}/countersale/?page_size=5`, token);
+  L(`GET /countersale/?page_size=5 → HTTP ${csList.status}`);
+  const csFirst = resultsOf(csList.json)[0];
+  if (csFirst) {
+    L(`  Claves: ${Object.keys(csFirst).sort().join(", ")}`);
+    L(`  Estados (status) de las 5: ${tally(resultsOf(csList.json).map((r) => str(r.status)))}`);
+    L(`  Forma de client / invoice: ${shapeOf(csFirst.client)} / ${shapeOf(csFirst.invoice)}`);
+  }
+  L("");
+
+  // M4 — borradores sin consulta
+  L("## M4 — Borradores (status 0) de la ventana");
+  const drafts = await getAll(`${base}/invoice/?status__is=0&modified__gte=${encodeURIComponent(since)}&page_size=${PAGE}`, token, 2);
+  L(`HTTP ${drafts.status} · count=${drafts.count ?? "n/d"} · leídos ${drafts.rows.length}${drafts.truncated ? " (TRUNCADO)" : ""}`);
+  for (const k of KLASSES) {
+    const rows = drafts.rows.filter((r) => classify(r) === k);
+    if (rows.length === 0) continue;
+    L(`  ${k.padEnd(20)} ${rows.length} · invoice_number ${tally(rows.map((r) => (str(r.invoice_number) ? "con número" : "SIN número")))}`);
+  }
+  L("");
+
+  // M5 — números pedidos
+  L("## M5 — Números pedidos con --numero");
+  if (wanted.length === 0) L("  (ninguno: use --numero=11260011689,…)");
+  for (const w of wanted) {
+    const hit = invoices.find((i) => {
+      const f = numberFields(i);
+      return f.number === w || f.joined === w || f.dashed === w;
+    });
+    if (!hit) {
+      L(`  ${w}: NO está en la muestra (¿fuera de la ventana o no Finalized?)`);
+      continue;
+    }
+    const f = numberFields(hit);
+    const field = f.number === w ? "invoice_number" : f.joined === w ? "invoice_prefix + invoice_number" : "prefijo-número";
+    L(`  ${w}: ${classify(hit)} · coincide por ${field} · id ${str(hit.id)} · consulta ${relId(hit.consultation) ?? "null"} · total_with_vat ${str(hit.total_with_vat)} · fecha ${str(hit.invoice_date)}`);
+  }
+  L("");
+
+  // M6 — clientes
+  L("## M6 — Documento y correo de los clientes de la ventana");
+  const clientIds = [...new Set(invoices.map((i) => relId(i.client)).filter((v): v is string => v !== null))];
+  const clients = new Map<string, Rec>();
+  for (let i = 0; i < clientIds.length; i += PAGE) {
+    const r = await get(`${base}/client/?id__in=${clientIds.slice(i, i + PAGE).join(",")}&page_size=${PAGE}`, token);
+    for (const c of resultsOf(r.json)) clients.set(str(c.id), c);
+  }
+  L(`  Clientes distintos ${clientIds.length} · devueltos ${clients.size}`);
+  for (const k of ["consulta", "venta de mostrador"] as Klass[]) {
+    const ids = [...new Set(byClass.get(k)!.map((i) => relId(i.client)).filter((v): v is string => v !== null))];
+    const cs = ids.map((id) => clients.get(id)).filter((c): c is Rec => c !== undefined);
+    L(`  ${k}: ${cs.length} clientes · con documento ${pct(cs.filter((c) => str(c.id_number) || str(c.vat_number)).length, cs.length)} · con correo ${pct(cs.filter((c) => str(c.email)).length, cs.length)} · con calle ${pct(cs.filter((c) => str(c.street_address)).length, cs.length)}`);
+  }
+  L("");
+
+  // M7 — CONTROL Y CORTE DE PUNTOS
+  L("## M7 — Ítem «CONTROL Y CORTE DE PUNTOS»");
+  const candidates = invoices.filter((i) => classify(i) !== "nota crédito").map((i) => str(i.id));
+  const rowsByInvoice = new Map<string, Rec[]>();
+  let batches = 0;
+  for (let i = 0; i < candidates.length && batches < MAX_ROW_BATCHES; i += PAGE, batches++) {
+    const r = await getAll(`${base}/invoicerow/?invoice__in=${candidates.slice(i, i + PAGE).join(",")}&page_size=${PAGE}`, token, 6);
+    for (const row of r.rows) {
+      const id = relId(row.invoice);
+      if (id) rowsByInvoice.set(id, [...(rowsByInvoice.get(id) ?? []), row]);
+    }
+  }
+  const covered = candidates.slice(0, batches * PAGE);
+  const isPoints = (row: Rec) => /corte\s+de\s+puntos/i.test(str(row.name));
+  const withPoints = covered.filter((id) => (rowsByInvoice.get(id) ?? []).some(isPoints));
+  const onlyPoints = withPoints.filter((id) => (rowsByInvoice.get(id) ?? []).every(isPoints));
+  L(`  Facturas con filas leídas: ${covered.filter((id) => rowsByInvoice.has(id)).length}/${covered.length}`);
+  L(`  Con el ítem: ${withPoints.length} · SOLO con el ítem: ${onlyPoints.length} · mixtas: ${withPoints.length - onlyPoints.length}`);
+  L(`  sum_total del ítem: ${tally(withPoints.flatMap((id) => (rowsByInvoice.get(id) ?? []).filter(isPoints).map((r) => str(r.sum_total))))}`);
+  L(`  Forma de \`item\` en esas filas: ${tally(withPoints.flatMap((id) => (rowsByInvoice.get(id) ?? []).filter(isPoints).map((r) => `item=${relId(r.item) ?? "null"}`)))}`);
+  L(`  Total (total_with_vat) de las facturas SOLO-ítem: ${tally(onlyPoints.map((id) => str(invoices.find((i) => str(i.id) === id)?.total_with_vat)))}`);
+  L("");
+  L(`Llamadas a Provet: ${calls} (tope ${BUDGET}) · 429: ${rateLimited}`);
+}
+
+main()
+  .then(() => console.log(out.join("\n")))
+  .catch((e: unknown) => {
+    console.log(out.join("\n"));
+    log(`ERROR: ${e instanceof Error ? e.message : String(e)}`);
+    process.exitCode = 1;
+  });
