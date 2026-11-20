@@ -18,6 +18,8 @@
  *   M7  Ítem «CONTROL Y CORTE DE PUNTOS»: ¿hay facturas que traen solo eso? ¿con qué `sum_total`?
  *   M8  Cobertura de filas (`/invoicerow/?invoice__in`) por clase y diagnóstico de las facturas sin filas:
  *       ¿no tienen filas de verdad (`GET /invoice/{id}/` → `invoice_row`) o el filtro no las devolvió?
+ *   M9  Solo ventas de mostrador, en un lote aparte (sin las facturas de hospitalización de 50–255 filas que
+ *       saturan el lote de M8): cobertura de filas y ¿Σ sum_total = total_with_vat?
  *
  * PRIVACIDAD: imprime claves, tipos, conteos, formatos y fechas. Nunca nombres, documentos, correos ni teléfonos.
  * Los números de factura solo se imprimen los que usted pasa con --numero y los duplicados. Revise la salida.
@@ -316,6 +318,32 @@ async function main(): Promise<void> {
     const full = isRec(one.json) ? one.json : {};
     const embedded = full.invoice_row;
     L(`    ${classify(inv)} · HTTP ${one.status} · invoice_row = ${Array.isArray(embedded) ? `lista de ${embedded.length}` : shapeOf(embedded)} · total_with_vat ${str(full.total_with_vat)}`);
+  }
+  L("");
+  L("## M9 — Ventas de mostrador: filas en un lote aparte");
+  const counter = covered.filter((inv) => classify(inv) === "venta de mostrador");
+  const counterRows = new Map<string, Rec[]>();
+  let counterTruncated = 0;
+  for (let i = 0; i < counter.length; i += PAGE) {
+    const ids = counter.slice(i, i + PAGE).map((c) => str(c.id));
+    const r = await getAll(`${base}/invoicerow/?invoice__in=${ids.join(",")}&page_size=${PAGE}`, token, MAX_ROW_PAGES);
+    if (r.truncated || r.status !== 200) counterTruncated++;
+    for (const row of r.rows) {
+      const id = relId(row.invoice);
+      if (id) counterRows.set(id, [...(counterRows.get(id) ?? []), row]);
+    }
+  }
+  const withR = counter.filter((inv) => (counterRows.get(str(inv.id)) ?? []).length > 0);
+  const withoutR = counter.filter((inv) => (counterRows.get(str(inv.id)) ?? []).length === 0);
+  L(`  Ventas de mostrador: ${counter.length} · con filas ${pct(withR.length, counter.length)} · lotes truncados o con error: ${counterTruncated}`);
+  const deltas = withR.map((inv) => (counterRows.get(str(inv.id)) ?? []).reduce((a, r) => a + Number(r.sum_total ?? 0), 0) - Number(inv.total_with_vat));
+  L(`  Σ sum_total − total_with_vat: iguales ${deltas.filter((d) => Math.abs(d) < 0.005).length}/${deltas.length} · mayor diferencia absoluta ${deltas.length ? Math.max(...deltas.map(Math.abs)) : "n/d"}`);
+  L(`  Ítems (name) más repetidos: ${tally(withR.flatMap((inv) => (counterRows.get(str(inv.id)) ?? []).map((r) => str(r.name)))).split(" · ").slice(0, 5).join(" · ")}`);
+  L(`  Sin filas tras el lote aparte: ${withoutR.length}`);
+  for (const inv of withoutR.slice(0, NO_ROW_PROBES)) {
+    const one = await get(`${base}/invoice/${str(inv.id)}/`, token);
+    const embedded = isRec(one.json) ? one.json.invoice_row : undefined;
+    L(`    HTTP ${one.status} · invoice_row = ${Array.isArray(embedded) ? `lista de ${embedded.length}` : shapeOf(embedded)} · total_with_vat ${isRec(one.json) ? str(one.json.total_with_vat) : "n/d"}`);
   }
   L("");
   L(`Llamadas a Provet: ${calls} (tope ${BUDGET}) · 429: ${rateLimited}`);
