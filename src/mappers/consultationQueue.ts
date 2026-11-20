@@ -76,7 +76,7 @@ export function isQueueCustomerCompany(c: QueueCustomer): boolean {
 }
 
 export interface ConsultationQueueRow {
-  id: string; clientId: string; clientName: string; clientDoc: string;
+  id: string; consultationId?: string | null; invoiceId?: string | null; clientId: string; clientName: string; clientDoc: string; // V2.2: `queueRowKey.ts`
   /**
    * Task 9.6. Optional: a row cached in the tab's sessionStorage before 9.6
    * has none, and emits as before (Person, name split from `clientName`)

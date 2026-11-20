@@ -28,7 +28,7 @@ const row = (over: Partial<ProvetInvoiceRowRaw> = {}): ProvetInvoiceRowRaw => ({
 });
 
 const con =(over: Partial<ProvetConsultationRaw> = {}): ProvetConsultationRaw => ({
-  id: "C-1",
+  id: "1",
   client: "CL-1",
   patients: ["P-1"],
   consultation_items: [],
@@ -50,9 +50,9 @@ const pat = (over: Partial<ProvetPatientRaw> = {}): ProvetPatientRaw => ({
   id: "P-1", url: null, client: "CL-1", name: "Rex", species: "Canino", breed: "Labrador", ...over,
 });
 const inv = (over: Partial<ProvetInvoiceRaw> = {}): ProvetInvoiceRaw => ({
-  id: "I-1", url: null, status: "3", total: 80000, total_vat: 12797, total_with_vat: 92797,
-  consultation: "C-1", credit_note: false, original_consultation: null,
-  client: "CL-1", invoice_number: "INV-1", ...over,
+  id: "901", url: null, status: "3", total: 80000, total_vat: 12797, total_with_vat: 92797,
+  consultation: "1", credit_note: false, original_consultation: null,
+  client: "CL-1", invoice_number: "11260000001", ...over,
 });
 
 describe("extractId", () => {
@@ -162,8 +162,8 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     // Real data, consultation 38: 0.05 * 263.0013 = 13.15, but Provet charges
     // 31.57 — `quantity` is the fraction of a vial dispensed, not a count.
     const r = buildQueueFromProvet(
-      [con({ id: "C-38" })], [cli()], [pat()],
-      [inv({ id: "INV-1", consultation: "C-38", total_with_vat: 60.07 })],
+      [con({ id: "38" })], [cli()], [pat()],
+      [inv({ id: "INV-1", consultation: "38", total_with_vat: 60.07 })],
       [],
       [row({ sum_total: 31.57 }), row({ url: "https://api.provet.test/invoicerow/2/", item: "https://api.provet.test/item/75/", name: "Anal Gland Expression", quantity: 1, sum_total: 28.5 })],
     )[0];
@@ -176,8 +176,8 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
 
   it("keeps billing rows that have no consultationitem behind them (dispensing fees)", () => {
     const r = buildQueueFromProvet(
-      [con({ id: "C-15" })], [cli()], [pat()],
-      [inv({ id: "INV-9", consultation: "C-15", total_with_vat: 27.76 })],
+      [con({ id: "15" })], [cli()], [pat()],
+      [inv({ id: "INV-9", consultation: "15", total_with_vat: 27.76 })],
       [],
       [
         row({ invoice: "https://api.provet.test/invoice/INV-9/", name: "Amoxicillin", sum_total: 19.11 }),
@@ -191,8 +191,8 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
 
   it("uses the stable Provet item id as the catalog-mapping code, not the per-consultation row id", () => {
     const r = buildQueueFromProvet(
-      [con({ id: "C-38" })], [cli()], [pat()],
-      [inv({ id: "INV-1", consultation: "C-38" })],
+      [con({ id: "38" })], [cli()], [pat()],
+      [inv({ id: "INV-1", consultation: "38" })],
       [],
       [row()],
     )[0];
@@ -200,14 +200,14 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
   });
 
   it("returns no items when the consultation has no Provet invoice, rather than inventing amounts", () => {
-    const r = buildQueueFromProvet([con({ id: "C-99" })], [cli()], [pat()], [], [], [row()])[0];
+    const r = buildQueueFromProvet([con({ id: "99" })], [cli()], [pat()], [], [], [row()])[0];
     expect(r.items).toEqual([]);
   });
 
   it("keeps zero-amount rows too (H-18 — represented as Siigo gift lines downstream, not dropped here)", () => {
     const r = buildQueueFromProvet(
-      [con({ id: "C-38" })], [cli()], [pat()],
-      [inv({ id: "INV-1", consultation: "C-38" })],
+      [con({ id: "38" })], [cli()], [pat()],
+      [inv({ id: "INV-1", consultation: "38" })],
       [],
       [row({ sum_total: 31.57 }), row({ url: "https://api.provet.test/invoicerow/4/", name: "Nota", sum_total: 0 })],
     )[0];
@@ -327,9 +327,9 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
 
   it("uses whole cent integers, not a float epsilon: 0.1 + 0.2 against 0.3 is NOT a mismatch", () => {
     const rows = buildQueueFromProvet(
-      [con({ id: "C-12", invoice: "https://api.provet.test/invoice/12/" })],
+      [con({ id: "12", invoice: "https://api.provet.test/invoice/12/" })],
       [cli()], [pat()],
-      [inv({ id: "I-12", url: "https://api.provet.test/invoice/12/", consultation: "C-12", total_with_vat: 0.3 })],
+      [inv({ id: "I-12", url: "https://api.provet.test/invoice/12/", consultation: "12", total_with_vat: 0.3 })],
       [],
       [
         row({ url: "https://api.provet.test/invoicerow/130/", invoice: "https://api.provet.test/invoice/12/", item: "https://api.provet.test/item/74/", sum_total: 0.1 }),
@@ -647,7 +647,7 @@ import { provetConsultationRawSchema, provetInvoiceRawSchema, provetInvoiceRowRa
 describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)", () => {
   const B = "https://p.test/api/0.1";
   const con10 = provetConsultationRawSchema.parse({ id: "10", url: `${B}/consultation/10/`, client: null, patients: [], created: "2026-09-20T10:00:00Z", finished: true });
-  const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false });
+  const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false, invoice_number: "11260000018" });
   const r48 = provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "X", quantity: 0.1, sum_total: 24.11 });
   const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true });
   const ncRow = (sum: number) => provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "X", quantity: -0.1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/48/` });
@@ -687,7 +687,7 @@ describe("F.2 — finalizedAt comes from the Finalized invoice's invoice_date", 
   it("a credit note's invoice_date never becomes the consultation's finalizedAt", () => {
     const ordinary = inv({ invoice_date: "2026-10-21T09:00:00-05:00" });
     const note = inv({
-      id: "I-2", consultation: null, original_consultation: "C-1", credit_note: true,
+      id: "I-2", consultation: null, original_consultation: "1", credit_note: true,
       total: -1000, total_vat: 0, total_with_vat: -1000, invoice_date: "2026-10-19T09:00:00-05:00",
     });
     const r = buildQueueFromProvet([con()], [cli()], [pat()], [ordinary, note])[0];
@@ -697,5 +697,28 @@ describe("F.2 — finalizedAt comes from the Finalized invoice's invoice_date", 
 
   it("no invoice at all → null", () => {
     expect(buildQueueFromProvet([con()], [cli()], [pat()], [])[0].finalizedAt).toBeNull();
+  });
+});
+
+// Plan V, V2.2 — the row key is the Finalized invoice number (D-1); Provet's ids stay beside it (D-2).
+describe("buildQueueFromProvet — clave de la fila (V2.2)", () => {
+  const num = (over: Partial<ProvetInvoiceRaw> = {}) =>
+    inv({ id: "501", url: "https://api.provet.test/invoice/501/", consultation: "17219", invoice_number: "11260000101", ...over });
+  const build = (invoices: ProvetInvoiceRaw[]) =>
+    buildQueueFromProvet([con({ id: "17219" })], [cli()], [pat()], invoices, [], [])[0];
+
+  it("Finalized ⇒ `id` = número; `consultationId` e `invoiceId` aparte", () => {
+    const r = build([num()]);
+    expect(r).toMatchObject({ id: "11260000101", consultationId: "17219", invoiceId: "501", provetStatus: "closed" });
+  });
+
+  it("borrador ⇒ `borrador-<id>`; sin factura ⇒ `consulta-<id>`; ambas pendientes", () => {
+    expect(build([num({ status: "0", invoice_number: null })])).toMatchObject({ id: "borrador-501", invoiceId: "501", provetStatus: "pending" });
+    expect(build([])).toMatchObject({ id: "consulta-17219", consultationId: "17219", invoiceId: null, provetStatus: "pending" });
+  });
+
+  it("dos Finalized para la consulta ⇒ falla en voz alta (no elige una)", () => {
+    const second = num({ id: "502", url: "https://api.provet.test/invoice/502/", invoice_number: "11260000102" });
+    expect(() => buildQueueFromProvet([con({ id: "17219" })], [cli()], [pat()], [num(), second], [], [])).toThrow(/11260000101.*11260000102/);
   });
 });

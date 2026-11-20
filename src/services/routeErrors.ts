@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ProvetApiError } from "./provetApi";
 import { ProvetAuthError } from "./provetAuth";
+import { DocumentKeyError } from "@/mappers/documentKey";
 
 /**
  * Audit 2026-11-04 (F-02) — the answer of a failure the route did not classify
@@ -18,10 +19,16 @@ const PROVET_UNEXPECTED = "Error inesperado al consultar Provet. Reintente; si p
 /**
  * The message of a failed Provet read: the Spanish text this app wrote for a
  * `ProvetApiError`/`ProvetAuthError`; anything else (a bug in a mapper, a
- * `TypeError`) is logged and replaced with a Spanish text.
+ * `TypeError`) is logged and replaced with a Spanish text. A `DocumentKeyError` (V2.2: Provet data that
+ * has no single row key, e.g. two Finalized invoices for one consultation) keeps its Spanish text, which
+ * names what to fix in Provet, and is logged too.
  */
 export function provetFailureMessage(label: string, err: unknown): string {
   if (err instanceof ProvetApiError || err instanceof ProvetAuthError) return err.message;
+  if (err instanceof DocumentKeyError) {
+    console.error(`[${label}] datos de Provet sin clave de fila:`, err);
+    return err.message;
+  }
   console.error(`[${label}] fallo inesperado al leer Provet:`, err);
   return PROVET_UNEXPECTED;
 }

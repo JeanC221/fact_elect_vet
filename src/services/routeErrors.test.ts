@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { opaqueError, provetFailureMessage } from "./routeErrors";
 import { ProvetApiError } from "./provetApi";
 import { ProvetAuthError } from "./provetAuth";
+import { DocumentKeyError } from "@/mappers/documentKey";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -26,6 +27,13 @@ describe("provetFailureMessage (audit 2026-11-04, F-02)", () => {
     expect(provetFailureMessage("cola", new ProvetAuthError("missing_credentials", "Variable de entorno X no configurada."))).toBe(
       "Variable de entorno X no configurada.",
     );
+  });
+
+  it("V2.2 — keeps the Spanish text of a document-key error (names the invoices to fix in Provet) and logs it", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new DocumentKeyError("La consulta 17219 tiene 2 facturas finalizadas en Provet (11260000101, 11260000102).");
+    expect(provetFailureMessage("cola", err)).toBe(err.message);
+    expect(log).toHaveBeenCalled();
   });
 
   it("replaces anything else (a bug, a TypeError) with a Spanish text and logs it", () => {

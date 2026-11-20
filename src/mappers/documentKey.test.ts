@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DocumentKeyError,
   assertEmittableKey,
+  consultationKey,
   documentKeySchema,
   draftKey,
   draftKeySchema,
@@ -110,6 +111,23 @@ describe("rowKeyFromInvoice", () => {
 
   it.each([["1"], ["2"], ["4"], ["99"], [""], ["x"]])("estado %j ⇒ error (no tiene clave de cola)", (status) => {
     expect(() => rowKeyFromInvoice({ id: "901", status, invoice_number: NUMBER })).toThrow(DocumentKeyError);
+  });
+});
+
+describe("consultationKey (V2.2: consulta sin factura en Provet)", () => {
+  it("forma `consulta-<id de consulta>`, solo para mostrarse", () => {
+    expect(consultationKey("17219")).toBe("consulta-17219");
+    expect(consultationKey(17219)).toBe("consulta-17219");
+    expect(queueRowKeySchema.safeParse("consulta-17219").success).toBe(true);
+  });
+
+  it.each([[""], ["0"], ["017219"], ["C-1"], [" 17219"], ["17219 "]])("rechaza id %j", (id) => {
+    expect(() => consultationKey(id)).toThrow(DocumentKeyError);
+  });
+
+  it("nunca pasa a claims ni emisión", () => {
+    expect(() => assertEmittableKey("consulta-17219")).toThrow(DocumentKeyError);
+    expect(() => assertEmittableKey("consulta-17219")).toThrow(/consulta sin factura/);
   });
 });
 

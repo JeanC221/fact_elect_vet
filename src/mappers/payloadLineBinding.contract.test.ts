@@ -37,10 +37,10 @@ const row = (id: number, item: string | null, quantity: number, sum: number): Pr
 });
 const invoice = (total: number): ProvetInvoiceRaw => ({
   id: "18", url: `${B}/invoice/18/`, status: "3", total, total_vat: 0, total_with_vat: total,
-  consultation: "C-1", credit_note: false, original_consultation: null, client: "CL-1", invoice_number: "18",
+  consultation: "1", credit_note: false, original_consultation: null, client: "CL-1", invoice_number: "11260000018",
 });
 const consultation = {
-  id: "C-1", client: "CL-1", patients: ["P-1"], consultation_items: [], invoice: null, status: "finished",
+  id: "1", client: "CL-1", patients: ["P-1"], consultation_items: [], invoice: null, status: "finished",
   started: null, finished: "2026-10-12T10:00:00Z", ended: null, created: "2026-10-12T09:00:00Z", modified: "2026-10-12T11:00:00Z",
 };
 const client = {

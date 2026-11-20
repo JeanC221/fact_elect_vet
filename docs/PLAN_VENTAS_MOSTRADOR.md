@@ -42,6 +42,7 @@
 ## 2. Decisiones de diseño (a aprobar)
 
 - **D-1 — Clave de la fila y de los claims:** `documentKey` = `invoice_number` (11 dígitos) de la factura **Finalized**. Se guarda en las columnas `consultation_id` **sin renombrarlas** (0 filas permitirían renombrar, pero tocaría ~40 archivos para ganar solo nombre). Un borrador no tiene número: su fila usa `borrador-<id de factura de Provet>`, solo para mostrarse en «Otras», y **nunca** llega a claims ni bloqueos.
+- **D-1b — Fila de consulta sin factura finalizada (Jean, 2026-11-20, V2.2):** sin factura viva en Provet (o con 2+ no finalizadas) ⇒ `consulta-<id de consulta>`; una sola no finalizada (Draft/Sent/Open/Invoicing) ⇒ `borrador-<id de factura>`; las Voided (99) y las NC no cuentan. Ambas claves son solo para mostrarse y `assertEmittableKey` las rechaza. Dos Finalized ⇒ `DocumentKeyError` con los dos números (no se elige una). Código: `src/mappers/queueRowKey.ts`.
 - **D-2 — La fila conserva** `consultationId` (nulo en ventas de mostrador) e `invoiceId` de Provet, para las lecturas que lo necesitan (cliente, filas, paciente).
 - **D-3 — Servidor:** la emisión recibe `documentKey` + `invoiceId`, vuelve a leer `/invoice/{id}/` y verifica `invoice_number == documentKey` y la clase (consulta / venta). **No confía en el cliente.**
 - **D-4 — Descartes (P3):** tabla propia en Postgres; **nada se escribe en Provet ni en Siigo**; reversible; con auditoría.
@@ -204,7 +205,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V0.3 | ✅ (aprobado por Jean) | 2026-11-20 | `0d8d824` |
 | V1.1 – V1.7 | ⬜ | | |
 | V2.1 | ✅ | 2026-11-20 | `4346b1a` + este commit (medición de Jean: M11 = 0 casos) |
-| V2.2 – V2.7 | ⬜ | | |
+| V2.2 | ✅ (**no mergear hasta V2.3**: el servidor aún busca por consulta) | 2026-11-20 | este commit |
+| V2.3 – V2.7 | ⬜ | | |
 | V3.1 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |

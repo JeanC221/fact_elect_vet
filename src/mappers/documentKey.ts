@@ -21,6 +21,8 @@ const DOCUMENT_KEY_RE = /^[0-9]{11}$/;
 const PROVET_ID_RE = /^[1-9][0-9]*$/;
 const DRAFT_PREFIX = "borrador-";
 const DRAFT_KEY_RE = /^borrador-[1-9][0-9]*$/;
+const CONSULTATION_PREFIX = "consulta-";
+const CONSULTATION_KEY_RE = /^consulta-[1-9][0-9]*$/;
 const PROVET_INVOICE_DRAFT = "0";
 
 export class DocumentKeyError extends Error {
@@ -44,9 +46,20 @@ export const draftKeySchema = z
   .brand<"DraftKey">();
 export type DraftKey = z.infer<typeof draftKeySchema>;
 
-/** Any queue row id: a Finalized invoice number or a draft key. Never a consultation id. */
-export const queueRowKeySchema = z.union([documentKeySchema, draftKeySchema]);
-export type QueueRowKey = DocumentKey | DraftKey;
+/**
+ * V2.2 (Jean, 2026-11-20) — display-only key of a consultation that has no live invoice in Provet yet
+ * (Provet creates it when the consultation is finalized) or more than one non-Finalized one (no choice is
+ * made). Like a draft, it never reaches claims, locks or emission.
+ */
+export const consultationKeySchema = z
+  .string()
+  .regex(CONSULTATION_KEY_RE, "Clave de consulta sin factura inválida.")
+  .brand<"ConsultationKey">();
+export type ConsultationKey = z.infer<typeof consultationKeySchema>;
+
+/** Any queue row id: a Finalized invoice number, a draft key or a consultation-without-invoice key. Never a bare consultation id. */
+export const queueRowKeySchema = z.union([documentKeySchema, draftKeySchema, consultationKeySchema]);
+export type QueueRowKey = DocumentKey | DraftKey | ConsultationKey;
 
 export function draftKey(invoiceId: string | number): DraftKey {
   const id = String(invoiceId);
@@ -54,6 +67,12 @@ export function draftKey(invoiceId: string | number): DraftKey {
     throw new DocumentKeyError(`Id de factura de Provet inválido para un borrador: «${id}».`);
   }
   return draftKeySchema.parse(`${DRAFT_PREFIX}${id}`);
+}
+
+export function consultationKey(consultationId: string | number): ConsultationKey {
+  const id = String(consultationId);
+  if (!PROVET_ID_RE.test(id)) throw new DocumentKeyError(`Id de consulta de Provet inválido: «${id}».`);
+  return consultationKeySchema.parse(`${CONSULTATION_PREFIX}${id}`);
 }
 
 export function isDraftKey(key: string): key is DraftKey {
@@ -100,10 +119,13 @@ export function rowKeyFromInvoice(invoice: InvoiceKeySource): QueueRowKey {
   );
 }
 
-/** Gate before claims, locks and emission: only a Finalized invoice number passes; a draft never does. */
+/** Gate before claims, locks and emission: only a Finalized invoice number passes; a draft or a consultation key never does. */
 export function assertEmittableKey(key: string): DocumentKey {
   if (isDraftKey(key)) {
     throw new DocumentKeyError("Un borrador de Provet no tiene número de factura: no se puede emitir.");
+  }
+  if (consultationKeySchema.safeParse(key).success) {
+    throw new DocumentKeyError("Una consulta sin factura finalizada en Provet no tiene número de factura: no se puede emitir.");
   }
   return parseDocumentKey(key);
 }

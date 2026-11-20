@@ -757,7 +757,7 @@ describe("task 9.6 — Person/Company and names from Provet's own fields (§11.2
 
   it("end to end from Provet: the queue row's fields reach the Siigo customer block", () => {
     const [row] = buildQueueFromProvet(
-      [{ id: "C-96", client: "CL-9", patients: [], consultation_items: [], invoice: null, status: "finished", started: null, finished: "2026-10-07T10:00:00Z", ended: null, created: "2026-10-07T09:00:00Z", modified: "2026-10-07T11:00:00Z" }],
+      [{ id: "96", client: "CL-9", patients: [], consultation_items: [], invoice: null, status: "finished", started: null, finished: "2026-10-07T10:00:00Z", ended: null, created: "2026-10-07T09:00:00Z", modified: "2026-10-07T11:00:00Z" }],
       [provetClientRawSchema.parse({ id: "CL-9", firstname: "María José", lastname: "Pérez Gómez", organization_name: "", customer_type: 0, id_number: "1234567890", email: "mj@test.co" })],
       [], [],
     );

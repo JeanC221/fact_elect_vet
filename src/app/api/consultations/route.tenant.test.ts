@@ -59,7 +59,7 @@ const CONSULTATIONS = ["7", "9", "11"].map((id) =>
 const CLIENTS = [provetClientRawSchema.parse({ id: 1, url: `${B}/client/1/`, firstname: "Ana", lastname: "Ruiz", organization_name: "", id_number: "123" })];
 const PATIENTS = [provetPatientRawSchema.parse({ id: 2, url: `${B}/patient/2/`, client: `${B}/client/1/`, name: "Rex", species: "Canino" })];
 const invoice = (id: string, over: Record<string, unknown>) =>
-  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, invoice_number: String(11260000000 + (Number(id) || 0)), ...over });
 const row = (n: string, invoiceId: string, sum: number, over: Record<string, unknown> = {}) =>
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/${n}/`, invoice: `${B}/invoice/${invoiceId}/`, item: `${B}/item/${n}/`, name: `I${n}`, quantity: 1, sum_total: sum, ...over });
 const WINDOW_INVOICES = [
@@ -201,10 +201,11 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     const { status, json } = await get();
     expect(status).toBe(200);
     expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60", "90"]);
+    // V2.2 — row key: Finalized ⇒ invoice number; draft ⇒ `borrador-<invoice id>`; no invoice ⇒ `consulta-<id>`.
     const byId = new Map((json.rows as { id: string; provetStatus: string }[]).map((r) => [r.id, r.provetStatus]));
-    expect(byId.get("9")).toBe("pending");
-    expect(byId.get("7")).toBe("closed");
-    expect(byId.get("11")).toBe("pending");
+    expect(byId.get("borrador-80")).toBe("pending");
+    expect(byId.get("11260000050")).toBe("closed");
+    expect(byId.get("consulta-11")).toBe("pending");
   });
 
   it("N = 50 vs N = 5.000 invoices outside the window → same calls, same rows", async () => {
@@ -235,10 +236,10 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     );
     expect(res.json.rows).toEqual(asJson(before.map((r) => ({ ...r, queueState: { state: "PENDIENTE", reason: null, message: null }, externalMatch: null }))));
     const [c7, c9, c11] = res.json.rows;
-    expect(c7).toMatchObject({ id: "7", total: 300, hasCreditNote: true, fullyReversed: false });
+    expect(c7).toMatchObject({ id: "11260000050", consultationId: "7", invoiceId: "50", total: 300, hasCreditNote: true, fullyReversed: false });
     expect(c7.items.map((i: { lineTotal: number }) => i.lineTotal)).toEqual([100, 200]);
-    expect(c9).toMatchObject({ id: "9", total: 40, hasCreditNote: true, fullyReversed: true });
-    expect(c11).toMatchObject({ id: "11", total: 0, hasCreditNote: false, items: [] });
+    expect(c9).toMatchObject({ id: "11260000080", consultationId: "9", invoiceId: "80", total: 40, hasCreditNote: true, fullyReversed: true });
+    expect(c11).toMatchObject({ id: "consulta-11", consultationId: "11", invoiceId: null, total: 0, hasCreditNote: false, items: [] });
   });
 
   it("a Provet that ignores every filter yields the same rows", async () => {
