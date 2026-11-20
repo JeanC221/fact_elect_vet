@@ -1877,6 +1877,12 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V0.3 ✅ (2026-11-20)
+- **Qué:** mockup `docs/ui/mockups/24-cola-ventas.html` (V-01…V-07), **aprobado por Jean el 2026-11-20**: barra Listas por facturar · Falta mapear · Todas · Otras ▾ (Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas); columna «Factura» con número de Provet y tipo (Consulta / Venta de mostrador); paciente «—» en ventas; «Ya está en Siigo» en todas las filas de Listas con confirmación en línea; «Otras» solo con el ojo; el ojo con «Por qué no está en Listas» y «Volver a la lista» en Descartadas.
+- **Decisiones de Jean (M-1…M-4, plan §6):** «Listas por facturar»; **sin ojo en «Listas»** (solo en «Otras»); tipo en las dos clases; panel «Cola de facturas».
+- **Gates:** solo documentación (HTML de mockup y plan); sin código, tsc/vitest/build no cambian.
+- **Desbloquea:** V1.6, V2.5, V3.4, V4.2, V5.2, V5.2b, V6.3, V8.6 (cada una con sus otras dependencias).
+
 #### V0.1 ✅ (2026-11-20)
 - **Qué:** `src/mappers/documentKey.ts` (nuevo, 109 líneas), D-1/D-2 de `docs/PLAN_VENTAS_MOSTRADOR.md`: `documentKeySchema` (`invoice_number` de 11 dígitos ASCII, marcado con `.brand`, un número JS se rechaza porque perdería ceros), `draftKey`/`draftKeySchema` (`borrador-<id de factura de Provet>`), `queueRowKeySchema`, `parseDocumentKey`, `rowKeyFromInvoice` (Finalized ⇒ número verbatim o `DocumentKeyError`; borrador (0) ⇒ `borrador-<id>`; Sent/Open/Invoicing/Voided ⇒ error) y `assertEmittableKey` (un borrador o un id de consulta no pasan a claims ni emisión). Puro, sin recortes ni respaldo al id de consulta. Aún no lo usa nadie (V1.3, V2.2, V2.3).
 - **Tests:** `src/mappers/documentKey.test.ts` (39): 11 dígitos; rechaza id de consulta (5–6 dígitos), 10/12 dígitos, espacios, prefijo, guion, dígitos no ASCII, número JS; borrador bien y mal formado; estados. RED confirmado (módulo inexistente) antes de implementar.
@@ -1902,6 +1908,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V0.3 ✅ (2026-11-20)
+- Mockup `24-cola-ventas.html` aprobado por Jean con M-1…M-4 (Listas por facturar; sin ojo en Listas; tipo en las dos clases; «Cola de facturas»). Solo documentación. Siguiente en el orden del plan: **V2.1 (Sonnet)** script de medición (lo corre Jean); en paralelo posible **V2.3 (Opus)**, que solo depende de V0.1.
 ### Plan V · V0.1 ✅ (2026-11-20)
 - Clave de documento (`src/mappers/documentKey.ts`): número de factura de Provet de 11 dígitos o `borrador-<id>`; un id de consulta o un borrador no pasan a claims. 39 tests. Arreglo de 1 línea en `scripts/medir-frecuencia-nc.ts` (rompía `tsc` en la base). Gates: `tsc`, `vitest` (6309 ✔), `next build`. Siguiente: **V0.3 (Sonnet)** mockup `24-cola-ventas.html`, o **V2.1 (Sonnet)** script de medición; V2.3 (Opus) ya solo depende de V0.1. Detalle en «Resolved — Plan V».
 ### Reunión 2026-11-20: ventas de mostrador, número de factura, cliente nuevo — entendimiento, sin código ✅ (2026-11-20)
