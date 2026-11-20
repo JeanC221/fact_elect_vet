@@ -42,7 +42,7 @@ const TIMEOUT_MS = 30_000;
 const BUDGET = 60;
 const NC_BUDGET = 130; // solo con --nc
 const DOBLES_BUDGET = 40; // solo con --dobles
-const V81_BUDGET = 40; // V8.1: ≤ 4 parciales × 2 lecturas + margen (se suma al de --nc)
+const V81_BUDGET = 60; // V8.1: ≤ 4 parciales × 2 lecturas + margen (se suma al de --nc)
 const DOBLES_MAX_CONSULTATIONS = 400;
 const NC_MAX_ORIGINALS = 100;
 const PAGE = 50;
@@ -234,6 +234,23 @@ async function v81(base: string, token: string, rows: NcRow[], withSiigo: boolea
     const orig = origRows ? await rowsOfInvoice(base, token, origRows) : { status: 0, rows: null };
     const origIds = new Set((orig.rows ?? []).map((x) => str(x.id)).concat((orig.rows ?? []).map((x) => relId(x.url) ?? "")));
     const pointing = (got.rows ?? []).filter((x) => origIds.has(relId(x.credited_invoicerow) ?? "∅")).length;
+    // Segunda vía: /invoicerow/?invoice__in= (la que sí trae filas en M9; `invoice_row` embebido salió vacío en la 1.ª corrida).
+    const probe = async (label: string, id: string | null): Promise<void> => {
+      if (!id) {
+        L(`      ${label}: sin id`);
+        return;
+      }
+      const rr = await getAll(`${base}/invoicerow/?invoice__in=${id}&page_size=${PAGE}`, token, 3);
+      const credRows = rr.rows.filter((x) => relId(x.credited_invoicerow) !== null);
+      L(`      ${label} (${id}): HTTP ${rr.status} · filas ${rr.rows.length}${rr.truncated ? " (TRUNCADO)" : ""} · con credited_invoicerow ${credRows.length} · forma ${tally(rr.rows.map((x) => shapeOf(x.credited_invoicerow)))} · claves extra de crédito: ${Object.keys(rr.rows[0] ?? {}).filter((k) => /credit/i.test(k)).join(", ") || "(ninguna)"} · cantidades negativas ${rr.rows.filter((x) => Number(x.quantity) < 0).length} · sum_total negativos ${rr.rows.filter((x) => Number(x.sum_total) < 0).length}`);
+      if (label === "filas de la NC") {
+        const target = credRows.map((x) => relId(x.credited_invoicerow));
+        L(`      · filas acreditadas distintas ${new Set(target).size}/${credRows.length}`);
+      }
+    };
+    L(`    NC ${nid} · ${day(r.note.invoice_date)} · total NC ${r.orig && Math.abs(Number(r.note.total_with_vat)) < Math.abs(Number(r.orig.total_with_vat)) ? "MENOR" : "no menor"} que la original (no se imprimen importes)`);
+    await probe("filas de la NC", nid);
+    await probe("filas de la original", origRows);
     L(`    NC ${nid} · ${day(r.note.invoice_date)} · HTTP ${got.status} · filas ${got.rows?.length ?? "n/d"} · con credited_invoicerow ${credited} · apuntan a una fila de la original ${pointing} · original: HTTP ${orig.status}, filas ${orig.rows?.length ?? "n/d"}`);
   }
   const totals = sales.filter((r) => r.partial === false);

@@ -222,7 +222,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
-| V8.1 | ✅ medido por Jean (H-17; las filas de las 4 parciales quedaron inconclusas) | 2026-11-20 | (este commit) |
+| V8.1 | 🟡 medido (H-17); **falta 2.ª corrida** para las filas de las 4 parciales (ahora vía `/invoicerow/`) | 2026-11-20 | (este commit) |
 | V8.2 – V8.8 | ⬜ | | |
 | VZ.1 – VZ.3 | ⬜ | | |
 
