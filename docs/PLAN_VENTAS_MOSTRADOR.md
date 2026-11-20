@@ -210,7 +210,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V1.4 | ✅ (no mergear hasta V8.4/V1.5: la cola ya lista ventas, pero aún no se pueden emitir) | 2026-11-20 | (este commit) |
 | V1.5 | ✅ (`/code-review high` hecho; `.pg` corridos en Postgres 16 local; pendiente para mergear: la cola aún lista como «Listas» una venta con NC de Provet, el servidor la rechaza con 409; V1.7 y V8.6) | 2026-11-20 | (este commit) |
 | V1.6 | ✅ | 2026-11-20 | (este commit) |
-| V1.7 | ⬜ | | |
+| V1.7 | ✅ (montos de las 6 ventas reales aún **pendientes**: fixtures con las formas medidas y Σ = $174.100; solo cambia `SALES` cuando Jean los pegue) | 2026-11-20 | (este commit) |
 | V2.1 | ✅ | 2026-11-20 | `4346b1a` + este commit (medición de Jean: M11 = 0 casos) |
 | V2.2 | ✅ (**no mergear hasta V2.3**: el servidor aún busca por consulta) | 2026-11-20 | `8698411` |
 | V2.3 | ✅ (`.pg` corridos en Postgres 16 local; **no mergear hasta V8.4**: el flujo de NC de Provet sobre facturas de la app queda bloqueado en voz alta) | 2026-11-20 | `a4c2fe0` |

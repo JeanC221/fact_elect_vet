@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V1.7 ✅ (2026-11-20) — aceptación de las 6 ventas de mostrador (formas medidas, montos sintéticos)
+- **Qué:** `src/test/ventasMostradorAceptacion.test.ts` (nuevo, 172 líneas, 4 pruebas). Seis ventas con Σ = $174.100 pasan por `GET /api/consultations` (mapeador, corte y cruce de estado reales; Provet mockeado) → filtro «Listas por facturar» → mapeador del cajón → `siigoInvoicePayloadSchema` en sandbox. Comprueba: 6 filas en «Listas» con el número de factura como id y sin consulta; Σ = 174.100; `sum_total` verbatim por línea; por venta, líneas = pagos = total y `stamp.send=false`.
+- **Montos NO reales:** los de la clínica siguen fuera del repo (la salida de `medir-mostrador` queda fuera de git y Jean no los pegó); las fixtures reproducen las formas medidas (H-2, H-3, H-4) con montos sintéticos. Al pegarlos Jean, solo cambia la constante `SALES`. El ítem `504` a $0 (H-11) lo cubre `counterSaleToQueue.test.ts`; V6.2 cambia cómo se emite, por eso no entra aquí.
+- **Tests:** no hay RED natural (código ya hecho); validada mutando una línea (32.500 → 32.400): 3 de 4 fallan; revertida.
+- **Gates:** `tsc` ✔ · `vitest` 276 archivos, 6611 ✔ (201 omitidos: `.pg`, sin Postgres en esta sesión) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** solo archivo nuevo de prueba; ningún archivo de §1.3 tocado.
+- **No cambia:** emisión, `src/app/api/**`, golden de contado, claims; sin DDL.
+- **Pendiente antes de mergear:** V8.6 (la cola aún lista como «Listas» una venta con NC de Provet; el servidor la rechaza con 409) y los montos reales de las 6 ventas. Siguiente: V3.1 (Opus) o V8.6 (Sonnet, requiere el mockup aprobado).
+
 #### V1.5 ✅ (2026-11-20) — emisión de una venta de mostrador, por factura
 - **Qué:** `POST /api/invoices` acepta `consultationId: null` (= venta de mostrador; ausente sigue siendo 400). Nuevo `src/services/counterSaleEmission.ts` (96): `readCounterSaleInvoice` relee `GET /invoice/{id}/` (`fetchInvoicesByIdOneByOne`, V8.3), exige id y número iguales a los de la petición y que sea venta (`assertCounterSaleDocument`, nuevo en `emissionDocument.ts`: `countersale === true`, no NC, sin consulta) y Finalized; un id no numérico o un 404 ⇒ 409 `provet_document_mismatch` («recargue»). Después del corte (la misma regla y el mismo claim previo que una consulta), `readCounterSaleAmounts` lee en paralelo todas las NC (`fetchCreditNotes`) y las filas de la venta; **una NC de Provet de la venta** (por `credit_note_original_invoice`, V8.5; NC de NC no netea) ⇒ 409 `counter_sale_has_credit_note`, **también con `netConfirmed`** (no hay camino de confirmación ni de reversión para una venta); `total_with_vat` ausente ⇒ 409 `provet_total_missing`. Total del payload, unión de líneas con filas (10.25), ítems, forma de pago, claim, historial, marca, reconciliación y Siigo: el mismo código que una consulta. Mensajes con `emissionSubject` («la consulta #…» / «la venta de mostrador <número>») y `heldNoun` para la cola del texto («la factura no quedó bloqueada»). Cliente: `emissionBody` envía el `null` de la fila (D-2); en blanco o ausente no envía nada.
 - **Tests (RED visto: 5 archivos, 31 fallos):** `counterSaleEmission.test.ts` (15, nuevo), `emissionDocument.test.ts` (+9; el texto de consulta byte a byte), `invoiceRequest.test.ts` (+5), `invoiceEmissionClient.test.ts` (+2), `route.test.ts` (+13 × 2 modos de auditoría: emite leyendo por id y nunca por consulta; NC por factura bloquea con y sin `netConfirmed`; NC de otra factura no; factura de consulta enviada como venta, otro número, id no numérico y 404 ⇒ 409 sin claim; no finalizada; corte con texto de venta; total distinto ⇒ 400 aunque `netConfirmed`; sin total; una consulta nunca se lee como venta). `provetToSiigo.contado.golden.test.ts` y el golden de contado de la ruta **sin editar** y verdes.
@@ -2055,6 +2064,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V1.7 ✅ (2026-11-20) — no mergear hasta V8.6
+- Aceptación de las 6 ventas de mostrador (Σ $174.100, montos sintéticos con las formas medidas): aparecen en «Listas» y generan payload válido de Siigo en mock. Gates: `tsc`, `vitest` 6611 ✔ (201 `.pg` omitidos), `next build`. Siguiente: V8.6 o V3.1.
 ### Plan V · V1.5 ✅ (2026-11-20) — no mergear hasta V1.7
 - Emisión de ventas de mostrador: lectura por id de factura, clase y número verificados, corte, NC de Provet por factura ⇒ 409, total y filas de la venta; el resto del flujo es el de una consulta. Gates: `tsc`, `vitest` 6808 ✔ con Postgres, `next build`. Siguiente: V1.7 (Sonnet), o V3.1 (Opus).
 ### Plan V · V8.5 ✅ (2026-11-20) — no mergear hasta V1.5
