@@ -1908,9 +1908,10 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
-### Plan V · V2.1 🟡 script listo, medición pendiente de Jean (2026-11-20)
-- `scripts/medir-mostrador.ts` (400 → 446 líneas; scripts fuera del límite de 150) gana **M11** con `--dobles`: (a) consultas con 2+ facturas Finalized no-NC en la muestra de M1; (b) consultas citadas por las NC (`original_consultation`) leídas con `GET /invoice/?consultation__in=…&status__is=3` en lotes de 50, con distribución de facturas por consulta y veredicto para V2.2. Solo GET; presupuesto +40 llamadas; reusa la lista de NC de `--nc` si se pasó. Sin cifras de producción todavía. Gates: `tsc`, `vitest` (6309 ✔), `next build`.
-- **Jean:** `npx tsx --env-file=.env.local scripts/medir-mostrador.ts --dias=5 --nc --nc-dias=365 --dobles | Out-File -Encoding utf8 medicion-mostrador.txt` y pegar la sección M11. V2.2 (Opus) queda bloqueada hasta leer ese resultado.
+### Plan V · V2.1 ✅ (2026-11-20)
+- Script `scripts/medir-mostrador.ts` (400 → 446 líneas) con M11 (`--dobles`). **Medido por Jean en producción** (5 d + NC de 365 d, solo lectura, 118 llamadas, 0 × 429): (a) 117 consultas con factura Finalized en la muestra, **0** con 2+; (b) 70 NC leídas, 46 con `original_consultation`, 42 consultas distintas, **42/42 con exactamente 1 Finalized no-NC**, 0 con 2+. **Conclusión: no hay evidencia de refacturación sobre la misma consulta**; V2.2 no programa el bloqueo «dos Finalized» (evidence gate 3); si aparece una, la clave debe fallar en voz alta.
+- Hallazgos de paso (misma corrida): 165 Finalized = 117 consultas + 47 mostrador + 1 NC; `invoice_number` 11 dígitos, 0 repetidos; 51 borradores sin número; M10: de 70 NC, original = consulta ×42, mostrador ×23 (0 con `original_consultation`), **otra NC ×5** (insumo de V8.7); parciales 39, totales 31. En M8, 33 de 117 consultas salieron «sin filas» por el lote de `/invoicerow/` (1 lote con error/truncado), pero `GET /invoice/{id}/` trae `invoice_row` con 68–149 filas: es truncamiento del lote, no facturas vacías. Salida cruda fuera de git. Gates: `tsc`, `vitest` (6309 ✔), `next build`. Siguiente: **V2.2 (Opus)** sin el bloqueo, o V2.3 (Opus).
+
 ### Plan V · V0.3 ✅ (2026-11-20)
 - Mockup `24-cola-ventas.html` aprobado por Jean con M-1…M-4 (Listas por facturar; sin ojo en Listas; tipo en las dos clases; «Cola de facturas»). Solo documentación. Siguiente en el orden del plan: **V2.1 (Sonnet)** script de medición (lo corre Jean); en paralelo posible **V2.3 (Opus)**, que solo depende de V0.1.
 ### Plan V · V0.1 ✅ (2026-11-20)

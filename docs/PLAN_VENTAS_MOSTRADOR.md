@@ -89,7 +89,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | Tarea | Qué | Modelo |
 | :--- | :--- | :--- |
 | **V2.1** | Medir (script ya listo, ampliar): ¿una consulta con **dos** facturas Finalized (NC y refacturación)? Define si V2.2 hace falta. | Sonnet |
-| **V2.2** | `provetToQueue`: `row.id` = número de la factura Finalized de la consulta; `consultationId` e `invoiceId` aparte (D-2). Dos Finalized para una consulta ⇒ bloqueo con mensaje en español (si V2.1 lo confirma). | **Opus** |
+| **V2.2** | `provetToQueue`: `row.id` = número de la factura Finalized de la consulta; `consultationId` e `invoiceId` aparte (D-2). Dos Finalized para una consulta ⇒ bloqueo con mensaje en español — **V2.1 NO lo confirmó (M11: 0 casos en 117 + 42 consultas); no se programa el guard sin un caso real** (evidence gate); si aparece, la clave de V2.2 debe fallar en voz alta, no elegir una. | **Opus** |
 | **V2.3** | Esquema de la petición (`invoiceRequest.ts`): `documentKey` + `invoiceId`; claims, historial, bloqueos y auditoría reciben la clave nueva **sin cambiar columnas**; los `.pg` siguen pasando. | **Opus** + `/code-review high` |
 | **V2.4** | Marca de emisión en Siigo y reconciliador: confirmar que la búsqueda por marca (`buildEmissionMarker`) no depende del ID de consulta; si depende, ajustar. | **Opus** |
 | **V2.5** | Mostrar el número donde hoy sale `#id` (cola, cajón «Facturar …», historial, paneles de reclamos, pendientes, devoluciones, detector de anulaciones, auditoría) + **búsqueda por número**. Textos de error con «factura 112600…» en vez de «consulta #…». | Sonnet |
@@ -203,7 +203,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V0.2 | ✅ | 2026-11-20 | (respuestas de Jean, este plan) |
 | V0.3 | ✅ (aprobado por Jean) | 2026-11-20 | `0d8d824` |
 | V1.1 – V1.7 | ⬜ | | |
-| V2.1 | 🟡 script listo (M11, `--dobles`); medición pendiente de Jean | 2026-11-20 | (este commit) |
+| V2.1 | ✅ | 2026-11-20 | `4346b1a` + este commit (medición de Jean: M11 = 0 casos) |
 | V2.2 – V2.7 | ⬜ | | |
 | V3.1 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
