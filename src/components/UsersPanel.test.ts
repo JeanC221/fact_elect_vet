@@ -6,6 +6,7 @@ import { UsersPanel } from "@/components/UsersPanel";
 import { UsersTable } from "@/components/UsersTable";
 import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
+import { UserPasswordDialog } from "@/components/UserPasswordDialog";
 import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import type { StaffUserRow } from "@/mappers/staffUsersView";
 
@@ -36,7 +37,7 @@ describe("UsersTable", () => {
     renderToStaticMarkup(createElement(UsersTable, { users, selfId: ME, busyId, now: new Date(now), onAction: noop }));
   it("fila activa: nombre, correo, rol de la clínica, «Activa» y los tres botones", () => {
     const m = html([row()]);
-    for (const t of ["Ana Pérez", "ana@clinica.co", "Recepción", "Activa", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Nunca"]) expect(m).toContain(t);
+    for (const t of ["Ana Pérez", "ana@clinica.co", "Recepción", "Activa", "Elegir contraseña", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Nunca"]) expect(m).toContain(t);
   });
   it("la propia cuenta: «(usted)» y «Desactivar» apagado con su motivo, sin «Restablecer»", () => {
     const m = html([row({ id: ME, displayName: "Jean Herrán", role: "admin" })]);
@@ -45,6 +46,7 @@ describe("UsersTable", () => {
     expect(m).toContain('aria-disabled="true"');
     expect(m).toContain("No puede desactivar su propia cuenta");
     expect(m).not.toContain("Restablecer contraseña");
+    expect(m).not.toContain("Elegir contraseña");
   });
   it("cuenta desactivada: «Desactivada» y solo «Reactivar»", () => {
     const m = html([row({ active: false })]);
@@ -120,4 +122,17 @@ describe("capas y límites", () => {
     "%s < 150 líneas",
     (f) => expect(readFileSync(f, "utf8").split("\n").length - 1).toBeLessThan(150),
   );
+});
+
+describe("UserPasswordDialog", () => {
+  const html = (user: StaffUserRow | null) => renderToStaticMarkup(createElement(UserPasswordDialog, { user, onClose: noop, onSubmit: async () => null }));
+  it("cerrado no pinta nada", () => expect(html(null)).toBe(""));
+  it("abierto: dos campos de contraseña oculta, el mínimo y el aviso del primer ingreso", () => {
+    const m = html(row());
+    expect(m).toContain("Elegir contraseña de Ana Pérez");
+    expect(m.match(/type="password"/g)).toHaveLength(2);
+    expect(m).toContain("Mínimo 10 caracteres");
+    expect(m).toContain("primer ingreso");
+    expect(m).toContain("Guardar contraseña");
+  });
 });

@@ -69,6 +69,7 @@ describe("textos", () => {
   });
   it("título del error nombra la acción y a la persona", () => {
     expect(actionErrorTitle("deactivate", "Laura Prueba")).toBe("No se puede desactivar a Laura Prueba");
+    expect(actionErrorTitle("setPassword", "Ana")).toBe("No se pudo cambiar la contraseña de Ana");
     expect(actionErrorTitle("reset", "Ana")).toBe("No se pudo restablecer la contraseña de Ana");
     expect(actionErrorTitle("reactivate", "Ana")).toBe("No se pudo reactivar a Ana");
     expect(actionErrorTitle("revoke", "Ana")).toBe("No se pudieron cerrar las sesiones de Ana");
@@ -102,7 +103,7 @@ describe("formatLastLogin (zona America/Bogota)", () => {
 
 describe("rowActions", () => {
   it("cuenta activa de otra persona: restablecer, desactivar y cerrar sesiones", () => {
-    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["reset", "deactivate", "revoke", "rename"]);
+    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["setPassword", "reset", "deactivate", "revoke", "rename"]);
     expect(rowActions(user(), ID_A).every((a) => a.disabledReason === undefined)).toBe(true);
   });
   it("la propia cuenta: «Desactivar» apagado con el motivo y sin «Restablecer»", () => {
@@ -128,7 +129,7 @@ describe("bloqueo y filtro (UP4)", () => {
     expect(formatLockedUntil(lock)).toBe("14:32");
   });
   it("«Quitar bloqueo» solo en filas bloqueadas y va primero", () => {
-    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "reset", "deactivate", "revoke", "rename"]);
+    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "setPassword", "reset", "deactivate", "revoke", "rename"]);
     expect(rowActions(user(), ID_A, now).map((a) => a.id)).not.toContain("unlock");
   });
   it("una cuenta desactivada no ofrece «Editar nombre» ni «Quitar bloqueo»", () => {
