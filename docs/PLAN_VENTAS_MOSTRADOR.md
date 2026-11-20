@@ -186,6 +186,15 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | Q7 | Las **5 NC cuya original es otra NC** (7 %): **manual, fuera de la app** (Jean, 2026-11-20). | — |
 | Q8 | «Anular» una venta de mostrador usa el mismo motivo DIAN 2 que una consulta: **sí** (Jean, 2026-11-20). | — |
 
+**Mockup V0.3 (`24-cola-ventas.html`), respuestas de Jean (2026-11-20)**
+
+| # | Decisión |
+| :-: | :--- |
+| M-1 | El fijo se llama **«Listas por facturar»** (hoy «Listas para facturar»): etiqueta, ayuda y textos que la citan (V5.1, V5.3). |
+| M-2 | «Ya está en Siigo» en **todas** las filas de «Listas». **El ojo no va en «Listas»**: solo en las vistas de «Otras» (V3.4, V5.2). |
+| M-3 | Tipo debajo del número en las dos clases: «Consulta» y «Venta de mostrador» (V1.6). |
+| M-4 | El panel se titula **«Cola de facturas»** (V2.5). |
+
 ## 7. Estado de ejecución
 
 | Tarea | Estado | Fecha | Commit |
