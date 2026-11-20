@@ -37,6 +37,7 @@
 | H-14 | [MEDIDO, M10] 70 NC en 365 d: original **consulta 42**, **venta de mostrador 23 (33 %)**, **otra nota crédito 5**. Las 23 de venta de mostrador: **0 con `original_consultation`**, 19 totales y 4 parciales. Las 70 traen `credit_note_original_invoice` (URL). | **Un tercio de las NC no se puede enlazar por consulta**: la cola de devoluciones de hoy no las ve. P8 es obligatorio, no opcional. |
 | H-15 | [CÓDIGO] «Anular» desde el historial (`POST /api/credit-notes`) lee la factura en Siigo y reserva el claim por `consultationId` + id de Siigo; **no lee la consulta** (`route.ts:215-400`). | Con la clave nueva (V2.3) anular una venta de mostrador emitida por la app funciona casi igual. |
 | H-16 | [CÓDIGO] El bloqueo «tiene una NC real de Provet» usa `original_consultation` (`consultationInvoiceTotal.ts`, `AnnulmentBlockedByCreditNoteError`). | Una venta de mostrador con NC en Provet **no se vería** y se podría emitir de nuevo: el bloqueo por factura (V8.5) es condición de V1.5. |
+| H-17 | [MEDIDO, V8.1, 2026-11-20] (a) Las **4 NC parciales de venta** (18383, 19760, 22379, 25977): `GET /invoice/{id}/` trae `invoice_row` de **0 filas** tanto en la NC como en su original ⇒ `credited_invoicerow` **no se pudo observar** (inconcluso; no es «ausente»). (b) Las **5 NC de NC** (15066, 15886, 17333, 20086, 21446): todas del **mismo día** que la NC que revierten, estado 3, la NC-de-NC con total positivo y la original negativo, con enlace propio; 4 de las 5 originales son NC de consulta, 1 (15885) de venta. (c) Siigo: 47 NC leídas; de 70 NC de Provet, **26 con par probable**; ventas de mostrador **10/23**; NC de NC **0/5**. | (a) V8.4 **no puede asumir** `credited_invoicerow` en parciales de venta: queda por medir con `/invoicerow/?invoice__in=<NC>` o se trata como total/manual. (b) Una NC-de-NC deshace una NC el mismo día: la factura vuelve a estar viva; V8.5 debe decidir si «tiene NC real» es neto (pregunta para Jean). (c) 13 NC de venta sin par probable en Siigo: lo confirma el contador (heurística). |
 | H-13 | [CÓDIGO] Los archivos que más se tocan ya pasan de 150 líneas (`provetToQueue.ts` 271, `consultationQueue.ts` 599, `ConsultationQueue.tsx` 406, `invoices/route.ts` 1154). | **No crecer ninguno**: lo nuevo va en archivos nuevos < 150. |
 
 ## 2. Decisiones de diseño (a aprobar)
@@ -221,7 +222,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
-| V8.1 | 🟡 script listo (`--nc --siigo`); **medición pendiente de Jean** (no ✅ hasta pegar la salida) | 2026-11-20 | (este commit) |
+| V8.1 | ✅ medido por Jean (H-17; las filas de las 4 parciales quedaron inconclusas) | 2026-11-20 | (este commit) |
 | V8.2 – V8.8 | ⬜ | | |
 | VZ.1 – VZ.3 | ⬜ | | |
 
