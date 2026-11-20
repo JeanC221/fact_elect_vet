@@ -26,6 +26,12 @@ export function documentRefText(key: string): string {
   return `consulta #${key}`;
 }
 
+/** Same phrase with a capital, for a row heading in the admin panels: «Factura 11260004512». */
+export function documentRefTitle(key: string): string {
+  const text = documentRefText(key);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Digits of what was typed or pasted («#1126-0004 512» ⇒ «11260004512»). Empty when it has none. */
 export function normalizeSearchNumber(text: string): string {
   return text.replace(NON_DIGITS, "");

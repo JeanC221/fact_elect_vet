@@ -120,6 +120,12 @@ describe("formatClaimAge", () => {
 });
 
 describe("releaseConfirmationMessage", () => {
+  it("V2.6: con un número de factura dice «factura <número>», no «consulta #»", () => {
+    const msg = releaseConfirmationMessage("11260004512");
+    expect(msg).toContain("factura 11260004512");
+    expect(msg).not.toMatch(/consulta #/i);
+    expect(msg).toMatch(/Siigo Nube/);
+  });
   it("names the consultation and demands a check in Siigo Nube before releasing", () => {
     const msg = releaseConfirmationMessage("CON-4821");
     expect(msg).toContain("CON-4821");

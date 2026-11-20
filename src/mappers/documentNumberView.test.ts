@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   documentNumberLabel,
   documentRefText,
+  documentRefTitle,
   matchesDocumentSearch,
   normalizeSearchNumber,
 } from "@/mappers/documentNumberView";
@@ -62,5 +63,18 @@ describe("búsqueda por número", () => {
   });
   it("una venta de mostrador (paciente vacío) no rompe la búsqueda", () => {
     expect(matchesDocumentSearch({ ...row, patientName: "" }, "4512")).toBe(true);
+  });
+});
+
+describe("documentRefTitle (V2.6: cabecera de los paneles de administración)", () => {
+  it("empieza con mayúscula y no lleva «#» en un número de factura", () => {
+    expect(documentRefTitle("11260004512")).toBe("Factura 11260004512");
+  });
+  it("borrador y consulta sin factura dicen lo que son", () => {
+    expect(documentRefTitle("borrador-8841")).toBe("Borrador 8841 de Provet");
+    expect(documentRefTitle("consulta-48230")).toBe("Consulta 48230 (sin factura finalizada)");
+  });
+  it("un id anterior a V2.2 conserva «Consulta #id»", () => {
+    expect(documentRefTitle("48230")).toBe("Consulta #48230");
   });
 });

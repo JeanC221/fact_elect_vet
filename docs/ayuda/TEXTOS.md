@@ -26,7 +26,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 **Para qué sirve:** aquí aparecen las consultas que ya se cerraron en Provet y están listas para facturar.
 
 **Cómo se usa**
-1. Busque por cliente, paciente o número de consulta.
+1. Busque por cliente, paciente o número de factura.
 2. Mire la columna **Estado**. Debe decir **Por facturar**.
 3. Pulse **Facturar**.
 
@@ -204,7 +204,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 | Panel | Para qué sirve | Cuidado |
 |---|---|---|
 | **Estado DIAN** | Ver rechazados y documentos sin respuesta. | Solo consulta. |
-| **Emisiones bloqueadas** ⚑ | Rescatar una consulta trabada por una emisión que falló a medias. | **Peligro.** Primero busque la consulta en Siigo Nube. Si la factura existe y desbloquea, sale duplicada ante la DIAN. No se deshace. |
+| **Emisiones bloqueadas** ⚑ | Rescatar una consulta trabada por una emisión que falló a medias. | **Peligro.** Primero busque la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace. |
 | **Reparar historial** | Agregar al historial un documento ya emitido que no aparece. | No emite ni anula nada. |
 | **Facturas revertidas en Provet y vigentes aquí** | Avisar devoluciones totales cuya factura sigue vigente. | Solo consulta. Anule desde el **Historial**. |
 | **Pendientes antiguos** | Buscar emisiones sin confirmar y consultas nunca facturadas. | Solo consulta. |

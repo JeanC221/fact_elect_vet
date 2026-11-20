@@ -77,7 +77,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fiscal: false,
     paraQue: "Aquí aparecen las consultas que ya se cerraron en Provet y están listas para facturar.",
     pasos: [
-      "Busque por cliente, paciente o número de consulta.",
+      "Busque por cliente, paciente o número de factura.",
       "Mire la columna **Estado**. Debe decir **Por facturar**.",
       "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
       "Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.",
@@ -299,7 +299,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "**Pendientes antiguos** y **Auditoría**: solo consulta (emisiones sin confirmar; quién hizo qué y cuándo).",
     ],
     fallas: [
-      "Peligro. En **Emisiones bloqueadas**, busque primero la consulta en Siigo Nube. Si la factura existe y desbloquea, sale duplicada ante la DIAN. No se deshace.",
+      "Peligro. En **Emisiones bloqueadas**, busque primero la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace.",
     ],
     terminos: ["emisiones-bloqueadas"],
   },

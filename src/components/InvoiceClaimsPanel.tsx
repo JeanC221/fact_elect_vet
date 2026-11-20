@@ -27,6 +27,7 @@ import {
 } from "@/mappers/invoiceClaimsAdmin";
 import { formatCOP } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
+import { documentRefText, documentRefTitle } from "@/mappers/documentNumberView";
 import { Alert, type AlertTone } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -241,12 +242,11 @@ export function InvoiceClaimsPanel() {
             text: outcome.message,
           });
         }
-        // Reload on `blocked` too: a 409 means the claim turned `emitted`
-        // between the list load and this click, and `listOpenClaims` filters
-        // `emitted` out — so the row on screen no longer exists server-side.
+        // Reload on `blocked` too: a 409 means the claim turned `emitted` between the list load and this click,
+        // and `listOpenClaims` filters `emitted` out — so the row on screen no longer exists server-side.
         if (outcome.kind !== "error") await load();
       } catch {
-        setBanner({ tone: "bad", text: `No se pudo desbloquear la consulta #${consultationId}: no hubo conexión con el servidor. No se desbloqueó nada; intente de nuevo.` });
+        setBanner({ tone: "bad", text: `No se pudo desbloquear ${documentRefText(consultationId)}: no hubo conexión con el servidor. No se desbloqueó nada; intente de nuevo.` });
       } finally {
         setReleasingId(null);
       }
@@ -330,7 +330,7 @@ export function InvoiceClaimsPanel() {
             const reinforced = needsReinforcedRelease(c);
             return (
               <PanelItem key={c.consultationId} tone={ITEM_TONE[presentation.tone]}>
-                <PanelItemHead who={`Consulta #${c.consultationId}`} end={<StatusBadge presentation={presentation} />} />
+                <PanelItemHead who={documentRefTitle(c.consultationId)} end={<StatusBadge presentation={presentation} />} />
                 <PanelMeta>
                   Bloqueada {formatClaimAge(c.claimedAt)}
                   {c.invoiceId ? ` · Factura ${c.invoiceId}` : ""}
@@ -367,15 +367,15 @@ export function InvoiceClaimsPanel() {
 
                 {isConfirming && (
                   <UnlockConfirm
-                    groupLabel={`Confirmar desbloqueo de la consulta #${c.consultationId}`}
-                    heading={`Antes de desbloquear la consulta #${c.consultationId}`}
+                    groupLabel={`Confirmar desbloqueo de ${documentRefText(c.consultationId)}`}
+                    heading={`Antes de desbloquear ${documentRefText(c.consultationId)}`}
                     warning={reinforced ? REINFORCED_RELEASE_WARNING : undefined}
                     ackLabel={
                       <>
-                        Ya verifiqué en Siigo Nube que <b>NO existe</b> una factura de la consulta #{c.consultationId}.
+                        Ya verifiqué en Siigo Nube que <b>NO existe</b> una factura emitida para {documentRefText(c.consultationId)}.
                       </>
                     }
-                    verb={`Desbloquear consulta #${c.consultationId}`}
+                    verb={`Desbloquear ${documentRefText(c.consultationId)}`}
                     busy={isReleasing}
                     onConfirm={() => void handleRelease(c.consultationId)}
                     onCancel={() => setConfirmingId(null)}

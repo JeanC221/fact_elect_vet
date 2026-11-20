@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V2.6 ✅ (2026-11-20) — paneles de administración y ayuda sin «consulta #<clave>»
+- **Qué:** `documentRefTitle` (nuevo en `documentNumberView.ts`: «Factura 11260004512», «Borrador 8841 de Provet», un id anterior a V2.2 conserva «Consulta #id»). `StalePendingPanel` (2 cabeceras), `AnnulmentDetectorPanel` e `InvoiceClaimsPanel` (cabecera, error de red, confirmación de desbloqueo, casilla «Ya verifiqué… que NO existe una factura emitida para factura …», botón «Desbloquear factura …») usan el número. `releaseConfirmationMessage`: «Busque en Siigo Nube una factura emitida para factura …». Ayuda (`src/content/ayuda.ts` + `docs/ayuda/TEXTOS.md`): «número de factura» en Cola y «busque primero la factura en Siigo Nube» en Emisiones bloqueadas (estado `aprobado` sin cambio; **Jean: revisar estas 2 frases**).
+- **No tocado a propósito:** `CreditNoteQueuePanel` («Consulta #…») y la fila «Devolución #… de Provet · consulta #…» de `InvoiceClaimsPanel` muestran el **id real de consulta de Provet** (original de la devolución), no una clave de claim: se migran con V8.3/V8.6. `HistoryRepairPanel.orphanDetail` y `PartialCreditNoteDrawer` (fuera de la fila de V2.6) siguen con «consulta #» y caen en V8.6/V2.7.
+- **Refresco:** sin datos nuevos; mismos pollers/cargas de cada panel.
+- **Tests:** `documentNumberView.test.ts` (+3), `invoiceClaimsAdmin.test.ts` (+1), `documentRefPanels.test.ts` (nuevo, 3, vigila el fuente de los paneles). RED confirmado (7 fallos) antes de implementar.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 266 archivos / 6413 pasan (198 skipped, sin `.pg`) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` antes → después:** `InvoiceClaimsPanel.tsx` 519→519 · `invoiceClaimsAdmin.ts` 488→488 · `StalePendingPanel.tsx` 171→167 · `AnnulmentDetectorPanel.tsx` 159→156 · `documentNumberView.ts` 57→62.
+- **Siguiente:** V2.7 (ver plan).
+
 #### V2.5 ✅ (2026-11-20) — número de factura visible + búsqueda por número (cola, cajón, historial, auditoría)
 - **Qué:** `src/mappers/documentNumberView.ts` (nuevo, 57 líneas): `documentNumberLabel` (número tal cual, sin «#»; `Borrador N`; `Consulta N · sin factura`), `documentRefText` («factura 11260004512»; un id anterior a V2.2 conserva «consulta #id»), `matchesDocumentSearch` (cliente, documento, paciente y tramo del número, aunque se pegue con «#», puntos o espacios; un texto sin dígitos no coincide con todo) y `normalizeDocumentFilter`. Cola: título «Cola de facturas» (M-4), columna «Factura», número sin «#» en tabla y tarjeta móvil, buscador «Cliente, paciente o n.º de factura» (el selector de `page.tsx` cambia con él), ojo «Ver factura <número>». Cajón «Facturar factura <número>», resumen de solo lectura y anuncio «Emitiendo la factura de <número>». Auditoría: «factura <número>» y filtro «N.º de factura» (acepta «#» y puntos; el API no cambia). Historial: la búsqueda del servidor también mira `consultation_id` (el número de Provet) y el cajón «lo que se envió» dice «Provet <número>».
 - **Refresco:** sin datos nuevos del servidor; todo sale de la fila que la cola ya tiene (poller de 20 s) y del historial/auditoría que ya se leen.
@@ -1946,6 +1955,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V2.6 ✅ (2026-11-20) — no mergear hasta V8.4
+- Los paneles «Emisiones bloqueadas», «Pendientes antiguos» y el detector de anulaciones hablan de «factura <número>» en cabeceras, confirmación de desbloqueo y errores; la ayuda dice «número de factura». Pendiente de Jean: revisar 2 frases de ayuda. Siguiente: V2.7.
 ### Plan V · V2.5 ✅ (2026-11-20) — no mergear hasta V8.4
 - La cola, el cajón «Facturar», la vista de solo lectura, el historial y la auditoría muestran el **número de factura de Provet** (sin «#»; «Cola de facturas», columna «Factura»); el buscador encuentra por número (también pegado con «#» o puntos) y el historial busca por el número de Provet. Gates: `tsc`, `vitest` (6604 ✔, con `.pg`), `next build`. Siguiente: **V2.6 (Sonnet)**.
 ### Plan V · V2.4 ✅ (2026-11-20) — no mergear hasta V8.4
