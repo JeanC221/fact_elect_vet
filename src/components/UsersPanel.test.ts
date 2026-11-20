@@ -132,7 +132,8 @@ describe("UserPasswordDialog", () => {
     expect(m).toContain("Elegir contraseña de Ana Pérez");
     expect(m.match(/type="password"/g)).toHaveLength(2);
     expect(m).toContain("Mínimo 10 caracteres");
-    expect(m).toContain("primer ingreso");
+    expect(m).not.toContain("primer ingreso");
+    expect(m).toContain("entra con esta contraseña");
     expect(m).toContain("Guardar contraseña");
   });
 });

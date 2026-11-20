@@ -231,10 +231,11 @@ describe("PATCH /api/settings/users/[id] — setPassword", () => {
     const text = await res.text();
     expect(text).not.toContain(CHOSEN);
     expect(JSON.parse(text)).toEqual({ id: ID, active: true, lockoutCleared: true });
-    const [, actor, target, deps] = svc.reset.mock.calls[0];
+    const [, actor, target, deps, opts] = svc.reset.mock.calls[0];
     expect(actor).toEqual(ADMIN_ACTOR);
     expect(target).toEqual({ id: ID });
     expect(deps.newPassword()).toBe(CHOSEN);
+    expect(opts).toEqual({ mustChange: false });
     expect(cache.invalidated).toEqual([ID]);
   });
   it("unknown id ⇒ 404; a database failure ⇒ 503 and the log never carries the password", async () => {

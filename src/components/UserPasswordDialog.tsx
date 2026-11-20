@@ -20,8 +20,8 @@ const INPUT = "h-9 rounded-md border border-grid-line bg-pure-white px-2.5 text-
 
 /**
  * The admin types the password the person will use. Same policy as «Cambiar contraseña»
- * (`chosenPasswordSchema`); the server checks it again. The person still replaces it at
- * their first login, so only they end up knowing it. Lives in this render only: never logged or stored.
+ * (`chosenPasswordSchema`); the server checks it again. It is definitive: the person is not
+ * asked to change it (they can any time from «Cambiar contraseña»). Lives in this render only: never logged or stored.
  */
 export function UserPasswordDialog({ user, onClose, onSubmit }: Props) {
   return user === null ? null : <Inner key={user.id} user={user} onClose={onClose} onSubmit={onSubmit} />;
@@ -73,7 +73,7 @@ function Inner({ user, onClose, onSubmit }: Props & { user: StaffUserRow }) {
             {show ? "Ocultar" : "Ver"}
           </Button>
           <span className="text-xs text-muted">
-            Mínimo {PASSWORD_MIN_LENGTH} caracteres. {user.displayName} deberá cambiarla en su primer ingreso y sus sesiones abiertas se cierran. Entréguela en persona o por un canal privado.
+            Mínimo {PASSWORD_MIN_LENGTH} caracteres. Sus sesiones abiertas se cierran y {user.displayName} entra con esta contraseña. Entréguela en persona o por un canal privado.
           </span>
           {error && <p role="alert" className="rounded-md border border-status-rejected-border bg-status-rejected-bg px-2.5 py-2 text-[13px] text-status-rejected-text">{error}</p>}
         </div>

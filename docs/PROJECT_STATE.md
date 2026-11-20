@@ -1892,6 +1892,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Corrección: «Elegir contraseña» ya no obliga a cambiarla ✅ (2026-11-20)
+- Jean probó el panel en producción: la cuenta con la clave elegida por el administrador pedía crear otra al entrar. Era una decisión mía mal tomada: la clave que elige el administrador queda **definitiva** (`must_change_password = false`; sesiones abiertas cerradas, auditoría `staff.password_reset`). Solo «Restablecer» (clave aleatoria temporal) sigue obligando a cambiarla. `resetStaffPassword(..., { mustChange })`; el script no cambia. Gates: `tsc`, `vitest`, `next build`.
 ### Usuarios: el administrador elige la contraseña ✅ (2026-11-20)
 - Nueva acción **«Elegir contraseña»** en Ajustes → Usuarios (`PATCH /api/settings/users/[id]` con `action: "setPassword"`): el administrador escribe la clave (mismas reglas que «Cambiar contraseña»: 10–128 caracteres, sin espacios en los bordes, dos campos que deben coincidir). Reutiliza `resetStaffPassword` (hash scrypt, `must_change_password`, sesiones cerradas, auditoría `staff.password_reset`); la clave no se devuelve ni se registra. La persona sigue cambiándola en su primer ingreso (`/settings/password`) por una que solo ella conozca; «Restablecer» (clave aleatoria) se conserva. Evidence gate: 1) mecanismo ya documentado y construido (U1/U2); 2) campos nativos `password_hash`, `must_change_password`, `session_epoch`; 3) posible: 2 admins, 1 recepción; 4) radio bajo, no toca emisión. Gates: `tsc`, `vitest` (6260 ✔), `next build`. Falta (Jean): probarlo con una cuenta de prueba; la ayuda `usuarios` no se tocó (decide Jean su texto).
 ### Revisión de la base y los workers ✅ (2026-11-20)
