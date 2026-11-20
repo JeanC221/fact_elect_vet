@@ -57,3 +57,20 @@ describe("UP2 — unlock / rename", () => {
   });
 });
 
+
+describe("setPassword (the admin chooses the password)", () => {
+  const ok = (password: string) => staffUserActionBodySchema.safeParse({ action: "setPassword", password });
+  it("accepts 10–128 characters and trims, like «Cambiar contraseña»", () => {
+    expect(ok("  mi clave larga  ")).toMatchObject({ success: true, data: { password: "mi clave larga" } });
+    expect(ok("a".repeat(128)).success).toBe(true);
+    expect(ok("🐶".repeat(10)).success).toBe(true);
+  });
+  it.each([["short", "corta1234"], ["only blanks", " ".repeat(12)], ["too long", "a".repeat(129)]])("refuses %s", (_l, password) => {
+    expect(ok(password).success).toBe(false);
+  });
+  it("refuses a missing password and extra keys", () => {
+    expect(staffUserActionBodySchema.safeParse({ action: "setPassword" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "setPassword", password: "una clave larga", role: "admin" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "reset", password: "una clave larga" }).success).toBe(false);
+  });
+});

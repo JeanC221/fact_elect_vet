@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const apiRequest = vi.fn();
 vi.mock("@/services/apiClient", () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
-import { createStaffUserRequest, listStaffUsersRequest, renameStaffUserRequest, staffUserActionRequest } from "@/services/staffAdminClient";
+import { createStaffUserRequest, listStaffUsersRequest, renameStaffUserRequest, setStaffPasswordRequest, staffUserActionRequest } from "@/services/staffAdminClient";
 
 const ID = "22222222-2222-4222-8222-222222222222";
 const reply = (status: number, data: unknown) => ({ ok: status >= 200 && status < 300, status, data });
@@ -103,5 +103,21 @@ describe("unlock y rename (UP4)", () => {
     expect(await renameStaffUserRequest(ID, "")).toMatchObject({ ok: false, failure: { status: 400, message: "Nombre inválido." } });
     apiRequest.mockResolvedValueOnce(reply(200, { id: ID }));
     expect(await renameStaffUserRequest(ID, "Ana")).toMatchObject({ ok: false, failure: { kind: "error" } });
+  });
+});
+
+describe("setStaffPasswordRequest", () => {
+  it("envía la acción con la clave elegida y no devuelve nada de ella", async () => {
+    apiRequest.mockResolvedValue(reply(200, { id: ID, active: true, lockoutCleared: true }));
+    expect(await setStaffPasswordRequest(ID, "mi clave elegida")).toEqual({ ok: true, data: null });
+    expect(apiRequest).toHaveBeenCalledWith(`/api/settings/users/${ID}`, { method: "PATCH", body: { action: "setPassword", password: "mi clave elegida" } });
+  });
+  it("401 ⇒ sesión, 403 ⇒ prohibido, 400 ⇒ el mensaje del servidor, red caída ⇒ error de conexión", async () => {
+    apiRequest.mockResolvedValueOnce(reply(401, null)).mockResolvedValueOnce(reply(403, null)).mockResolvedValueOnce(reply(400, { error: { message: "Clave inválida" } }));
+    expect(await setStaffPasswordRequest(ID, "x")).toEqual({ ok: false, failure: { kind: "session" } });
+    expect(await setStaffPasswordRequest(ID, "x")).toEqual({ ok: false, failure: { kind: "forbidden" } });
+    expect(await setStaffPasswordRequest(ID, "x")).toEqual({ ok: false, failure: { kind: "error", status: 400, message: "Clave inválida" } });
+    apiRequest.mockRejectedValueOnce(new Error("net"));
+    expect(await setStaffPasswordRequest(ID, "x")).toMatchObject({ ok: false, failure: { kind: "error", status: null } });
   });
 });

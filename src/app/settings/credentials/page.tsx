@@ -23,6 +23,7 @@ import {
 import { emissionModeTag } from "@/mappers/emissionModeState";
 import { buildModePutBody, modeSaveResult, readServerExpectation } from "@/mappers/emissionModeExpected";
 import { apiRequest } from "@/services/apiClient";
+import { announceEmissionModeChange } from "@/hooks/emissionModeSync";
 
 const STORAGE_KEY = "fact_vet.credentialsConfig";
 const FIELD_KEYS: (keyof Credentials)[] = [
@@ -107,8 +108,10 @@ export default function CredentialsPage() {
         setMode(nextMode);
         setConfigured(nextConfigured);
         setExpectedMode(nextMode);
+        announceEmissionModeChange(); // el chip de la barra y el cajón releen el modo sin F5
       } else if (outcome.conflict) {
         await loadFromServer(); // PC5: 409 ⇒ mostrar el modo vigente del servidor; nada local cambia con el intento
+        announceEmissionModeChange(); // otro administrador lo cambió: la barra también debe enterarse
       }
       setToast({ ok: outcome.saved, text: outcome.message });
     },

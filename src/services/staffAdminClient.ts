@@ -72,6 +72,16 @@ export async function staffUserActionRequest(id: string, action: StaffUserAction
   }
 }
 
+/** The admin's chosen password: sent once, never echoed back, never logged. */
+export async function setStaffPasswordRequest(id: string, password: string): Promise<ClientResult<null>> {
+  try {
+    const res = await apiRequest(`${BASE}/${id}`, { method: "PATCH", body: { action: "setPassword", password } });
+    return res.ok ? { ok: true, data: null } : fail(failureOf(res.status, res.data));
+  } catch {
+    return NETWORK;
+  }
+}
+
 /** `rename` only changes `display_name`; the answer carries the name as saved (UP2). */
 export async function renameStaffUserRequest(id: string, displayName: string): Promise<ClientResult<{ displayName: string }>> {
   try {

@@ -30,6 +30,7 @@ const { ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, TEST_JWT_SECRET, ano
 
 const ID = "1b0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
 const PASSWORD = "Abcd-Efgh-Jkmn-Pqrs-Tuvw";
+const CHOSEN = "mi clave elegida 2026";
 const ADMIN_ACTOR = { kind: "admin", userId: FIXTURE_STAFF_IDS.admin };
 let adminCookie: string;
 let employeeCookie: string;
@@ -56,8 +57,8 @@ const serviceCalls = () =>
   svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length + prof.rename.mock.calls.length + prof.unlock.mock.calls.length;
 
 describe("PATCH /api/settings/users/[id] — access", () => {
-  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
-    const body = action === "rename" ? { action, displayName: "Ana" } : { action };
+  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename", "setPassword"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
+    const body = action === "rename" ? { action, displayName: "Ana" } : action === "setPassword" ? { action, password: CHOSEN } : { action };
     const anon = anonymousRequest(`/api/settings/users/${ID}`, { method: "PATCH", body });
     expect((await PATCH(anon, ctx(ID))).status).toBe(401);
     expect((await patch(employeeCookie, body)).status).toBe(403);
@@ -69,6 +70,8 @@ describe("PATCH /api/settings/users/[id] — access", () => {
     ["an unknown action", { action: "delete" }, ID],
     ["an extra key", { action: "reset", role: "admin" }, ID],
     ["invalid JSON", "{", ID],
+    ["setPassword without a password", { action: "setPassword" }, ID],
+    ["setPassword with 9 characters", { action: "setPassword", password: "corta1234" }, ID],
     ["rename without a name", { action: "rename" }, ID],
     ["rename with an empty name", { action: "rename", displayName: "  " }, ID],
     ["rename with a 81-char name", { action: "rename", displayName: "a".repeat(81) }, ID],
@@ -216,5 +219,30 @@ describe("PATCH /api/settings/users/[id] — UP2: unlock, rename, reset clears t
     const res = await patch(adminCookie, { action: "rename", displayName: "Ana Secreta" });
     expect(res.status).toBe(503);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("Ana Secreta");
+  });
+});
+
+describe("PATCH /api/settings/users/[id] — setPassword", () => {
+  it("passes the chosen password to the service, never echoes it, forgets the cache", async () => {
+    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: CHOSEN });
+    const res = await patch(adminCookie, { action: "setPassword", password: `  ${CHOSEN} ` });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const text = await res.text();
+    expect(text).not.toContain(CHOSEN);
+    expect(JSON.parse(text)).toEqual({ id: ID, active: true, lockoutCleared: true });
+    const [, actor, target, deps] = svc.reset.mock.calls[0];
+    expect(actor).toEqual(ADMIN_ACTOR);
+    expect(target).toEqual({ id: ID });
+    expect(deps.newPassword()).toBe(CHOSEN);
+    expect(cache.invalidated).toEqual([ID]);
+  });
+  it("unknown id ⇒ 404; a database failure ⇒ 503 and the log never carries the password", async () => {
+    svc.reset.mockResolvedValueOnce({ ok: false, reason: "not_found" });
+    expect((await patch(adminCookie, { action: "setPassword", password: CHOSEN })).status).toBe(404);
+    svc.reset.mockRejectedValueOnce(new Error(`x ${CHOSEN}`));
+    const res = await patch(adminCookie, { action: "setPassword", password: CHOSEN });
+    expect(res.status).toBe(503);
+    expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)).not.toContain(CHOSEN);
   });
 });

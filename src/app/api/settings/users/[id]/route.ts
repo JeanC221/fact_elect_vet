@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * U2 — one staff account: `reset` (new temporary password, returned once),
+ * `setPassword` (the admin types the new password; stored hashed, never echoed),
  * `deactivate`, `reactivate`, `revoke` (close every session), and (UP2)
  * `unlock` (clear the email's login lockout, never the IP's) and `rename`
  * (only `display_name`). `reset` also clears the lockout, best-effort: the new
@@ -70,6 +71,14 @@ async function run(body: StaffUserActionBody, actor: StaffActor, id: string): Pr
     }
     if (r.changed) invalidateStaffUser(r.id);
     return json({ id: r.id, changed: r.changed, displayName: body.displayName });
+  }
+  if (body.action === "setPassword") {
+    // The admin's own choice: same service, same audit row, same forced change at first login. Never echoed back.
+    const chosen = body.password;
+    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen });
+    if (!r.ok) return NOT_FOUND();
+    invalidateStaffUser(r.id);
+    return json({ id: r.id, active: r.active, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });
   }
   if (action === "reset") {
     const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => generateTemporaryPassword() });

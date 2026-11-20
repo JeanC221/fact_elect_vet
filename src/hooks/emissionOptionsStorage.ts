@@ -214,7 +214,8 @@ export async function pollMapping(current: Pick<CatalogMapping, "version">): Pro
  */
 export async function fetchServerMode(): Promise<EnvironmentMode | null> {
   try {
-    const { ok, data } = await apiRequest<{ mode?: unknown }>("/api/emission-mode");
+    // `no-store`: el modo se relee para enterarse de un cambio; una copia del navegador lo taparía.
+    const { ok, data } = await apiRequest<{ mode?: unknown }>("/api/emission-mode", { cache: "no-store" });
     if (!ok) return null;
     return environmentModeSchema.parse(data?.mode);
   } catch {

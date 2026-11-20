@@ -54,8 +54,9 @@ export const formatLockedUntil = (iso: string): string => timeFmt.format(new Dat
 
 export const renameErrorTitle = (name: string): string => `No se pudo cambiar el nombre de ${name}`;
 
-export function actionErrorTitle(action: StaffUserAction | "rename", name: string): string {
+export function actionErrorTitle(action: StaffUserAction | "rename" | "setPassword", name: string): string {
   if (action === "rename") return renameErrorTitle(name);
+  if (action === "setPassword") return `No se pudo cambiar la contraseña de ${name}`;
   switch (action) {
     case "deactivate": return `No se puede desactivar a ${name}`;
     case "reset": return `No se pudo restablecer la contraseña de ${name}`;
@@ -90,7 +91,7 @@ export function formatLastLogin(iso: string | null, now: Date): string {
 }
 
 export interface RowAction {
-  id: StaffUserAction | "rename";
+  id: StaffUserAction | "rename" | "setPassword";
   label: string;
   /** Present ⇒ the button is shown off, with this as its title. */
   disabledReason?: string;
@@ -102,7 +103,7 @@ export function rowActions(user: StaffUserRow, selfId: string, now: Date = new D
   const self = user.id === selfId;
   return [
     ...(isLocked(user, now) ? [{ id: "unlock" as const, label: "Quitar bloqueo" }] : []),
-    ...(self ? [] : [{ id: "reset" as const, label: "Restablecer contraseña" }]),
+    ...(self ? [] : [{ id: "setPassword" as const, label: "Elegir contraseña" }, { id: "reset" as const, label: "Restablecer contraseña" }]),
     self
       ? { id: "deactivate" as const, label: "Desactivar", disabledReason: "No puede desactivar su propia cuenta" }
       : { id: "deactivate" as const, label: "Desactivar" },

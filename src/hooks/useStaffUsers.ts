@@ -6,6 +6,7 @@ import {
   createStaffUserRequest,
   listStaffUsersRequest,
   renameStaffUserRequest,
+  setStaffPasswordRequest,
   staffUserActionRequest,
   type ClientFailure,
 } from "@/services/staffAdminClient";
@@ -110,9 +111,26 @@ export function useStaffUsers() {
     [load],
   );
 
+  /** `null` = saved (the dialog closes); otherwise the Spanish message the dialog shows. */
+  const setPassword = useCallback(
+    async (user: StaffUserRow, password: string): Promise<string | null> => {
+      const r = await setStaffPasswordRequest(user.id, password);
+      if (!r.ok) {
+        if (r.failure.kind === "error") return r.failure.message;
+        setFailure(r.failure);
+        return r.failure.kind === "session" ? "Su sesión venció. Vuelva a entrar." : "Esta sección es solo para administración.";
+      }
+      setActionError(null);
+      setNotice(`La contraseña de ${user.displayName} quedó cambiada. Deberá cambiarla en su primer ingreso y sus sesiones abiertas se cerraron.`);
+      void load();
+      return null;
+    },
+    [load],
+  );
+
   return {
     users, failure, busyId, actionError, notice, temp,
-    load, create, act, rename,
+    load, create, act, rename, setPassword,
     clearActionError: useCallback(() => setActionError(null), []),
     clearNotice: useCallback(() => setNotice(null), []),
     clearTemp: useCallback(() => setTemp(null), []),

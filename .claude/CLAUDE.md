@@ -69,6 +69,10 @@ If you cannot answer 1 and 3, do not write the guard. Never write "NOT VERIFIED"
   - Do not reinterpret the rule to pass a gate.
 - **Mocks.** `src/mocks/` must not be reachable from production entry points (`src/test/noMocksInProduction.test.ts`).
 - **Tests first.** Write or update the Zod schema and the Vitest test before the logic, and confirm the RED phase.
+- **Refresh contract.** Every server datum shown on screen (mode, queue, catalog, history, states) must name how it refreshes without F5: the trigger (interval, focus/visibility, or an event after a save) and the file that owns it.
+  - A background refresh that fails keeps the last value the server confirmed. It never invents one; with no earlier value, it shows "unconfirmed".
+  - New global data (mode, maintenance notices, DIAN status in the bar) goes through one shared provider, not one more per-component fetch. Reference: `src/hooks/emissionModeSync.ts`.
+  - Do not rewrite the existing pollers (queue, history, catalog) into a data library without a measured problem.
 - **Next.js 16.** Read `node_modules/next/dist/docs/` before writing Next.js code; its APIs differ from older versions (e.g. `src/proxy.ts`, not `middleware.ts`).
 
 ## UI

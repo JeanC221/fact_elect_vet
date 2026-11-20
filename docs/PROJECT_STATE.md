@@ -956,6 +956,14 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc` 0 · `vitest run` 259 archivos ✔ / 14 saltados, 6.234 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `CredentialsForm.tsx` 179 → 181 · `credentials.ts` 125 → 141.
 - **Textos de ayuda** modificados: `ayuda.ts` (pantalla `credenciales`) sigue `aprobado`; Jean revise la redacción.
 
+#### El modo de emisión se actualiza solo en pantalla (2026-11-20, fuera de plan)
+- **Por qué:** el chip de modo de la barra (`useEmissionModeTag`) leía `/api/emission-mode` una sola vez al montarse; tras guardar el modo en Credenciales, la barra seguía con el viejo hasta F5. `useEmissionOptions` (el cajón) igual: solo releía con «Reintentar». Sin riesgo fiscal (el servidor compara el modo de cada emisión con el guardado, `emission_mode_mismatch`), pero la pantalla podía decir «Producción» estando en Pruebas.
+- **Qué:** `src/hooks/emissionModeSync.ts` (nuevo): aviso `announceEmissionModeChange()`, suscripción `subscribeEmissionModeSync()` (aviso + volver a la pestaña + sondeo de 60 s solo con la pestaña a la vista) y `nextServerMode()` (si la relectura falla se conserva el último modo confirmado; sin modo previo sigue «sin confirmar»). El chip y `useEmissionOptions` usan la misma lectura (`fetchServerMode`, ahora `cache: "no-store"`). Credenciales avisa al guardar y ante un 409. En `useEmissionOptions`, el evento `storage` de otra pestaña vuelve a confirmar al instante en vez de esperar al sondeo.
+- **Evidence gate:** no es un guard de emisión; la ruta `POST /api/invoices` y la comparación de modo del servidor no se tocan. Radio de daño si falla: la barra muestra un modo viejo hasta el siguiente disparo (≤ 60 s) o F5, igual que antes.
+- **Tests (RED → verde):** `src/hooks/emissionModeSync.test.ts` (12): relectura, visibilidad, sondeo con temporizador simulado, cancelación, sin navegador y que chip, cajón y Credenciales lo usen. **No probado en navegador real.**
+- **Gates:** `tsc` 0 · `vitest run` 260 archivos ✔ / 14 saltados, 6.246 tests ✔ · `env -u NODE_ENV npx next build` ✔. `wc -l`: `EmissionModeTag.tsx` 111 → 113; `emissionModeSync.ts` 57 (nuevo).
+- **Decisión (Jean, 2026-11-20): regla anotada, proveedor compartido diferido.** La regla «contrato de refresco» quedó en `.claude/CLAUDE.md` (§Code). El chip y el cajón piden el modo por separado (2 GET por minuto por PC en `/`, solo a Postgres). Un proveedor compartido del modo (React Context en el layout) **no se hace antes del primer uso real**: toca `useEmissionOptions`, que arma la compuerta de emisión. Se retoma si el chip o el cajón se desincronizan en la práctica, o si se agrega otro dato global a la barra. No se reescriben cola, historial ni catálogo con una librería sin un problema medido.
+
 ### Resolved — Plan AJ
 
 #### AJ5 · cierre (2026-11-19)
@@ -1025,6 +1033,13 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 253 archivos ✔ / 14 saltados (`.pg`), 6.167 tests ✔ · `env -u NODE_ENV npx next build` ✔.
 - **Textos:** Jean dio el «sí» el 2026-11-19: los 3 términos pasan a `aprobado` (el glosario ya los muestra).
 - **Pendiente de Jean:** la prueba manual de UP4 (plan §3).
+
+### Resolved — Revisión de la base y los workers (2026-11-20)
+- **Qué:** revisión de Supabase (`fact-elect-vet`, Postgres 17, 13 MB, 11 tablas con RLS) y de los 3 workflows de GitHub Actions. Medido: `ops.reconcile_run` con trigger `cron` 1077 corridas desde 2026-10-05, 24 en las últimas 24 h; `backup.yml` 98 corridas, las 20 últimas `success`; `backup_reader` solo con `SELECT`. Índices, triggers, columnas y CHECK coinciden con `docs/sql`.
+- **Corregido (aplicado a mano, ver `docs/sql/SQL_HARDENING.sql`):** (1) `anon` y `authenticated` tenían todos los privilegios (incluido `TRUNCATE`) en `invoices`, `invoice_claims`, `credit_note_claims`, `catalog_mapping`, `credentials_config`, `login_rate_limits` (permisos por defecto de Supabase); `REVOKE` aplicado y verificado en 0 filas, más `ALTER DEFAULT PRIVILEGES`. (2) Índice duplicado `idx_invoices_consultation` borrado; queda `invoices_consultation_id_idx`.
+- **Abierto, sin tocar:** `invoices`, `invoice_claims`, `credit_note_claims`, `catalog_mapping` y `credentials_config` están vacías (comprobar antes del primer uso); el repo no trae el `CREATE TABLE` de 5 tablas y Supabase registra 1 sola migración, así que el esquema no se reconstruye solo con el repo; función `rls_auto_enable` en vivo sin mención en el repo; el plan Free pausa tras 7 días sin actividad (hoy no ocurre: reconciliación horaria y keep-alive diario) y no ofrece respaldos descargables, por eso T-4 sigue en «mitigado» hasta un simulacro con la clave `age`.
+- **Ruido conocido:** el log de Postgres de Supabase repite `schema "pg_pgrst_no_exposed_schemas" does not exist` (~112/h, anterior al `REVOKE`); es de la API REST (PostgREST), que la app no usa. Causa inferida, no confirmada en la documentación.
+- **Gates:** solo documentación y un `.sql` a mano; no hay código, así que tsc/vitest/build no cambian.
 
 ## Decisiones de plataforma — cerradas el 2026-09-10, no relitigar
 
@@ -1877,6 +1892,12 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Usuarios: el administrador elige la contraseña ✅ (2026-11-20)
+- Nueva acción **«Elegir contraseña»** en Ajustes → Usuarios (`PATCH /api/settings/users/[id]` con `action: "setPassword"`): el administrador escribe la clave (mismas reglas que «Cambiar contraseña»: 10–128 caracteres, sin espacios en los bordes, dos campos que deben coincidir). Reutiliza `resetStaffPassword` (hash scrypt, `must_change_password`, sesiones cerradas, auditoría `staff.password_reset`); la clave no se devuelve ni se registra. La persona sigue cambiándola en su primer ingreso (`/settings/password`) por una que solo ella conozca; «Restablecer» (clave aleatoria) se conserva. Evidence gate: 1) mecanismo ya documentado y construido (U1/U2); 2) campos nativos `password_hash`, `must_change_password`, `session_epoch`; 3) posible: 2 admins, 1 recepción; 4) radio bajo, no toca emisión. Gates: `tsc`, `vitest` (6260 ✔), `next build`. Falta (Jean): probarlo con una cuenta de prueba; la ayuda `usuarios` no se tocó (decide Jean su texto).
+### Revisión de la base y los workers ✅ (2026-11-20)
+- Revisión de solo lectura de Supabase `fact-elect-vet` y de los workers: reconciliación horaria (1081 corridas, últimas 10 `success`) y respaldo nocturno (últimas 20 `success`) sanos; esquema vivo = `docs/sql`. Aplicado a mano por Jean/Claude y registrado en `docs/sql/SQL_HARDENING.sql`: `REVOKE` de `anon`/`authenticated` en 6 tablas y `DROP INDEX idx_invoices_consultation` (duplicado). Falta: simulacro de restauración real (T-4) y decisión de la dueña sobre el plan Pro. Detalle en «Resolved — Revisión de la base y los workers».
+### El modo de emisión se actualiza solo en pantalla ✅ (2026-11-20)
+- El chip de la barra y el cajón de emisión releen el modo al guardarlo en Credenciales, al volver a la pestaña y cada minuto; ya no hace falta F5. Una relectura fallida conserva el último modo confirmado. Falta (Jean): probarlo en un entorno de pruebas (cambiar el modo en un PC y mirar la barra en otro). Detalle en «Resolved — El modo de emisión se actualiza solo».
 ### Cambio de modo sin llaves de Siigo ✅ (2026-11-19)
 - El formulario de Credenciales ya no exige las llaves para guardar el modo (el servidor nunca las usó); solo «Probar conexión» las pide. Falta (Jean): revisar el texto de ayuda y probarlo en un entorno de pruebas.
 ### Plan MD · MD4 ✅ (2026-11-19) — cierre del plan MD

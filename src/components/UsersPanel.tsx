@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PanelCard, PanelFailureAlert } from "@/components/ui/AdminPanel";
 import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
+import { UserPasswordDialog } from "@/components/UserPasswordDialog";
 import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UsersTable } from "@/components/UsersTable";
 import { useStaffUsers } from "@/hooks/useStaffUsers";
@@ -25,6 +26,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
   const [confirming, setConfirming] = useState<StaffUserRow | null>(null);
   const [deactivating, setDeactivating] = useState(false);
   const [renaming, setRenaming] = useState<StaffUserRow | null>(null);
+  const [choosing, setChoosing] = useState<StaffUserRow | null>(null);
   const [hideInactive, setHideInactive] = useState(true);
 
   async function deactivate(user: StaffUserRow) {
@@ -37,6 +39,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
   function onAction(action: RowAction["id"], user: StaffUserRow) {
     if (action === "deactivate") setConfirming(user);
     else if (action === "rename") setRenaming(user);
+    else if (action === "setPassword") setChoosing(user);
     else void s.act(user, action);
   }
 
@@ -91,6 +94,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
       ) : null}
 
       <UserRenameDialog user={renaming} onClose={() => setRenaming(null)} onSubmit={s.rename} />
+      <UserPasswordDialog user={choosing} onClose={() => setChoosing(null)} onSubmit={s.setPassword} />
       <UserCreateDrawer open={creating} onClose={() => setCreating(false)} onSubmit={s.create} />
       <ConfirmDialog
         open={confirming !== null}
