@@ -2,6 +2,7 @@ import { z } from "zod";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { historySnapshotSchema } from "@/mappers/invoiceHistory";
 import { byNumber } from "@/mappers/siigoExternalMatch";
+import { documentKeySchema } from "@/mappers/documentKey";
 
 /**
  * F.8a — most FVs one 409 `external_invoice_match` names, and one request may
@@ -18,16 +19,25 @@ export type InvoiceOrigin = (typeof INVOICE_ORIGINS)[number];
 const externalInvoiceNameSchema = z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u);
 
 /**
- * Emission request. `consultationId` is mandatory: without it the server
- * cannot tell whether this consultation has already been stamped at the DIAN,
- * which is the whole point of the route's claim. A bare Siigo payload (the old
- * request shape) is rejected with 400 rather than silently emitted unlinked.
+ * Emission request. Plan V · V2.3 (D-1/D-3): `documentKey` — the queue row's
+ * key, Provet's `invoice_number` of the Finalized invoice — is the key of the
+ * claim, the history row, the audit and the Siigo marker; only an 11-digit
+ * number passes (a draft key, a consultation-without-invoice key or a bare
+ * consultation id is a 400 before anything is read). `invoiceId` and
+ * `consultationId` are Provet's ids (D-2): the consultation is what the route
+ * reads Provet by, and the invoice it finds there must carry this id AND this
+ * number (`assertEmissionDocument`) — none of the three is trusted alone.
+ * Without them the server cannot tell whether this sale has already been
+ * stamped at the DIAN, which is the whole point of the route's claim. A bare
+ * Siigo payload is rejected with 400 rather than silently emitted unlinked.
  *
  * Lives outside `src/app/api/invoices/route.ts` (task 3.3) because the audit
  * describer (`describeInvoiceEmit`) re-checks it: a request that fails it was
  * refused before any claim, and a route file cannot export arbitrary names.
  */
 export const invoiceRequestSchema = z.object({
+  documentKey: documentKeySchema,
+  invoiceId: z.string().trim().min(1).max(100),
   consultationId: z.string().trim().min(1).max(100),
   /**
    * C-11 / decision D — Provet's invoice header total (`total_with_vat`) for

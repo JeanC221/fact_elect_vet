@@ -48,6 +48,7 @@ import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
+import { assertEmissionDocument, EmissionDocumentMismatchError } from "@/mappers/emissionDocument";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema, externalInvoiceMatchError, MAX_EXTERNAL_MATCHES, unconfirmedExternalMatches } from "@/schemas/invoiceRequest";
@@ -570,7 +571,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   try {
     // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
     const body: unknown = await req.json().catch(() => undefined);
-    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
+    const { documentKey, invoiceId, consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // E.2 (§22.1-D12, §22.2) — the direct button's own refusals, first of all:
@@ -607,21 +608,18 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: "billing_start_missing", message: BILLING_START_MISSING_MESSAGE } }, { status: 409 });
     }
 
-    // C-12 (session 4). Independently re-derive Provet's header total for
-    // this consultation BEFORE the claim is acquired and before Siigo is
-    // touched — same ordering rule as the check below, and for the same
-    // reason: a request refused here must not leave the consultation holding
-    // a claim in `unknown`. This is what makes the check non-evadable: the
-    // number compared against `payload` no longer comes from the client.
-    //
-    // Task 2.5 — every call before the claim consumes the request deadline,
-    // so this phase can no longer outlive the function (§H 1.9).
+    // C-12 (session 4). Independently re-derive Provet's header total for this consultation BEFORE the
+    // claim and before Siigo: a request refused here holds nothing, and the number compared against
+    // `payload` no longer comes from the client. Task 2.5 — every call here consumes the request deadline.
+    // Plan V · V2.3 (D-3) — Provet is read by consultation; the claim, history, audit and marker take the
+    // row's `documentKey`, once this fresh read proves it is that invoice's number (below).
     const provetToken = await getProvetAccessToken(deadline);
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
     const ordinaryInvoice = resolveConsultationInvoice(consultationId, consultationInvoices);
     // Corte C — only a Finalized Provet invoice is a closed sale. Checked before its rows are read: an open
     // running account can carry thousands of them (production 5904: up to 3,030).
     if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
+    assertEmissionDocument(ordinaryInvoice, { documentKey, invoiceId, consultationId });
     // F.3 — the queue's cutoff rule (`rowCutoffClass`), repeated here on this
     // fresh read: only `after` (finalized at or after the cutoff) is the app's.
     // Before the credit-note and row reads, and before the claim.
@@ -632,10 +630,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         // a cutoff moved later must never tell staff to bill by hand a sale the
         // app emitted (`emitted`) or may have (`unknown`, `pending`). Read
         // only; an `annulled` claim was voided and does not count.
-        const held = await getInvoiceClaim(consultationId).catch((dbErr: unknown) => {
+        const held = await getInvoiceClaim(documentKey).catch((dbErr: unknown) => {
           throw new BillingStartStoreError("query_failed", "No se pudo leer el claim de la consulta.", { cause: dbErr });
         });
-        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, consultationId);
+        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, documentKey);
         throw new BeforeBillingStartError(consultationId, cutoff);
       }
     }
@@ -748,7 +746,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       );
     }
     const marker = buildEmissionMarker(emissionKey);
-    const markedPayload = { ...payload, observations: buildObservations(consultationId, emissionKey) };
+    const markedPayload = { ...payload, observations: buildObservations(documentKey, emissionKey) }; // V2.3: the claim's key (reconciler)
 
     // Task 4.3 — the history row's payment label, resolved before the claim:
     // without the database there would be no claim either, so a failure here
@@ -892,7 +890,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    attempt = await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
+    attempt = await acquireInvoiceClaim(documentKey, emissionKey, actorUserId);
     const claimed = attempt;
     if (confirmedMatches.length > 0) {
       // F.8 — the person checked Siigo Nube and chose to emit anyway; one event per attempt that holds the claim.
@@ -924,7 +922,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       // returns HTTP 500 on ~1 request in 10 with an identical payload. Do not
       // guess: ask Siigo whether the document exists.
       await sleep(reconcileDelayMs());
-      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
+      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, documentKey, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
         return await emitted(claimed, existing);
@@ -953,7 +951,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           throw second;
         }
         await sleep(reconcileDelayMs());
-        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
+        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, documentKey, second);
         if (afterRetry) return await emitted(claimed, afterRetry);
         if (second instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(second);
         throw second;
@@ -982,6 +980,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
     }
+    if (err instanceof EmissionDocumentMismatchError) return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: 409 });
     if (err instanceof ProvetTotalMissingError) {
       return NextResponse.json({ error: { code: "provet_total_missing", message: err.message } }, { status: 409 });
     }

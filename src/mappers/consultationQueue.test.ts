@@ -782,7 +782,7 @@ describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from 
   it("takes every field from the queue row, never from a mock with the same id", () => {
     const detail = buildQuickEditDetailFromQueueRow(row, testMapping);
     expect(detail).toEqual({
-      id: "CON-001", clientName: "Cliente Real", identificationType: "CC", identificationNumber: "99887766",
+      id: "CON-001", consultationId: null, invoiceId: null, clientName: "Cliente Real", identificationType: "CC", identificationNumber: "99887766",
       email: "real@cliente.co", phone: "3001112233", patientName: "Luna",
       paymentMethod: "", paymentMethodOptions: buildPaymentOptions(testMapping),
       total: 80000, items: rowItems, createdAt: row.createdAt,
@@ -796,6 +796,9 @@ describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from 
     expect(buildQuickEditDetailFromQueueRow({ ...row, fullyReversed: true }).fullyReversed).toBe(true);
     expect(buildQuickEditDetailFromQueueRow({ ...row, hasCreditNote: true }).hasCreditNote).toBe(true);
     expect(buildQuickEditDetailFromQueueRow(row).paymentMethodOptions).toEqual([]);
+    // V2.3 (D-2) — the Provet ids the emission body sends, verbatim from the row.
+    const keyed = buildQuickEditDetailFromQueueRow({ ...row, id: "11260000001", consultationId: "9001", invoiceId: "18" });
+    expect([keyed.id, keyed.consultationId, keyed.invoiceId]).toEqual(["11260000001", "9001", "18"]);
   });
 
   it("the payload built with no mock arrays comes from the row's detail", () => {

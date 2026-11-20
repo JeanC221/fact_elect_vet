@@ -282,7 +282,7 @@ export function buildConsultationQueue(consultations: Consultation[], clients: C
 
 /** Pre-filled Provet detail consumed by the Quick-Edit drawer (no fetch in UI). */
 export interface QuickEditDetail {
-  id: string; clientName: string;
+  id: string; consultationId?: string | null; invoiceId?: string | null; clientName: string; // V2.3: Provet ids the emission body carries (D-2)
   identificationType: (typeof identificationTypes)[number];
   identificationNumber: string;
   email: string; phone: string; patientName: string;
@@ -418,7 +418,7 @@ export function buildQuickEditDetail(consultations: Consultation[], clients: Cli
  */
 export function buildQuickEditDetailFromQueueRow(row: ConsultationQueueRow, mapping?: CatalogMapping): QuickEditDetail {
   return {
-    id: row.id,
+    id: row.id, consultationId: row.consultationId ?? null, invoiceId: row.invoiceId ?? null,
     clientName: row.clientName,
     identificationType: row.identificationType,
     identificationNumber: row.identificationNumber,

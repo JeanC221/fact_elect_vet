@@ -82,14 +82,15 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     items: [{ code: "SERV-CG-01", description: "Consulta", quantity: 1, taxed_price: 80000.5 }],
     payments: [{ id: 5636, value: 50000.25 }, { id: 5637, value: 30000.25 }],
   };
-  const request = { consultationId: " 9911 ", expectedTotal: 80000.5, payload };
+  // V2.3 — the audit row names the document key (the claim's), never the Provet consultation id.
+  const request = { documentKey: "11260009911", invoiceId: "18", consultationId: " 9911 ", expectedTotal: 80000.5, payload };
   const failure = (status: number, code: string) =>
     describeInvoiceEmit({ request, status, response: { error: { code, message: "datos del cliente 1234567890" } } });
 
   it("200 → ok with the stamp status, document, number and history flag; amount = Σ payments in cents", () => {
     const response = { id: "INV-1", number: 501, status: "Accepted", cufe: "CUFE", customer: { identification: "1" }, history: { persisted: false, entry: { name: "X" } } };
     expect(describeInvoiceEmit({ request, status: 200, response })).toEqual({
-      event: "invoice.emit", outcome: "ok", http_status: 200, code: "Accepted", consultation_id: "9911",
+      event: "invoice.emit", outcome: "ok", http_status: 200, code: "Accepted", consultation_id: "11260009911",
       document_id: "INV-1", amount_cents: 8_000_050, detail: { number: "501", persisted: false, origin: "drawer" },
     });
   });

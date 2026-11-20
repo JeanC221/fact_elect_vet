@@ -14,8 +14,9 @@ import { emissionBody, emissionToast, gateRefusal, submitEmission, type Emission
  * (`handleSubmit`, line 498 at 72ac4d9): it must not change by one byte.
  */
 
-const DRAWER_BODY = '{"consultationId":"C1","expectedTotal":85000,"payload":{"document":{"id":1},"date":"2026-11-16","customer":{"person_type":"Person","id_type":"13","identification":"123456789","branch_office":0,"name":["María José","Pérez Gómez"],"address":{"address":"Calle 80 #45-23","city":{"country_code":"Co","state_code":"08","city_code":"08001"}},"fiscal_responsibilities":[{"code":"R-99-PN"}],"contacts":[{"first_name":"María José","last_name":"Pérez Gómez","email":"a@b.co","phone":{"number":"3105550101"}}]},"seller":2,"items":[{"code":"CG","description":"Consulta","quantity":1,"taxed_price":50000},{"code":"VC","description":"Vacuna","quantity":1,"taxed_price":35000}],"payments":[{"id":5636,"value":85000}],"stamp":{"send":false},"mail":{"send":false}},"netConfirmed":false,"history":{"formSnapshot":{"name":"María José Pérez Gómez","personType":"Person","firstName":"María José","lastName":"Pérez Gómez","identificationType":"CC","identificationNumber":"123456789","email":"a@b.co","phone":"3105550101","address":"Calle 80 #45-23","cityKey":"barranquilla","fiscalResponsibility":"R-99-PN","paymentMethod":"Efectivo","paidAmount":85000,"netConfirmed":false},"patientName":"Firulais"}}';
-const DRAWER_BODY_F8 = '{"consultationId":"C1","expectedTotal":85000,"payload":{"document":{"id":1},"date":"2026-11-16","customer":{"person_type":"Person","id_type":"13","identification":"123456789","branch_office":0,"name":["María José","Pérez Gómez"],"address":{"address":"Calle 80 #45-23","city":{"country_code":"Co","state_code":"08","city_code":"08001"}},"fiscal_responsibilities":[{"code":"R-99-PN"}],"contacts":[{"first_name":"María José","last_name":"Pérez Gómez","email":"a@b.co","phone":{"number":"3105550101"}}]},"seller":2,"items":[{"code":"CG","description":"Consulta","quantity":1,"taxed_price":50000},{"code":"VC","description":"Vacuna","quantity":1,"taxed_price":35000}],"payments":[{"id":5636,"value":85000}],"stamp":{"send":false},"mail":{"send":false}},"netConfirmed":false,"history":{"formSnapshot":{"name":"María José Pérez Gómez","personType":"Person","firstName":"María José","lastName":"Pérez Gómez","identificationType":"CC","identificationNumber":"123456789","email":"a@b.co","phone":"3105550101","address":"Calle 80 #45-23","cityKey":"barranquilla","fiscalResponsibility":"R-99-PN","paymentMethod":"Efectivo","paidAmount":85000,"netConfirmed":false},"patientName":"Firulais"},"confirmedExternalMatches":["FV-1-9"]}';
+// V2.3 — the wire format changed on purpose: the row key (Provet invoice number) and the two Provet ids lead.
+const DRAWER_BODY = '{"documentKey":"11260000001","invoiceId":"18","consultationId":"9001","expectedTotal":85000,"payload":{"document":{"id":1},"date":"2026-11-16","customer":{"person_type":"Person","id_type":"13","identification":"123456789","branch_office":0,"name":["María José","Pérez Gómez"],"address":{"address":"Calle 80 #45-23","city":{"country_code":"Co","state_code":"08","city_code":"08001"}},"fiscal_responsibilities":[{"code":"R-99-PN"}],"contacts":[{"first_name":"María José","last_name":"Pérez Gómez","email":"a@b.co","phone":{"number":"3105550101"}}]},"seller":2,"items":[{"code":"CG","description":"Consulta","quantity":1,"taxed_price":50000},{"code":"VC","description":"Vacuna","quantity":1,"taxed_price":35000}],"payments":[{"id":5636,"value":85000}],"stamp":{"send":false},"mail":{"send":false}},"netConfirmed":false,"history":{"formSnapshot":{"name":"María José Pérez Gómez","personType":"Person","firstName":"María José","lastName":"Pérez Gómez","identificationType":"CC","identificationNumber":"123456789","email":"a@b.co","phone":"3105550101","address":"Calle 80 #45-23","cityKey":"barranquilla","fiscalResponsibility":"R-99-PN","paymentMethod":"Efectivo","paidAmount":85000,"netConfirmed":false},"patientName":"Firulais"}}';
+const DRAWER_BODY_F8 = '{"documentKey":"11260000001","invoiceId":"18","consultationId":"9001","expectedTotal":85000,"payload":{"document":{"id":1},"date":"2026-11-16","customer":{"person_type":"Person","id_type":"13","identification":"123456789","branch_office":0,"name":["María José","Pérez Gómez"],"address":{"address":"Calle 80 #45-23","city":{"country_code":"Co","state_code":"08","city_code":"08001"}},"fiscal_responsibilities":[{"code":"R-99-PN"}],"contacts":[{"first_name":"María José","last_name":"Pérez Gómez","email":"a@b.co","phone":{"number":"3105550101"}}]},"seller":2,"items":[{"code":"CG","description":"Consulta","quantity":1,"taxed_price":50000},{"code":"VC","description":"Vacuna","quantity":1,"taxed_price":35000}],"payments":[{"id":5636,"value":85000}],"stamp":{"send":false},"mail":{"send":false}},"netConfirmed":false,"history":{"formSnapshot":{"name":"María José Pérez Gómez","personType":"Person","firstName":"María José","lastName":"Pérez Gómez","identificationType":"CC","identificationNumber":"123456789","email":"a@b.co","phone":"3105550101","address":"Calle 80 #45-23","cityKey":"barranquilla","fiscalResponsibility":"R-99-PN","paymentMethod":"Efectivo","paidAmount":85000,"netConfirmed":false},"patientName":"Firulais"},"confirmedExternalMatches":["FV-1-9"]}';
 
 const OPEN: EmissionGate = { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: "confirmed" };
 const CLOSED: EmissionGate = { mode: "sandbox", modeConfirmed: false, canEmit: false, reason: "unconfirmed" };
@@ -30,7 +31,7 @@ const mapping = snapshotMapping({
 } as CatalogMapping, products, "");
 const person = { firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "Calle 80 #45-23", city: "Barranquilla" };
 const ROW = {
-  id: "C1", clientId: "K1", clientName: "María José Pérez Gómez", clientDoc: "CC 123456789", customer: person, identificationType: "CC", identificationNumber: "123456789",
+  id: "11260000001", consultationId: "9001", invoiceId: "18", clientId: "K1", clientName: "María José Pérez Gómez", clientDoc: "CC 123456789", customer: person, identificationType: "CC", identificationNumber: "123456789",
   email: "a@b.co", phone: "3105550101", items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 50000 }, { code: "P2", name: "Vacuna", quantity: 1, lineTotal: 35000 }],
   patientName: "Firulais", total: 85000, paymentMethod: "Pendiente", provetStatus: "closed",
   createdAt: new Date("2026-10-30T15:00:00Z"), totalMismatch: null, fullyReversed: false, hasCreditNote: false, queueState: { state: "PENDIENTE", reason: null, message: null },
@@ -38,7 +39,7 @@ const ROW = {
 const detail = buildQuickEditDetailFromQueueRow(ROW, mapping);
 const values: QuickEditFormValues = { ...initialValues(detail, { defaultCity: "barranquilla" }), paymentMethod: "Efectivo" };
 const settings = (gate: EmissionGate = OPEN): EmissionSettings => ({ mapping, siigoProducts: products, mode: "sandbox", documentTypeId: 1, sellerId: 2, gate });
-const drawer: EmissionTarget = { consultationId: "C1", detail, origin: "drawer" };
+const drawer: EmissionTarget = { consultationId: "11260000001", detail, origin: "drawer" };
 const direct: EmissionTarget = { ...drawer, origin: "direct" };
 const CUFE = "a".repeat(96);
 
@@ -97,8 +98,21 @@ describe("emission body (§2: one body, «origin» only on the direct path)", ()
 
   it("emissionBody is the function both paths use", () => {
     const body = emissionBody(direct, values, { x: 1 } as never);
-    expect(Object.keys(body)).toEqual(["consultationId", "expectedTotal", "payload", "netConfirmed", "history", "origin"]);
+    expect(Object.keys(body)).toEqual(["documentKey", "invoiceId", "consultationId", "expectedTotal", "payload", "netConfirmed", "history", "origin"]);
     expect(Object.keys(emissionBody(drawer, values, { x: 1 } as never))).not.toContain("origin");
+  });
+
+  // V2.3 — a row cached before V2.2 (or a draft) has no Provet invoice: nothing is sent, never a guessed id.
+  it.each([
+    ["no invoiceId", { invoiceId: undefined }],
+    ["no consultationId", { consultationId: undefined }],
+    ["a null invoiceId", { invoiceId: null }],
+  ])("a detail with %s → not sent, no request", async (_l, over) => {
+    const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    const out = await submitEmission(deps, { ...drawer, detail: { ...detail, ...over } }, values, { settings: settings() });
+    expect(calls).toHaveLength(0);
+    expect(out.kind).toBe("failed");
+    if (out.kind === "failed") expect(out.error.message).not.toMatch(/undefined|null/);
   });
 });
 

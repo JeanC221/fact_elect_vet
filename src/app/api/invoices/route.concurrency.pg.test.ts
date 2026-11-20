@@ -108,7 +108,7 @@ const ORDINARY_INVOICE_ID = "PROVET-INV-1";
 const emit = (consultationId: string, key: string, admin = false, extra: { origin?: "drawer" | "direct"; netConfirmed?: boolean } = {}) =>
   sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
     method: "POST",
-    body: { consultationId, expectedTotal: 80000, payload, ...extra },
+    body: { documentKey: consultationId, invoiceId: ORDINARY_INVOICE_ID, consultationId, expectedTotal: 80000, payload, ...extra },
   }).then((req) => {
     req.headers.set("X-Idempotency-Key", key);
     return POST(req);
@@ -165,7 +165,8 @@ const LATENCIES = [
 
 let seq = 0;
 /** A fresh consultation id (digits only: it goes into the Siigo marker) and its Idempotency-Keys. */
-const nextConsultation = () => String(910_000 + ++seq);
+// V2.3 — 11 digits: the same string is the Provet consultation id here AND the invoice number (the claim key).
+const nextConsultation = () => String(11_260_910_000 + ++seq);
 const keyFor = (consultationId: string, i: number) => `KM10${consultationId}P${i}`;
 
 describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake Provet/Siigo)", { timeout: 60_000 }, () => {
@@ -216,7 +217,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
       {
         id: ORDINARY_INVOICE_ID, url: null, status: "3", total: 80000, total_vat: 0, total_with_vat: 80000,
-        consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: null,
+        consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: consultationId,
       },
     ]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(async (ids) =>
@@ -359,7 +360,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     try {
       const prodPayload = { ...payload, stamp: { send: true } };
       const emitProd = (key: string) =>
-        sessionRequest("/api/invoices", EMPLOYEE_SESSION, { method: "POST", body: { consultationId: cid, expectedTotal: 80000, payload: prodPayload } })
+        sessionRequest("/api/invoices", EMPLOYEE_SESSION, { method: "POST", body: { documentKey: cid, invoiceId: ORDINARY_INVOICE_ID, consultationId: cid, expectedTotal: 80000, payload: prodPayload } })
           .then((req) => {
             req.headers.set("X-Idempotency-Key", key);
             return POST(req);
@@ -377,7 +378,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
         {
           id: ORDINARY_INVOICE_ID, url: null, status: "3", total: 80000, total_vat: 0, total_with_vat: 80000,
-          consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: null,
+          consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: consultationId,
           invoice_date: new Date(Date.now() - 86_400_000).toISOString(),
         },
       ]);
@@ -582,7 +583,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     const emitPayload = (consultationId: string, key: string, body: typeof payload, admin: boolean) =>
       sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
         method: "POST",
-        body: { consultationId, expectedTotal: 80000, payload: body },
+        body: { documentKey: consultationId, invoiceId: ORDINARY_INVOICE_ID, consultationId, expectedTotal: 80000, payload: body },
       }).then((req) => {
         req.headers.set("X-Idempotency-Key", key);
         return POST(req).then(bodyOf);
@@ -727,7 +728,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     const emitPayload = (consultationId: string, key: string, body: typeof payload, admin: boolean, origin?: "direct") =>
       sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
         method: "POST",
-        body: { consultationId, expectedTotal: 80000, payload: body, ...(origin && { origin }) },
+        body: { documentKey: consultationId, invoiceId: ORDINARY_INVOICE_ID, consultationId, expectedTotal: 80000, payload: body, ...(origin && { origin }) },
       }).then((req) => {
         req.headers.set("X-Idempotency-Key", key);
         return POST(req).then(bodyOf);

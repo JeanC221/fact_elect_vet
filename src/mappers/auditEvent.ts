@@ -306,7 +306,7 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
   const base = {
     event: "invoice.emit",
     http_status: status,
-    consultation_id: parsed.success ? parsed.data.consultationId : null,
+    consultation_id: parsed.success ? parsed.data.documentKey : null, // V2.3 — the claim's key, not the Provet consultation
     amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
   };
   // E.2 (§22.6) — on every answer to a valid request, `blocked` included; absent in the request = `drawer`.

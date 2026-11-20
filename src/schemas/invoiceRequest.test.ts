@@ -13,7 +13,34 @@ const payload = {
   ...mockSiigoInvoicePayloads[0],
   items: [{ code: "SERV-CG-01", description: "Consulta", quantity: 1, taxed_price: 80000 }],
 };
-const body = { consultationId: "16471", expectedTotal: 80000, payload };
+const body = { documentKey: "11260000991", invoiceId: "18", consultationId: "16471", expectedTotal: 80000, payload };
+
+describe("invoiceRequestSchema keys (Plan V · V2.3, D-1/D-3)", () => {
+  it("takes the Provet invoice number as the key, with the invoice and the consultation apart", () => {
+    const r = invoiceRequestSchema.parse(body);
+    expect([r.documentKey, r.invoiceId, r.consultationId]).toEqual(["11260000991", "18", "16471"]);
+  });
+
+  it.each(["documentKey", "invoiceId", "consultationId"])("refuses a request without %s (400, before any claim)", (field) => {
+    const { [field as keyof typeof body]: _drop, ...rest } = body;
+    expect(invoiceRequestSchema.safeParse(rest).success).toBe(false);
+  });
+
+  it.each([
+    ["a bare consultation id (the old key)", "16471"],
+    ["a draft key", "borrador-18"],
+    ["a consultation-without-invoice key", "consulta-16471"],
+    ["10 digits", "1126000099"],
+    ["a JS number", 11260000991],
+    ["spaces around it", " 11260000991 "],
+  ])("refuses %s as documentKey: only a Finalized number is emittable", (_l, documentKey) => {
+    expect(invoiceRequestSchema.safeParse({ ...body, documentKey }).success).toBe(false);
+  });
+
+  it.each([["blank", "  "], ["over-long", "9".repeat(101)], ["a number", 18]])("refuses a %s invoiceId", (_l, invoiceId) => {
+    expect(invoiceRequestSchema.safeParse({ ...body, invoiceId }).success).toBe(false);
+  });
+});
 
 describe("invoiceRequestSchema.confirmedExternalMatches (F.8a)", () => {
   it("is absent when not sent: nothing is ever confirmed by default", () => {
