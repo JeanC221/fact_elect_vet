@@ -1,7 +1,7 @@
 ---
 name: subtarea
-description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18), PC0…PC11 = plan PC (puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs, auditoría del 2026-11-19), U0…U4 = plan U (usuarios y contraseñas desde la app, sin terminal). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
-argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10 | PC0…PC11 | U0…U4
+description: Ejecuta una microtarea de un plan aprobado — T0…T11 = plan A2 (factura a crédito), D0…D8 (+ D3b, D5b) = plan D («Facturar directo» desde la cola), O0…O9 = plan O (ajustes del primer uso en producción), NC0…NC10 = plan NC (notas crédito, anulación y descargas: hallazgos de la revisión del 2026-11-18), PC0…PC11 = plan PC (puestos concurrentes: varios PCs emitiendo y una cuenta en varios PCs, auditoría del 2026-11-19), U0…U4 = plan U (usuarios y contraseñas desde la app, sin terminal), V0…V8 y VZ = plan V (ventas de mostrador, número de factura de Provet como ID, descartes, notas crédito de cualquier factura; tareas V0.1 … V8.8, VZ.1). Uso — /subtarea D1. Lee el plan, comprueba dependencias y modelo, hace tests primero, corre los gates, actualiza el estado y hace commit y push.
+argument-hint: T0…T11 | D0…D8, D3b, D5b | O0…O9 | NC0…NC10 | PC0…PC11 | U0…U4 | V0.1…V8.8, V5.2b, VZ.1…VZ.3
 ---
 
 # /subtarea $ARGUMENTS
@@ -22,6 +22,7 @@ está en el repo.
 | `UP0`…`UP5` | `docs/PLAN_USUARIOS_PULIDO.md` | `### Resolved — Plan UP` | hallazgos §0 · tareas §1 (archivos nuevos < 150 líneas; `staffAdmin.ts` y `loginRateLimitStore.ts` no crecen) · evidence gate §2 (UP1, UP2) · pendientes manuales §3 · decisiones y preguntas §4 |
 | `EM0`…`EM3` | `docs/PLAN_EMISOR_AVATAR.md` | `### Resolved — Plan EM` | hallazgos §0 · diseño §1 · tareas §2 (archivos nuevos < 150 líneas; `InvoiceHistory.tsx` y `InvoiceSnapshotDrawer.tsx` no crecen) · preguntas §3. EM2 solo con el mockup `22-emisor.html` aprobado por Jean; el plan debe decir «aprobado por Jean». Sin DDL; la emisión no cambia |
 | `MD0`…`MD4` | `docs/PLAN_MODOS_VISUAL.md` | `### Resolved — Plan MD` | hallazgos §0 · diseño §1 · tareas §2 (archivos nuevos < 150 líneas; `CredentialsForm.tsx`, `NavBar.tsx`, `QuickEditDrawer.tsx` y `emissionModeState.ts` no crecen) · evidence gate §3 (MD3) · pendientes manuales §4 · decisiones §5. Mockup `23-modos.html` ya aprobado. Solo UI: la emisión, `src/app/api/**` y la lógica de `emissionModeTag()` no cambian; sin DDL; `data-mode`/`data-mode-strip` intactos; el flujo de confirmación de Credenciales no cambia |
+| `V0.1`…`V8.8`, `V5.2b`, `VZ.1`…`VZ.3` | `docs/PLAN_VENTAS_MOSTRADOR.md` (aprobado 2026-11-20) | `### Resolved — Plan V` | hallazgos §1 · decisiones y evidence gate §2 · tareas §3 (archivos nuevos < 150 líneas; delta ≤ 0 en archivos sobre 150) · puesta en marcha §4 · decisiones de Jean §6 · estado §7 · tabla final con modelo, `CR`, dependencias y tests §8 |
 | `AJ0`…`AJ5` | `docs/PLAN_AJUSTES_REDISENO.md` | `### Resolved — Plan AJ` | hallazgos §0 · estructura §1 · tareas §2 (archivos nuevos < 150 líneas) · evidence gate §3 · pendientes manuales §4 · preguntas §5 |
 
 Si `$ARGUMENTS` está vacío o no encaja en ninguno: muestra la tabla «Estado de ejecución» de **todos** los planes, di
@@ -64,6 +65,14 @@ Detente y dilo en una línea si alguna falla:
 | Postgres real | UP | UP1: el `.pg` (borrado con un login concurrente, orden IP→correo, doble «quitar bloqueo») es parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
 | Textos | UP | UP5: los textos de ayuda entran como `porRevisar` hasta el «sí» de Jean |
 | Orden y mockup | AJ | Cadena `AJ0→AJ1→AJ2→AJ3→AJ4→AJ5`. **AJ1 es el mockup `21-ajustes.html`: sin el «sí» de Jean, AJ2…AJ5 no empiezan.** Además, el plan AJ se ejecuta **después** de UP (UP5 ✅) |
+| Orden | V | Una tarea solo empieza si todas las de su columna «Depende de» (§8) están ✅. Orden global: `V0 → V2 → V1 (V1.1–V1.4) → V8.1–V8.5 → V1.5 → V3 → V5 → V4 → V6 → V8.6–V8.8 → VZ`. **V1.5 (emisión de ventas de mostrador) no empieza sin V8.5**: una venta con NC en Provet no debe poder emitirse. V4.4 está **bloqueada** (sin sandbox): no se ejecuta. V0.2 ya está ✅ |
+| Modelo | V | **Opus** (declarado en §8): V0.1, V1.3, V1.5, V2.2, V2.3, V2.4, V3.1, V3.2, V3.3, V6.2, V8.3, V8.4, V8.5, V8.7. Sin Opus, detente y dilo |
+| Mockup | V | V1.6, V2.5, V3.4, V4.2, V5.2, V5.2b, V6.3 y V8.6 solo con el mockup `docs/ui/mockups/24-cola-ventas.html` (V0.3) aprobado por Jean en esta sesión |
+| SQL a mano | V | V3.1 escribe `docs/sql/SQL_V_descartes.sql`; V3.2 y V3.3: pregunta a Jean si ya lo corrió en Supabase. Sin su «sí», se programa y prueba, pero **no se declara lista para merge** |
+| Postgres real | V | V2.3, V3.1, V3.2, V3.3 y V8.4: los `.pg` son parte del criterio. Sin Postgres, «código listo, `.pg` sin correr», no ✅ |
+| Medición | V | V2.1, V8.1 y VZ.1 los corre Jean contra producción (solo lectura; la salida queda fuera de git). Tú solo preparas el script y lees lo que él pegue |
+| Textos | V | V3.5 y V5.3: los textos entran como `porRevisar` hasta el «sí» de Jean en esta sesión |
+| Puesta en marcha | V | VZ.3 y V4.5 son de Jean: dos primeras emisiones supervisadas (cliente que ya existe en Siigo; luego uno nuevo de monto bajo, con el contador). **V0 y V2 deben estar desplegados antes de la primera factura real** (hoy `invoice_claims` e `invoices` tienen 0 filas) |
 | Navegador | MD | MD4: la prueba en Playwright es parte del criterio. Si la app no arranca en la sesión (`/run`), «código listo, Playwright sin correr», no ✅ |
 | Navegador | AJ | AJ5: la prueba en Playwright es parte del criterio. Si la app no arranca en la sesión (`/run`), «código listo, Playwright sin correr», no ✅ |
 | Textos | PC | PC3 y PC7: los textos de ayuda entran como `porRevisar` y pasan a `aprobado` solo con el «sí» de Jean en esta sesión |
@@ -86,7 +95,7 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
    del cambio» (A2 T6, D3, D5) se capturan **antes** de tocar el código.
 4. Implementa lo mínimo para el GREEN. Toca solo los archivos de la fila (D: y nada de §1.4). Lógica nueva en los
    archivos nuevos del plan (< 150 líneas); los archivos sobre el límite no crecen más de lo que §1.3 permite.
-5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6; PC: PC1, PC2, PC4; U: U1, U2): copia en el informe las 4 respuestas del evidence gate del plan.
+5. Guard nuevo (A2: T4, T5, T6; D: D1, D2, D3b, D6; PC: PC1, PC2, PC4; U: U1, U2; V: V1.5, V2.2, V3.3, V6.2, V8.5, V8.7): copia en el informe las 4 respuestas del evidence gate del plan.
 6. Reglas que no se negocian:
    - Ambos: el payload de **contado no cambia byte a byte** (`provetToSiigo.contado.golden.test.ts` no se edita);
      ningún ID de Siigo en código; fallar en voz alta.
@@ -101,6 +110,7 @@ git config user.email "75239077+JeanC221@users.noreply.github.com"
      cola nunca depende de `sameUser` (PC6).
    - UP: **la emisión no cambia**; sin DDL; «Quitar bloqueo» borra **solo la fila de correo**, nunca la de IP; la auditoría no lleva nombre ni correo; `usuariosScript.test.ts` no se edita; ninguna regla de guardas copiada fuera del servicio de U1; `loginRateLimitStore.ts` solo gana un `export` (0 líneas).
    - AJ: **`src/app/api/**`, la emisión y los claims no cambian**; sin DDL; las URL de `/settings/*` no cambian; el menú **no es una frontera de seguridad** (`ADMIN_ONLY_RULES` + `requireAdmin` siguen siendo la política); `/settings/password` con sesión `mcp` no lleva menú; los nombres de sección son los que la ayuda cita.
+   - V: **la app no escribe nada en Provet** (solo GET; un test lo vigila); las columnas `consultation_id` **no se renombran** (guardan la clave de documento, D-1); el estado de los claims y su máquina **no cambian** salvo la clave; el payload de **contado** no cambia byte a byte salvo V6.2 (omitir la línea $0 del ítem `504` solo si `sum_total == 0`, con aviso visible; `provetToSiigo.contado.golden.test.ts` no se edita); `sum_total` se lee verbatim y **ninguna fila de $0 se descarta en silencio**; ningún ID de Siigo en código; la regla D28 (`222222222222`) no cambia; los archivos sobre 150 líneas no crecen (`provetToQueue.ts`, `consultationQueue.ts`, `ConsultationQueue.tsx`, `invoices/route.ts`, `provetToSiigo.ts`, `provetApi.ts`, `invoiceClaims.ts`, `queueStateStore.ts`); todo dato nuevo en pantalla nombra su refresco (cola: poller de 20 s y `queue-state`, descartes: evento tras guardar); V8.7: una NC cuya original es otra NC no se muestra ni se emite
    - U: **la emisión no cambia** (`src/app/api/invoices/**`, `credit-notes/**` y los claims intactos); sin DDL; el script `usuarios.ts` sigue funcionando y `usuariosScript.test.ts` no se edita; toda ruta nueva va en `ADMIN_ONLY_RULES` **y** con `requireAdmin`; la contraseña temporal y los hashes nunca entran a logs, auditoría ni respuestas de listado; ninguna regla de las guardas (último admin, no desactivarse) se copia fuera del servicio de U1.
 
 ## 4. Verificar
@@ -111,7 +121,7 @@ Los tres en verde, o la tarea no está hecha:
 2. `npx vitest run`
 3. `env -u NODE_ENV npx next build`
 
-- A2 T3, T4, T6, D3b y PC2, PC4, PC6: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
+- A2 T3, T4, T6, D3b, PC2, PC4, PC6 y V2.3, V3.1–V3.3, V8.4: los `.pg` necesitan Postgres real. Si la sesión no lo tiene, dilo y deja la tarea como «código listo,
   `.pg` sin correr», no como ✅.
 - Si la columna «`/code-review high`» dice **Sí**: corre `/code-review high` sobre el diff y corrige lo que encuentre
   antes del push.
