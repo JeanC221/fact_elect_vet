@@ -1877,6 +1877,11 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V6.3 ✅ (2026-11-21) — el cajón dice «No se factura: Control y corte de puntos»
+- `nonBillableNotice.ts` (nuevo, 26, mapper puro) + `QuickEditNonBillableNote.tsx` (nuevo, 19): misma regla D-5 que el payload. Ítem `504` a $0 exacto ⇒ nota informativa «No se factura: Control y corte de puntos» (si es lo único que trae: «no hay nada que emitir»). `504` con precio o importe no finito ⇒ alerta «tiene precio en Provet», nunca «No se factura». Sin `504`, no pinta nada. La línea sigue visible en la tabla; no se oculta nada.
+- `QuickEditDrawer.tsx` 590→590 (un import junto a otro, la nota tras la tabla). **Refresco:** sin dato propio; lee `detail.items` de la fila (poller de 20 s y `queue-state`).
+- Tests (RED visto: módulo inexistente): `nonBillableNotice.test.ts` (6), `QuickEditNonBillableNote.test.ts` (3). Gates: `tsc` ✔, `vitest` 6843 ✔ (236 `.pg` omitidos), `next build` ✔. Sin guard (solo presentación): emisión, `src/app/api/**` y payload intactos. Playwright no corrido (no es criterio).
+
 #### V6.2 ✅ (2026-11-21) — la línea $0 de «Control y corte de puntos» no va a Siigo
 - **Navegador** (`provetToSiigo.ts`, 466→466): `provetToSiigoInvoice` quita las líneas omitibles (D-5: ítem `504` **y** importe verbatim 0) antes de resolver productos; si **todas** lo eran ⇒ `OnlyNonBillableItemsError` (nunca la línea de respaldo). `findUnmappedItems` ignora esas líneas: un `504` sin mapear ya no bloquea la factura mixta ni la cuenta en «Falta mapear». Un `504` con precio se factura como cualquier línea (sin mapeo ⇒ `UnmappedItemError`); otro ítem en $0 sigue siendo obsequio (H-18).
 - **Servidor** (`payloadLineBinding.ts`, 128→131; fuera de la fila §8 pero obligatorio: sin él, 409 `item_taxes_mismatch`): el espejo 10.25 no espera línea para la fila omitible; si todas lo son, rechaza con el mensaje de `OnlyNonBillableItemsError` en vez de esperar la de respaldo. Σ líneas == total intacto (las omitidas valen 0).
@@ -2196,6 +2201,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V6.3 ✅ (2026-11-21)
+- El cajón nombra la línea de «Control y corte de puntos»: «No se factura» solo con `504` a $0 exacto; con precio, alerta. V6.2 ya se puede mergear. Gates: `tsc`, `vitest` 6843 ✔, `next build`. Siguiente: **V6 completo**; sigue V8.6–V8.8 (V8.7 Opus) y VZ.
 ### Plan V · V6.2 ✅ (2026-11-21)
 - La línea $0 del ítem `504` sale del payload y del espejo del servidor; solo-`504` ⇒ «Sin cobro» y error por nombre. Gates: `tsc`, `vitest` 6834 ✔, `next build`. **No mergear sin V6.3.** Siguiente: **V6.3 (Sonnet)**.
 ### Plan V · V6.1 ✅ (2026-11-21)

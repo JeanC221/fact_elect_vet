@@ -28,7 +28,7 @@ import { AyudaContenido } from "./AyudaContenido";
 import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
 import { pantallaPorId } from "@/content/ayuda";
 import { Badge } from "./ui/Badge";
-import { QuickEditIdentityAids } from "./QuickEditIdentityAids";
+import { QuickEditIdentityAids } from "./QuickEditIdentityAids"; import { QuickEditNonBillableNote } from "./QuickEditNonBillableNote";
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 
 interface QuickEditDrawerProps {
@@ -580,8 +580,8 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <table className="w-full text-[13px]"><tbody>
             {detail.items.map((it) => (<tr key={it.code} className="border-b border-grid-line"><td className="h-9 px-2 text-slate-text">{it.name}{unmappedCodeSet.has(it.code) && <> <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />}>Sin producto en Siigo</Badge></>}</td><td className="px-2 text-right text-muted">{it.quantity}</td><td className="px-2 text-right font-medium text-slate-text">{money(it.lineTotal)}</td></tr>))}
             <tr><td className="h-9 px-2 font-semibold text-slate-text">Total de la consulta</td><td /><td className="px-2 text-right font-semibold text-slate-text">{money(itemsTotal)}</td></tr>
-          </tbody></table>
-        </div>
+          </tbody></table></div>
+        <QuickEditNonBillableNote items={detail.items} />
       </section>
       </div>
       </div>
