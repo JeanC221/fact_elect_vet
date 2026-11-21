@@ -117,6 +117,9 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   }, []);
   const fetchedOnce = useRef(false);
   const inFlight = useRef(false);
+  // An explicit refresh that arrived while a poll was in flight: that poll may have started before the change
+  // (e.g. «Volver a la lista»), so run one more as soon as it ends instead of dropping the request.
+  const rerunAfter = useRef(false);
   const rowsRef = useRef<ConsultationQueueRow[]>([]);
   useEffect(() => {
     rowsRef.current = rows;
@@ -218,6 +221,10 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       // otherwise leave the flag stuck at true and kill polling for the rest
       // of the session.
       inFlight.current = false;
+      if (rerunAfter.current) {
+        rerunAfter.current = false;
+        void revalidate(false);
+      }
     }
   }, [syncVerifiedInvoicedIds]);
 
@@ -261,7 +268,10 @@ export function useConsultationQueue(): UseConsultationQueueResult {
 
   // The explicit "Refrescar" button bypasses the throttle: it is a deliberate
   // user action, and silently ignoring it would look like a broken button.
-  const handleRefresh = useCallback(() => revalidate(false), [revalidate]);
+  const handleRefresh = useCallback(() => {
+    if (inFlight.current) rerunAfter.current = true;
+    return revalidate(false);
+  }, [revalidate]);
 
   const mergeQueueState = useCallback((states: ReadonlyMap<string, QueueStateWire>) => {
     const now = Date.now();
