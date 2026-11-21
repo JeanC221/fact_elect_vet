@@ -372,7 +372,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                   </td>
                   <td className={`${TD} ${W.action} text-center`}>
                     {rowHasActions(row)
-                      ? <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
+                      ? <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} dismiss />
                       : <QueueViewButton id={row.id} onView={setViewId} />}
                   </td>
                 </tr>

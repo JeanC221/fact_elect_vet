@@ -5,6 +5,8 @@ import { Monitor } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { documentNumberLabel } from "@/mappers/documentNumberView";
+import { isDismissedRow } from "@/mappers/queueDismissClient";
+import { RestoreAction } from "./QueueDismissAction";
 import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
 
 /** «18/10 · 10:12» en hora de Colombia (UTC-5). */
@@ -45,11 +47,16 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
       title={row ? documentNumberLabel(row.id) : ""}
       onClose={onClose}
       closeLabel="Volver a la cola"
-      footer={mobile ? (
-        <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
-          <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          Para facturar, abra esta consulta en un computador o una tablet.
-        </p>
+      footer={(mobile || (row && isDismissedRow(row))) ? (
+        <div className="flex flex-col gap-2">
+          {row && isDismissedRow(row) && <RestoreAction id={row.id} onDone={onClose} />}
+          {mobile && (
+            <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
+              <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              Para facturar, abra esta consulta en un computador o una tablet.
+            </p>
+          )}
+        </div>
       ) : undefined}
     >
       {row && (
