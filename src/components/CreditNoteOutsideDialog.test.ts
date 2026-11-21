@@ -29,4 +29,19 @@ describe("CreditNoteOutsideDialog", () => {
     expect(busy).toContain("Guardando…");
     expect(busy).toMatch(/<input[^>]*disabled/);
   });
+  it("NP5 — antes de usar la app: sin pista del número (como hoy)", () => {
+    expect(html()).not.toContain("Anótelo si lo tiene");
+  });
+  it("NP5 — factura a crédito: el motivo, el número pedido de forma destacada y nada del recibo", () => {
+    const m = html({ item: { ...item, state: "ready", siigoInvoiceId: "inv-1", invoicePaymentMode: "credito" } });
+    expect(m).toContain("La factura se emitió a crédito: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube.");
+    expect(m).toContain("Anótelo si lo tiene");
+    expect(m).toContain("(opcional)");
+    expect(m).not.toMatch(/recibo|abono/i);
+  });
+  it("NP5 — forma de pago sin confirmar: su propio motivo", () => {
+    const m = html({ item: { ...item, state: "full_reversal", siigoInvoiceId: "inv-1", invoicePaymentMode: "unknown" } });
+    expect(m).toContain("No se pudo confirmar cómo se emitió esta factura: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube.");
+    expect(m).not.toMatch(/recibo|abono/i);
+  });
 });

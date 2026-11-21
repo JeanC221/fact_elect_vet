@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UNHANDLED_EXCEPTION_CODE, type AuditDescriber, type AuditOutcome } from "@/mappers/auditEvent";
+import { creditNoteRowPolicy, type CreditNoteRowPolicyInput } from "@/mappers/creditNoteRowPolicy";
 
 /**
  * «Ya la hice en Siigo» — a local note that a credit note Provet reports, whose invoice was made by hand in Siigo Nube
@@ -79,4 +80,33 @@ export function outsideMarkFailureMessage(status: number | null, data: unknown, 
   if (status === 401) return "Su sesión terminó. Ingrese de nuevo.";
   if (status === 503) return `No se pudo ${action}: la base de datos no respondió. No se cambió nada; reintente.`;
   return `No se pudo ${action}. No se cambió nada; reintente.`;
+}
+
+export interface OutsideMarkDialogCopy {
+  reason: "outside_app" | "credit" | "unknown";
+  consequence: string;
+  /** Asks for the Siigo number prominently (decision 4); `null` keeps the plain optional field. */
+  numberHint: string | null;
+}
+
+const UNCHECKED = "Esta devolución dejará de aparecer en la lista. La app no puede comprobarlo: queda guardado quién la marcó y cuándo.";
+const CONFIRM = "confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube.";
+
+/**
+ * NP5 (plan NP §10, decisions 3 and 4) — the dialog's text by WHY the row is done outside the app, from the same policy
+ * the row uses. Says nothing about the receipt (K-P4 unanswered). New texts are `porRevisar` until Jean's «sí» (NP7
+ * registers them in `TEXTOS.md`). A row the app issues (contado) never offers the mark: asking for its text is a bug.
+ */
+export function outsideMarkDialogCopy(item: CreditNoteRowPolicyInput): OutsideMarkDialogCopy {
+  const policy = creditNoteRowPolicy(item);
+  if (!policy.markOutside) throw new Error(`«Ya la hice en Siigo» no aplica a una fila en estado ${item.state}`);
+  if (policy.modeBlock === null) {
+    return { reason: "outside_app", consequence: "Esta devolución dejará de aparecer en la lista. La app no puede comprobar que la nota crédito exista en Siigo: queda guardado quién la marcó y cuándo.", numberHint: null };
+  }
+  const why = policy.modeBlock === "credit" ? "La factura se emitió a crédito" : "No se pudo confirmar cómo se emitió esta factura";
+  return {
+    reason: policy.modeBlock,
+    consequence: `${why}: ${CONFIRM} ${UNCHECKED}`,
+    numberHint: "Anótelo si lo tiene a mano: así se encuentra la nota en Siigo si hay que revisarla.",
+  };
 }
