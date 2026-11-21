@@ -29,7 +29,7 @@ Para qué sirve: lista las consultas que Provet trae de los últimos N días par
 | Elemento | Qué hace de verdad |
 |---|---|
 | Buscador «Cliente, paciente o n.º de consulta» | Filtra en el navegador por nombre, documento, paciente o id (`ConsultationQueue.tsx:~226`) |
-| Filtros (con conteo) | **Listas para facturar** = finalizada en Provet, no fuera del corte, sin factura hecha a mano · **Sin finalizar en Provet** = venta aún abierta · **Ya facturadas en Siigo** (solo si hay) · **Anterior al inicio de la app** (solo si hay) · **Todas** (`ConsultationQueue.tsx:48-83`) |
+| Filtros (con conteo) | Fijos: **Listas por facturar** = finalizada en Provet, no fuera del corte, sin factura hecha a mano · **Falta mapear** (solo si hay) · **Todas**. Menú **Otras** (V5.1; sin columnas Finalizada ni Estado, sin botones, solo el ojo, V5.2): **Sin finalizar en Provet** = venta aún abierta · **Ya facturadas en Siigo** · **Anterior al inicio de la app** · **Sin cobro** · **Descartadas** (las que alguien marcó «Ya está en Siigo»; el ojo trae «Volver a la lista») (`ConsultationQueue.tsx:48-83`) |
 | «N ya facturadas · ver en el Historial» | Cuenta las que la app ya facturó en la ventana de la cola; enlaza al Historial (`hiddenInvoiced`) |
 | «Facturar» | Abre el panel de emisión. Se apaga si: cargando/emitiendo, totalmente revertida, venta sin finalizar, sin estado del servidor o estado que no permite facturar (`ConsultationQueue.tsx:~438`, `canBill` en `queueState.ts:75`) |
 | Avisos sobre la tabla | «No se pudo verificar el estado de facturación…» · «No se pudo leer Siigo» / «Se leyó solo parte de Siigo» (`siigoIndexNotice`) · avisos de conexión (sin internet, Provet 429, Provet no responde, servidor no responde: `queueConnectionNotice.ts`) |
@@ -40,7 +40,7 @@ Estados de la columna «Estado» (precedencia en `queueState.ts`; textos en `Que
 |---|---|---|---|
 | **Por facturar** | Sin bloqueo ni factura | Sí | Facturar |
 | Por facturar + «Factura anulada · puede refacturarse» | La app la facturó y luego se anuló con nota crédito | Sí | Facturar de nuevo si hace falta |
-| **Sin finalizar en Provet** | La venta sigue abierta en Provet (`provetStatus="pending"`) | No | Finalizarla en Provet; pasa sola a «Por facturar» |
+| **Sin finalizar en Provet** | La venta sigue abierta en Provet (`provetStatus="pending"`) | No | Buscarla en «Otras»; finalizarla en Provet, pasa sola a «Listas por facturar» |
 | **Ya facturada en Siigo · FV-…** | Coincide con una factura hecha a mano en Siigo Nube (mismo cliente y total; `externalMatchView.ts`) | No (sin «Facturar») | No emitir; está en Siigo Nube |
 | «Posible factura en Siigo» | Coincidencia dudosa (varias) | Sí, con aviso | Revisar Siigo Nube antes de emitir |
 | **Anterior al inicio de la app** | Finalizada en Provet antes de la fecha «Inicio de la app» | No | Se factura en Siigo Nube |

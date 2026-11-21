@@ -156,9 +156,28 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: «paneles», por AJ5)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: «paneles», por AJ5, y «Ya está en Siigo», por V5.3)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:paneles"]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:paneles", "termino:ya-esta-en-siigo"]);
+  });
+
+  it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    const texto = [cola.paraQue, ...cola.pasos, ...cola.fallas].join(" ");
+    expect(texto).toContain("**Otras**");
+    expect(texto).toContain("**Sin finalizar en Provet**");
+    expect(texto).toContain("**Ya facturadas en Siigo**");
+    expect(texto).not.toMatch(/Dice \*\*(Sin finalizar en Provet|Ya facturada en Siigo)\*\*/);
+    expect(terminoPorId("sin-finalizar")!.globo).toContain("**Listas por facturar**");
+    expect(terminoPorId("sin-finalizar")!.globo).not.toContain("a **Por facturar**");
+  });
+
+  it("Plan V · V5.3: «Ya está en Siigo» está por revisar, no se muestra y la cola lo cita", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    expect(terminoPorId("ya-esta-en-siigo")?.estado).toBe("porRevisar");
+    expect(cola.terminos).toContain("ya-esta-en-siigo");
+    expect(terminosVisibles(cola).map((t) => t.id)).not.toContain("ya-esta-en-siigo");
+    expect(terminoPorId("ya-esta-en-siigo")!.globo).toContain("**Descartadas**");
   });
 
   it("Plan UP · UP5: los términos de Usuarios están aprobados y la pantalla los cita", () => {

@@ -75,17 +75,17 @@ export const PANTALLAS: AyudaPantalla[] = [
     titulo: "Cola",
     estado: "aprobado",
     fiscal: false,
-    paraQue: "Aquí aparecen las consultas que ya se cerraron en Provet y están listas para facturar.",
+    paraQue: "Aquí aparecen las consultas y ventas que ya se cerraron en Provet y están listas para facturar.",
     pasos: [
       "Busque por cliente, paciente o número de factura.",
-      "Mire la columna **Estado**. Debe decir **Por facturar**.",
+      "Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Por facturar**.",
       "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
       "Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.",
       "**Revisar y facturar** abre el panel siempre, esté lista o no.",
     ],
     fallas: [
-      "Dice **Ya facturada en Siigo**: no la emita. Ya existe en Siigo Nube.",
-      "Dice **Sin finalizar en Provet**: pida que la finalicen en Provet. Pasa sola a **Por facturar**.",
+      "Una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo para ver el motivo.",
+      "En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.",
       "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.",
     ],
     nota: "Celular: solo se puede mirar. Para facturar, use un computador.",
@@ -97,6 +97,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "por-facturar",
       "sin-finalizar",
       "ya-facturada-siigo",
+      "ya-esta-en-siigo",
       "anterior-inicio",
       "revisando",
       "emitiendo",
@@ -352,8 +353,10 @@ export const PANTALLAS: AyudaPantalla[] = [
 
 export const GLOSARIO: AyudaTermino[] = [
   { id: "por-facturar", termino: "Por facturar", globo: "Consulta cerrada en Provet que nadie ha facturado. Pulse **Facturar**.", estado: "aprobado", fiscal: false },
-  { id: "sin-finalizar", termino: "Sin finalizar en Provet", globo: "La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Por facturar**.", estado: "aprobado", fiscal: false },
+  { id: "sin-finalizar", termino: "Sin finalizar en Provet", globo: "La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Listas por facturar**.", estado: "aprobado", fiscal: false },
   { id: "ya-facturada-siigo", termino: "Ya facturada en Siigo", globo: "Alguien la facturó a mano en Siigo Nube. No la emita aquí: saldría repetida.", estado: "aprobado", fiscal: false },
+  // Plan V · V5.3 — por revisar: Jean lo aprueba en la sesión (docs/ayuda/TEXTOS.md). No se renderiza hasta entonces.
+  { id: "ya-esta-en-siigo", termino: "Ya está en Siigo", globo: "Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**.", estado: "porRevisar", fiscal: false },
   { id: "anterior-inicio", termino: "Anterior al inicio de la app", globo: "Se cerró en Provet antes de la fecha de inicio. Esas se facturan en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "revisando", termino: "La está revisando", globo: "Otra persona tiene abierta esta consulta. Pregúntele antes de emitir.", estado: "aprobado", fiscal: false },
   { id: "emitiendo", termino: "Emitiendo", globo: "La factura se está enviando ahora. Espere.", estado: "aprobado", fiscal: false },
