@@ -1877,6 +1877,13 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V5.2b ✅ (2026-11-21) — el ojo muestra el motivo, la fecha de finalización y «Volver a la lista»
+- `queueReasonView.ts` (nuevo, 66, mapper puro): motivo por fila fuera de «Listas», en el orden de los filtros (fuera de corte → descartada → ya facturada en Siigo → sin cobro → borrador); `null` en «Listas». `formatReasonDate` (hora de Colombia) sale de `ConsultationReadOnlySummary.tsx` y lanza ante una fecha inválida. `QueueReasonSection.tsx` (nuevo, 31): caja «Por qué no está en Listas» + «Fechas» (Creada, Finalizada solo si Provet dio el instante; nunca se inventa). El ojo la usa en lugar de «Estado» cuando hay motivo; una fila de «Listas» (celular) conserva «Estado». «Volver a la lista» sigue siendo el pie de V3.4, solo para descartadas.
+- **Refresco:** sin dato nuevo; lee la fila de la cola (sondeo de 20 s y `queue-state`; el evento tras guardar de V3.4).
+- Tests: `queueReasonView.test.ts` (9; RED: módulo inexistente) y `ConsultationReadOnlySummary.reason.test.ts` (5).
+- Gates: `tsc` ✔, `vitest` 6816 ✔ (236 `.pg` omitidos), `next build` ✔. `wc -l`: `ConsultationReadOnlySummary.tsx` 100→99 (delta −1); nuevos 66 y 31. Sin guard; emisión, `src/app/api/**` y payload intactos. Playwright no corrido (no es criterio).
+- Nota: el texto de «Sin cobro» es «No hay nada que facturar» (el mockup dice «Solo Control y corte de puntos»; la fila no distingue la causa del $ 0; V6.3 lo detalla).
+
 #### V5.2 ✅ (2026-11-21) — vistas de «Otras»: sin Finalizada, sin Estado, sin botones; solo el ojo
 - `QueueTable.tsx` (nuevo, 122): la tabla de escritorio sale de `ConsultationQueue.tsx`. `compact` = vista de «Otras» (Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas): sin columnas Finalizada y Estado, sin botones, solo el ojo. En «Todas» la fila que no es de «Listas por facturar» (`isListRow`) lleva solo el ojo y deja Finalizada y Estado vacíos; las de «Listas» conservan botones y no llevan ojo. `queueDates.ts` (nuevo, 18) recibe `formatQueueDate`, `finalizedDate` y `effectiveDate`; `ConsultationQueue.tsx` los reexporta (importadores y tests sin cambios). La lista móvil (solo consulta) no cambia.
 - **Refresco:** sin dato nuevo en pantalla; lo mismo que la cola (sondeo de 20 s y `queue-state`).
@@ -2168,6 +2175,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V5.2b ✅ (2026-11-21)
+- El ojo trae «Por qué no está en Listas» (descartada: quién y cuándo + sospecha de la app; ya facturada en Siigo · FV; anterior al inicio; sin cobro; borrador), la fecha de finalización y, solo en descartadas, «Volver a la lista». Gates: `tsc`, `vitest` 6816 ✔, `next build`. Siguiente: **V5.3 (Haiku)**.
 ### Plan V · V5.2 ✅ (2026-11-21)
 - Las vistas de «Otras» sin Finalizada, Estado ni botones (solo el ojo); la tabla sale a `QueueTable.tsx` (`ConsultationQueue.tsx` 401→298). Gates: `tsc`, `vitest` 6802 ✔, `next build`. Siguiente: **V5.2b (Sonnet)**; no mergear V5.2 sin V5.2b (el motivo pasa al ojo).
 ### Plan V · V5.1 ✅ (2026-11-21)
