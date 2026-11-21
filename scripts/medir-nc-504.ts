@@ -227,6 +227,13 @@ async function main() {
   L("## Resumen");
   L(`  NC sobre factura con 504: ${withPoints.length} · veredicto por NC: ${tally(verdicts)}`);
   L(`  Fila del 504 dentro de la NC: ${pointsRowShapes.length === 0 ? "ninguna NC la trae" : tally(pointsRowShapes)}`);
+  // Solo cuenta como evidencia del caso de V6.2 una NC cuya original trae el 504 en $0 exacto (con precio se factura y no es el caso).
+  const atZero = withPoints.filter((p) => (orig.map.get(p.origId) ?? []).filter(isPointsName).some((r) => isZero(r.sum_total)));
+  L(`  NC sobre original con el 504 en $0 (el caso de V6.2): ${atZero.length} de ${withPoints.length}`);
+  if (atZero.length === 0) {
+    L("  CONCLUSIÓN: sin evidencia del caso. Las NC halladas acreditan facturas cuyo 504 tiene precio, no $0. Siguen sin medirse; no se escribe guarda.");
+    return;
+  }
   const zero = verdicts.filter((v) => v === "zero_line").length;
   L(
     zero > 0
