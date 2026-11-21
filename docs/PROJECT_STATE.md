@@ -2201,6 +2201,10 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### UI · Botones de acciones de la cola, mockup 26-A ✅ (2026-11-21)
+- Un solo botón sólido por fila: con la fila lista, «Facturar» (sólido) + «Revisar y facturar» (neutro); con algo por revisar, **no hay «Facturar» apagado**: «Revisar y facturar» es el sólido y el aviso pasa a línea ámbar con icono (sigue abriendo el panel en el campo). «Ya está en Siigo» pasa al menú «⋯» (`QueueRowMenu.tsx`, nuevo, 71 líneas: `fixed` para no recortarse en el scroll; teclado y Escape). La etiqueta «Revisar y facturar» se conserva en todas partes (la ayuda aprobada la cita; el mockup decía «Revisar»). Directo apagado sin `dismiss`: la celda es la de antes, carácter por carácter. `QueueRowActions.tsx` 135→142 líneas, `QueueDismissAction.tsx` 60→61. Sin cambio de datos ni de emisión. Gates: `tsc`, `vitest` 6849 ✔, `next build`. Sin probar en navegador (el «⋯» y su posición `fixed` solo se ven con la app corriendo).
+### UI · Tipo de documento en la cola, mockup 25-A ✅ (2026-11-21)
+- «Consulta» y «Venta de mostrador» pasan de texto gris a chip con icono y color (`QueueDocKind.tsx`, 16 líneas; azul `info` y verde azulado nuevo `sale` en `tailwind.config.ts`, distinto del verde de «Aceptada»). Solo la primera columna de la tabla; el cajón del ojo y las tarjetas del celular siguen con texto. `QueueCells.tsx` 114→114 líneas. Sin cambio de datos ni de emisión; refresco: el de la cola (poller de 20 s). Gates: `tsc`, `vitest` 6846 ✔, `next build`. Sin probar en navegador.
 ### Plan V · V6.3 ✅ (2026-11-21)
 - El cajón nombra la línea de «Control y corte de puntos»: «No se factura» solo con `504` a $0 exacto; con precio, alerta. V6.2 ya se puede mergear. Gates: `tsc`, `vitest` 6843 ✔, `next build`. Siguiente: **V6 completo**; sigue V8.6–V8.8 (V8.7 Opus) y VZ.
 ### Plan V · V6.2 ✅ (2026-11-21)

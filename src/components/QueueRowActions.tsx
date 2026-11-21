@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Loader2, Send } from "lucide-react";
+import { AlertTriangle, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { canBillState } from "@/mappers/queueStateWire";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
@@ -79,19 +79,26 @@ export function directAnnouncement(state: DirectConfirmState, readings: Readonly
   return cancelAnnouncement(state.last) ?? "";
 }
 
-const LINK = "max-w-full break-words text-right text-xs text-muted underline hover:text-slate-text";
+/** Mockup 26-A: what needs reviewing, as a warning line (the row has no greyed-out «Facturar» any more). */
+const WARN = "inline-flex max-w-full items-start gap-1 break-words text-right text-xs font-semibold text-status-draft-text hover:underline";
 
-export function QueueRowActions({ row, disableActions, onReview, direct, dismiss }: {
+export function QueueRowActions({ row, disableActions, onReview, direct, dismiss, menuOpen }: {
   row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
   /** V3.4: offer «Ya está en Siigo» (the queue passes it; absent = the cell of before). */
   dismiss?: boolean;
+  /** Tests (static markup): render the row's «⋯» menu open. */
+  menuOpen?: boolean;
 }) {
-  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} /> : null;
-  const review = (label: string, focus?: RowFocus) => (
-    <Button variant={direct ? "tonal" : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
-      disabled={reviewDisabled(row, disableActions)} title={reviewTitle(row)}>{label}</Button>
-  );
-  const withQuit = (main: ReactNode) => (quit ? <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">{quit}{main}</span> : main);
+  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} /> : null;
+  // Mockup 26-A: one solid button per row. «Revisar y facturar» is the solid one when it is the only action; beside «Facturar» it is neutral.
+  const review = (label: string, focus?: RowFocus, beside = false) => {
+    const off = reviewDisabled(row, disableActions);
+    return (
+      <Button variant={direct ? (beside || off ? "secondary" : "primary") : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
+        disabled={off} title={reviewTitle(row)}>{label}</Button>
+    );
+  };
+  const withQuit = (main: ReactNode) => (quit ? <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">{main}{quit}</span> : main);
   if (!direct) return withQuit(review("Facturar"));
   const r = direct.readings.get(row.id);
   if (direct.paymentMode !== "credito" || !r) return withQuit(review("Revisar y facturar")); // P1: contado (or unread) never offers «Facturar»
@@ -122,14 +129,14 @@ export function QueueRowActions({ row, disableActions, onReview, direct, dismiss
   return (
     <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
       <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+        {ready && (
+          <Button size="sm" variant="primary" className="max-lg:h-9" disabled={!!disableActions} onClick={() => direct.onFacturar(row.id)}>Facturar</Button>
+        )}
+        {review("Revisar y facturar", undefined, ready)}
         {quit}
-        <Button size="sm" variant="primary" className={ready ? undefined : "cursor-not-allowed opacity-45"} aria-disabled={ready ? undefined : true}
-          disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
-          onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>
-        {review("Revisar y facturar")}
       </span>
       {changed && <span className="text-xs text-muted">{changed}</span>}
-      {!ready && r.note && <button type="button" className={LINK} title={reasons} onClick={() => onReview(row.id, r.focus)}>{r.note}</button>}
+      {!ready && r.note && <button type="button" className={WARN} title={reasons} onClick={() => onReview(row.id, r.focus)}><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{r.note}</button>}
     </div>
   );
 }

@@ -60,9 +60,11 @@ describe("QueueRowActions — marcado de hoy cuando el directo está apagado", (
 
 describe("QueueRowActions — fila lista", () => {
   const m = cell(queued("a"), withReading(reading()));
-  it("[Facturar] (primario) y luego [Revisar y facturar] (secundario), en ese orden", () => {
+  it("[Facturar] (primario) y luego [Revisar y facturar] (secundario neutro, mockup 26-A), en ese orden", () => {
     expect(labels(m)).toEqual(["Facturar", "Revisar y facturar"]);
     expect(m).toMatch(/bg-clinical-blue[^>]*>Facturar</);
+    expect(m).toMatch(/border-input-border[^>]*>Revisar y facturar</);
+    expect(m.match(/border-transparent bg-clinical-blue /g)).toHaveLength(1); // un solo botón sólido por fila
     expect(m).not.toContain("aria-disabled");
     expect(m).not.toContain("<span class=\"block");
   });
@@ -73,34 +75,65 @@ describe("QueueRowActions — fila lista", () => {
   });
 });
 
-describe("QueueRowActions — fila no lista", () => {
+describe("QueueRowActions — fila no lista (mockup 26-A: sin [Facturar] apagado)", () => {
   const m = cell(queued("a"), withReading(BLOCKED));
-  it("[Facturar] gris: aria-disabled enfocable (no `disabled`) con los motivos en el title", () => {
-    expect(m).toMatch(/<button[^>]*aria-disabled="true"[^>]*title="Correo del cliente vacío o inválido · Teléfono incompleto"[^>]*>Facturar</);
-    expect(m).not.toMatch(/<button[^>]*[^-]disabled=""[^>]*>Facturar</);
-    expect(m).toMatch(/opacity-45/);
+  it("no hay [Facturar]: el único botón es [Revisar y facturar], sólido y activo", () => {
+    expect(labels(m)[0]).toBe("Revisar y facturar");
+    expect(labels(m)).not.toContain("Facturar");
+    expect(m).toMatch(/bg-clinical-blue[^>]*>Revisar y facturar</);
+    expect(m).not.toContain("aria-disabled");
+    expect(m).not.toContain("opacity-45\"");
   });
-  it("[Revisar y facturar] queda activo y va después", () => {
-    expect(labels(m).slice(0, 2)).toEqual(["Facturar", "Revisar y facturar"]);
-    expect(m).not.toMatch(/disabled=""[^>]*>Revisar y facturar</);
-  });
-  it("el aviso es un botón con estilo de enlace, con la lista completa en su title", () => {
-    expect(m).toMatch(/<button[^>]*underline[^>]*title="Correo del cliente vacío o inválido · Teléfono incompleto"[^>]*>Correo del cliente vacío o inválido \+1</);
+  it("el aviso es un botón en ámbar con icono (no un enlace subrayado), con la lista completa en su title", () => {
+    expect(m).toMatch(/<button[^>]*text-status-draft-text[^>]*title="Correo del cliente vacío o inválido · Teléfono incompleto"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*Correo del cliente vacío o inválido \+1</);
+    expect(m).not.toMatch(/(^|[ "])underline/);
   });
   it("sin motivos propios (los dice el estado) no hay aviso", () => {
     const quiet = cell(queued("a"), withReading({ ...BLOCKED, note: null, noteReasons: [], focus: undefined }));
-    expect(labels(quiet)).toEqual(["Facturar", "Revisar y facturar"]);
+    expect(labels(quiet)).toEqual(["Revisar y facturar"]);
   });
-  it("[Revisar y facturar] usa el predicado y el title de hoy (revertida ⇒ deshabilitado)", () => {
+  it("[Revisar y facturar] usa el predicado y el title de hoy (revertida ⇒ deshabilitado y neutro, no un azul desvaído)", () => {
     const rev = cell(queued("a", { fullyReversed: true }), withReading(BLOCKED));
     expect(rev).toMatch(/disabled=""[^>]*title="Esta consulta fue facturada y luego revertida[^"]*"[^>]*>Revisar y facturar</);
+    expect(rev).not.toMatch(/bg-clinical-blue[^>]*>Revisar y facturar</);
+  });
+});
+
+describe("QueueRowActions — menú «⋯» con «Ya está en Siigo» (mockup 26-A)", () => {
+  const ID = "11260004509"; // `canDismissRow` solo acepta números de factura
+  const wr = (r: EmitReadiness) => direct({ readings: new Map([[ID, r]]) });
+  const dcell = (d: QueueDirect | undefined, extra = {}) => renderToStaticMarkup(createElement(QueueRowActions, { row: queued(ID), onReview: noop, direct: d, dismiss: true, ...extra }));
+  it("cerrado: botón «⋯» con aria-label, aria-haspopup y sin el texto «Ya está en Siigo» a la vista", () => {
+    const m = dcell(wr(reading()));
+    expect(m).toMatch(/<button[^>]*aria-label="Más acciones"[^>]*aria-haspopup="menu"|<button[^>]*aria-haspopup="menu"[^>]*aria-label="Más acciones"/);
+    expect(m).toMatch(/aria-expanded="false"/);
+    expect(m).not.toContain("Ya está en Siigo");
+    expect(m).not.toContain('role="menu"');
+  });
+  it("el «⋯» va después de los botones; el sólido sigue siendo uno solo", () => {
+    const m = dcell(wr(reading()));
+    expect(m.indexOf("Facturar")).toBeLessThan(m.indexOf("Más acciones"));
+    expect(m.indexOf("Revisar y facturar")).toBeLessThan(m.indexOf("Más acciones"));
+    expect(m.match(/border-transparent bg-clinical-blue /g)).toHaveLength(1);
+  });
+  it("abierto: role=menu con el elemento «Ya está en Siigo»", () => {
+    const m = dcell(wr(reading()), { menuOpen: true });
+    expect(m).toContain('role="menu"');
+    expect(m).toMatch(/role="menuitem"[^>]*>Ya está en Siigo</);
+  });
+  it("fila no lista y directo apagado: el «⋯» también va ahí; sin `dismiss` no hay «⋯»", () => {
+    expect(dcell(wr(BLOCKED))).toContain("Más acciones");
+    expect(dcell(undefined)).toContain("Más acciones");
+    expect(cell(queued("a"), withReading(reading()))).not.toContain("Más acciones");
   });
 });
 
 describe("QueueRowActions — contado (P1) y fila sin lectura", () => {
-  it("contado: solo [Revisar y facturar], sin [Facturar] gris y sin aviso", () => {
+  it("contado: solo [Revisar y facturar] (sólido, es la única acción), sin [Facturar] gris y sin aviso", () => {
     const m = cell(queued("a"), { ...withReading(BLOCKED), paymentMode: "contado" });
-    expect(labels(m)).toEqual(["Revisar y facturar"]);
+    expect(labels(m)[0]).toBe("Revisar y facturar");
+    expect(labels(m)).not.toContain("Facturar");
+    expect(m).toMatch(/bg-clinical-blue[^>]*>Revisar y facturar</);
     expect(m).not.toContain("aria-disabled");
   });
   it("sin lectura de la fila: nunca [Facturar] habilitado", () => {
@@ -179,7 +212,7 @@ describe("ConsultationQueue — con `direct` encendido", () => {
   const props = (state: DirectConfirmState) => ({ direct: direct({ readings: new Map([["a", reading()], ["b", BLOCKED]]), state }) });
   it("cada fila según su lectura; un solo aria-live oculto", () => {
     const m = renderToStaticMarkup(createElement(ConsultationQueue, { rows, ...props(IDLE) }));
-    expect(m.match(/aria-disabled="true"/g)).toHaveLength(1);
+    expect(m).not.toContain("aria-disabled");
     expect(m.match(/aria-live="polite"/g)?.length).toBeGreaterThanOrEqual(1);
   });
   it("confirmando: la franja va bajo la fila confirmada y solo ahí", () => {

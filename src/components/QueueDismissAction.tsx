@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { QueueRowMenu } from "./QueueRowMenu";
 import { requestDismiss, requestRestore, type DismissalResult } from "@/services/queueDismissalClient";
 
 /**
@@ -25,10 +26,10 @@ function useConfirmedAction(run: (id: string) => Promise<DismissalResult>, id: s
   return { step, error, ask: () => { setError(null); setStep("asking"); }, cancel: () => setStep("idle"), confirm };
 }
 
-/** The action cell's «Ya está en Siigo» (every billable row of «Listas», M-2). */
-export function DismissAction({ id }: { id: string }) {
+/** The action cell's «Ya está en Siigo» (every billable row of «Listas», M-2): an item of the row's «⋯» menu (mockup 26-A). */
+export function DismissAction({ id, menuOpen }: { id: string; menuOpen?: boolean }) {
   const a = useConfirmedAction(requestDismiss, id);
-  if (a.step === "idle") return <Button size="sm" variant="ghost" className="max-lg:h-9" onClick={a.ask}>Ya está en Siigo</Button>;
+  if (a.step === "idle") return <QueueRowMenu label="Más acciones" defaultOpen={menuOpen} items={[{ label: "Ya está en Siigo", onSelect: a.ask }]} />;
   return (
     <div className="flex flex-col items-end gap-1">
       <span role="status" className="max-w-[260px] text-right text-xs text-slate-text">¿Ya se facturó en Siigo? Sale de «Listas» y queda en «Descartadas».</span>

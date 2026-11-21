@@ -1,4 +1,5 @@
-import { AlertTriangle, Clock, Receipt, Store } from "lucide-react";
+import { AlertTriangle, Clock, Receipt } from "lucide-react";
+import { QueueDocKind } from "./QueueDocKind";
 import { externalMarkView } from "@/mappers/externalMatchView";
 import { QueueStateBadge } from "./QueueStateBadge";
 import { Badge } from "@/components/ui/Badge";
@@ -16,9 +17,8 @@ export function QueueDocLabel({ row }: { row: ConsultationQueueRow }) {
   return (
     <>
       {documentNumberLabel(row.id)}
-      <div className="flex items-center gap-1 text-xs font-normal text-muted">
-        {sale && <Store className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        {queueRowKind(row)}
+      <div>
+        <QueueDocKind sale={sale} />
       </div>
     </>
   );

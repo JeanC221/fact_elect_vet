@@ -16,8 +16,11 @@ const noop = () => undefined;
 const render = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 
 describe("Plan V · V3.4 — botones", () => {
-  it("DismissAction en reposo: solo el botón «Ya está en Siigo»", () => {
-    const html = render(createElement(DismissAction, { id: "11260004509" }));
+  it("DismissAction en reposo: solo el «⋯» (mockup 26-A); abierto, el elemento «Ya está en Siigo»", () => {
+    const closed = render(createElement(DismissAction, { id: "11260004509" }));
+    expect(closed).toContain("Más acciones");
+    expect(closed).not.toContain("Ya está en Siigo");
+    const html = render(createElement(DismissAction, { id: "11260004509", menuOpen: true }));
     expect(html).toContain("Ya está en Siigo");
     expect(html).not.toContain("Sí, ya está en Siigo");
   });
@@ -26,16 +29,18 @@ describe("Plan V · V3.4 — botones", () => {
     expect(render(createElement(RestoreAction, { id: "11260004509" }))).toContain("Volver a la lista");
   });
 
-  it("QueueRowActions con `dismiss` suma «Ya está en Siigo» junto a «Facturar»; sin `dismiss` no cambia", () => {
-    const withIt = render(createElement(QueueRowActions, { row: mk("PENDIENTE"), onReview: noop, dismiss: true }));
+  it("QueueRowActions con `dismiss` suma el «⋯» con «Ya está en Siigo» junto a «Facturar»; sin `dismiss` no cambia", () => {
+    const withIt = render(createElement(QueueRowActions, { row: mk("PENDIENTE"), onReview: noop, dismiss: true, menuOpen: true }));
     expect(withIt).toContain("Ya está en Siigo");
     expect(withIt).toContain("Facturar");
-    expect(render(createElement(QueueRowActions, { row: mk("PENDIENTE"), onReview: noop }))).not.toContain("Ya está en Siigo");
+    const without = render(createElement(QueueRowActions, { row: mk("PENDIENTE"), onReview: noop }));
+    expect(without).not.toContain("Ya está en Siigo");
+    expect(without).not.toContain("Más acciones");
   });
 
   it("no ofrece «Ya está en Siigo» donde no se puede descartar (facturada, borrador, id de consulta)", () => {
     for (const row of [mk("FACTURADO"), mk("PENDIENTE", "borrador-17219"), mk("PENDIENTE", "17219")]) {
-      expect(render(createElement(QueueRowActions, { row, onReview: noop, dismiss: true }))).not.toContain("Ya está en Siigo");
+      expect(render(createElement(QueueRowActions, { row, onReview: noop, dismiss: true, menuOpen: true }))).not.toContain("Ya está en Siigo");
     }
   });
 });
