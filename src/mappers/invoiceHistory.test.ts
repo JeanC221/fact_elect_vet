@@ -370,3 +370,16 @@ describe("V2.7 — una venta de mostrador emitida aparece y se puede anular", ()
     expect(r.annulledOriginal?.consultationId).toBe(KEY);
   });
 });
+
+describe("toInvoiceHistoryEntry — el número que se ve es el de Siigo Nube", () => {
+  const base = { id: "uuid-1", cufe: "C", status: "Accepted" } as never;
+  it("usa el nombre completo («FV-3-19861»), el mismo con el que Siigo Nube y la búsqueda por nombre identifican la factura", async () => {
+    const { toInvoiceHistoryEntry } = await import("@/mappers/invoiceHistory");
+    expect(toInvoiceHistoryEntry({ ...(base as object), number: 19861, name: "FV-3-19861" } as never, "k", new Date()).invoiceNumber).toBe("FV-3-19861");
+  });
+  it("sin nombre, el consecutivo; sin ninguno, nada (la tabla muestra el id)", async () => {
+    const { toInvoiceHistoryEntry } = await import("@/mappers/invoiceHistory");
+    expect(toInvoiceHistoryEntry({ ...(base as object), number: 19861 } as never, "k", new Date()).invoiceNumber).toBe("19861");
+    expect(toInvoiceHistoryEntry(base, "k", new Date()).invoiceNumber).toBeUndefined();
+  });
+});

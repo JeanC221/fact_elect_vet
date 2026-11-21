@@ -194,7 +194,9 @@ export function toInvoiceHistoryEntry(
 ): InvoiceHistoryEntry {
   return {
     invoiceId: response.id,
-    invoiceNumber: response.number !== undefined ? String(response.number) : response.name,
+    // The full name Siigo gives the document («FV-3-19861»: prefix + number) is what Siigo Nube shows and what `GET /v1/invoices?name=` finds;
+    // `number` alone («19861») is only its consecutive. Fall back to it when the response carries no name.
+    invoiceNumber: response.name ?? (response.number !== undefined ? String(response.number) : undefined),
     cufe: response.cufe,
     status: mapSiigoInvoiceStatus(response.status),
     consultationId,

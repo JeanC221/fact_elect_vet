@@ -197,7 +197,7 @@ function creditNote(id: string, invoiceId: string | undefined, status = "Accepte
 function originalRow(invoiceId: string, consultationId: string, status = "Accepted") {
   return {
     invoice_id: invoiceId,
-    invoice_number: "1234",
+    invoice_number: "FV-1-1234",
     cufe: "CUFE-1",
     status,
     consultation_id: consultationId,
@@ -283,7 +283,7 @@ describe("repairHistoryOrphan — invoice (claim emitted)", () => {
     const row = fake.db.invoices.get("INV-1")!;
     expect(row).toMatchObject({
       invoice_id: "INV-1",
-      invoice_number: "1234",
+      invoice_number: "FV-1-1234",
       cufe: "CUFE-1",
       status: "Accepted",
       consultation_id: "c-1",
