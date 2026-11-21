@@ -1,5 +1,7 @@
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
+import type { StateNote } from "@/mappers/dianStateNote";
+import { creditReceiptNotice, receiptDoneNote } from "@/mappers/creditModeView";
 
 /**
  * Plan O · O9 (mockup `docs/ui/mockups/18-recibos.html`, R-03/R-04) — the «Recibos por hacer» view of the Historial:
@@ -46,4 +48,15 @@ export function formatReceiptIssued(at: Date): string {
   const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Bogota" }).formatToParts(new Date(at));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
+}
+
+/**
+ * The receipt line under the DIAN badge of a credit invoice's row: «pendiente» (amber) until someone presses «Recibo hecho», then the
+ * dated note. `null` for anything that is not a credit invoice waiting for or holding a receipt (same criterion as `isReceiptPending`).
+ */
+export function receiptStateNote(r: Pick<InvoiceHistoryRow, "paymentMode" | "documentKind" | "status" | "receiptConfirmedAt" | "paymentMethod" | "total" | "invoiceNumber" | "invoiceId">): StateNote | null {
+  const credit = r.paymentMode === "credito" && r.documentKind !== "credit_note" && r.documentKind !== "partial_credit_note" && (r.status === "Accepted" || r.status === "Draft");
+  if (!credit) return null;
+  if (r.receiptConfirmedAt) return { tone: "muted", text: receiptDoneNote(r.receiptConfirmedAt) };
+  return { tone: "warn", text: creditReceiptNotice(r.invoiceNumber ?? r.invoiceId, { total: r.total, paymentMethod: receiptPaymentMethod(r) }).title };
 }

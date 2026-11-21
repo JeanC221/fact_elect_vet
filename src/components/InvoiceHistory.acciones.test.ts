@@ -109,36 +109,59 @@ describe("InvoiceHistory — estado de la DIAN (H-04)", () => {
   });
 });
 
-describe("InvoiceHistory — aviso de recibo pendiente (compacto, se oculta como el motivo)", () => {
+describe("InvoiceHistory — recibo de abono en la fila (botones junto al ojo)", () => {
   const credit = (id: string, extra: Partial<InvoiceHistoryEntry> = {}) => entry(id, { documentKind: "invoice", paymentMode: "credito", invoiceNumber: `FV-${id}`, ...extra });
-  const notice = () => host.querySelector('[data-testid="credit-receipt-notice"]');
-  it("sale abierto, de una línea: título, «Copiar número» y «Recibo hecho»; sin instrucciones ni «Abrir Siigo Nube»", () => {
+  const btns = (id: string) => labels(row(id));
+  const click = (id: string, text: string) => act(() => { [...row(id).querySelectorAll("button")].find((b) => b.textContent === text)!.click(); });
+  it("factura aceptada a crédito sin recibo: «Copiar número» y «Recibo hecho» a la izquierda de «Ver»; sin caja bajo la fila", () => {
     render([credit("1")], { onConfirmReceipt: async () => true });
-    expect(notice()).not.toBeNull();
-    expect(notice()!.textContent).toContain("Recibo de abono pendiente · FV-1");
-    expect(notice()!.textContent).not.toContain("Recibo de caja");
-    expect(notice()!.textContent).not.toContain("Abrir Siigo Nube");
-    expect([...notice()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Copiar número", "Recibo hecho"]);
+    expect(btns("1")).toEqual(["Copiar número", "Recibo hecho", "Ver lo que se envió", "Descargar PDF", "Más acciones"]);
+    expect(host.querySelector('[data-testid="credit-receipt-notice"]')).toBeNull();
+    expect(row("1").textContent).toContain("Recibo de abono pendiente · FV-1");
+    expect(row("1").textContent).not.toContain("Abrir Siigo Nube");
+    expect(row("1").textContent).not.toContain("Recibo de caja");
   });
-  it("«Ocultar recibo pendiente» lo esconde y «Ver recibo pendiente» lo vuelve a mostrar", () => {
+  it("sin acción de confirmar (celular, solo lectura): solo «Copiar número»", () => {
     render([credit("1")]);
-    const toggle = () => [...host.querySelectorAll("button")].find((b) => /recibo pendiente$/.test(b.textContent ?? ""))!;
-    expect(toggle().textContent).toBe("Ocultar recibo pendiente");
-    act(() => toggle().click());
-    expect(notice()).toBeNull();
-    expect(toggle().textContent).toBe("Ver recibo pendiente");
-    act(() => toggle().click());
-    expect(notice()).not.toBeNull();
+    expect(btns("1").slice(0, 2)).toEqual(["Copiar número", "Ver lo que se envió"]);
   });
-  it("con el recibo hecho queda la nota fija y ya no hay botón de ocultar", () => {
-    render([credit("1", { receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })]);
-    expect(host.textContent).toContain("Recibo de abono hecho");
-    expect(host.textContent).not.toContain("recibo pendiente");
+  it("esperando respuesta a crédito: la línea de pendiente sí, los botones todavía no (salen al aceptarla)", () => {
+    render([credit("1", { status: "Draft" })], { onConfirmReceipt: async () => true });
+    expect(row("1").textContent).toContain("Recibo de abono pendiente");
+    expect(btns("1")).not.toContain("Recibo hecho");
+    expect(btns("1")).not.toContain("Copiar número");
   });
-  it("«Recibo hecho» pregunta en la misma línea", () => {
+  it("contado, nota crédito, anulada o rechazada: nada de recibo", () => {
+    render([entry("C", { documentKind: "invoice", paymentMode: "contado" }), credit("N", { documentKind: "credit_note" }), credit("A", { status: "Annulled" }), credit("R", { status: "Rejected" })], { onConfirmReceipt: async () => true });
+    for (const id of ["C", "N", "A", "R"]) { expect(btns(id)).not.toContain("Recibo hecho"); expect(row(id).textContent).not.toContain("Recibo de abono"); }
+  });
+  it("«Recibo hecho» pregunta y ocupa toda la celda; «Cancelar» vuelve", () => {
     render([credit("1")], { onConfirmReceipt: async () => true });
-    act(() => [...notice()!.querySelectorAll("button")].find((b) => b.textContent === "Recibo hecho")!.click());
-    expect(notice()!.textContent).toContain("¿Ya hizo en Siigo Nube el recibo de abono a la FV-1, por el total?");
-    expect([...notice()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sí, ya lo hice", "Cancelar"]);
+    click("1", "Recibo hecho");
+    expect(row("1").textContent).toContain("¿Ya hizo en Siigo Nube el recibo de abono a la FV-1, por el total?");
+    expect(btns("1")).toEqual(["Sí, ya lo hice", "Cancelar"]);
+    click("1", "Cancelar");
+    expect(btns("1")).toContain("Recibo hecho");
+  });
+  it("«Sí, ya lo hice» llama a la confirmación de esa factura; si el servidor no lo guarda, vuelve a preguntar", async () => {
+    const onConfirmReceipt = vi.fn(async () => false);
+    render([credit("1")], { onConfirmReceipt });
+    click("1", "Recibo hecho");
+    await act(async () => { [...row("1").querySelectorAll("button")].find((b) => b.textContent === "Sí, ya lo hice")!.click(); });
+    expect(onConfirmReceipt).toHaveBeenCalledWith("1");
+    expect(btns("1")).toEqual(["Sí, ya lo hice", "Cancelar"]);
+  });
+  it("con el recibo hecho: nota con la fecha y sin botones de recibo", () => {
+    render([credit("1", { receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })], { onConfirmReceipt: async () => true });
+    expect(row("1").textContent).toContain("Recibo de abono hecho · 06/10/2026");
+    expect(btns("1")).toEqual(["Ver lo que se envió", "Descargar PDF", "Más acciones"]);
+  });
+  it("«Copiar número» copia el número de factura y avisa «Copiado»", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render([credit("1")], { onConfirmReceipt: async () => true });
+    await act(async () => { [...row("1").querySelectorAll("button")].find((b) => b.textContent === "Copiar número")!.click(); });
+    expect(writeText).toHaveBeenCalledWith("FV-1");
+    expect(btns("1")[0]).toBe("Copiado");
   });
 });

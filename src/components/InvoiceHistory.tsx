@@ -13,10 +13,10 @@ import { SortableHeader } from "./SortableHeader";
 import type { SortState } from "@/mappers/tableSort";
 import { Pagination } from "./Pagination";
 import { Alert } from "@/components/ui/Alert";
-import { CreditReceiptAlert } from "@/components/CreditModeParts";
+import { ReceiptRowActions } from "@/components/ReceiptRowActions";
 import { ReceiptsPendingTable } from "@/components/ReceiptsPendingTable";
 import { RejectionReason } from "@/components/RejectionReason";
-import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptPaymentMethod } from "@/mappers/receiptsPending";
+import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptStateNote } from "@/mappers/receiptsPending";
 import { creditModeBlockView } from "@/mappers/creditModeView";
 import { StaffName } from "@/components/StaffBadge";
 import { Button } from "@/components/ui/Button";
@@ -142,9 +142,9 @@ const LINK = "mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:u
 
 /**
  * Estado en la DIAN de un documento: insignia, «Ver motivo» y, desde H-04, la línea que dice qué pasó y qué sigue («Esperando respuesta»,
- * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receipt`: el aviso de abono de una factura a crédito, que se oculta y se muestra igual que el motivo.
+ * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receiptNote`: la línea del recibo de abono de una factura a crédito (pendiente u hecho).
  */
-function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receipt }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receipt?: { open: boolean; onToggle: (id: string) => void } }) {
+function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receiptNote }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receiptNote?: StateNote | null }) {
   const showReason = r.status === "Rejected" && !!r.dianErrors;
   return (
     <>
@@ -155,11 +155,7 @@ function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receipt }: {
         </button>
       )}
       {noteLine(dianPendingNote(r, now) ?? rejectionNote(r, reasonOpen))}
-      {receipt && (
-        <button type="button" onClick={() => receipt.onToggle(r.invoiceId)} aria-expanded={receipt.open} className={LINK}>
-          {receipt.open ? "Ocultar recibo pendiente" : "Ver recibo pendiente"}
-        </button>
-      )}
+      {noteLine(receiptNote ?? null)}
     </>
   );
 }
@@ -321,15 +317,6 @@ export function InvoiceHistory({
       return next;
     });
 
-  // Same for the credit receipt reminder (open by default; it only matters until someone presses «Recibo hecho»).
-  const [closedReceipts, setClosedReceipts] = useState<ReadonlySet<string>>(new Set());
-  const toggleReceipt = (id: string) =>
-    setClosedReceipts((cur) => {
-      const next = new Set(cur);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-
   // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
@@ -443,15 +430,14 @@ export function InvoiceHistory({
                 const canAnnul = r.status === "Accepted" && !creditNote && !!onAnnul;
                 // P4/A2 · T9 — a credit (or unknown-mode) invoice is not annulled from the app: the server refuses it (T4), the button says so first.
                 const creditBlock = canAnnul ? creditModeBlockView(r.paymentMode) : null;
-                const receiptOpen = r.paymentMode === "credito" && !creditNote && (r.status === "Accepted" || r.status === "Draft");
-                const receiptPending = receiptOpen && !r.receiptConfirmedAt;
-                const receiptShown = receiptOpen && (!receiptPending || !closedReceipts.has(r.invoiceId));
+                // Accepted credit invoice whose receipt is not marked yet: «Copiar número» and «Recibo hecho» beside «Ver» (a Draft one gets them when the DIAN accepts it).
+                const receiptButtons = r.status === "Accepted" && isReceiptPending(r);
                 const more: MoreItem[] = [
                   ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
                   ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, disabled: creditBlock !== null, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
                 ];
                 return [
-                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen || receiptOpen ? "" : "border-b border-grid-line"}`}>
+                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
@@ -477,23 +463,23 @@ export function InvoiceHistory({
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>
                     <td className={TD}>
-                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptPending ? { open: receiptShown, onToggle: toggleReceipt } : undefined} />
+                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receiptNote={receiptStateNote(r)} />
                     </td>
                     <td className={`${TD} text-right ${STICKY_ACTIONS}`}>
-                      <div className="flex items-center justify-end gap-1">
-                        <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
-                        <MoreActionsMenu items={more} label="Más acciones" />
-                      </div>
+                      {(() => {
+                        const buttons = (
+                          <>
+                            <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
+                            <MoreActionsMenu items={more} label="Más acciones" />
+                          </>
+                        );
+                        return receiptButtons
+                          ? <ReceiptRowActions invoiceNumber={r.invoiceNumber ?? r.invoiceId} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
+                          : <div className="flex items-center justify-end gap-1">{buttons}</div>;
+                      })()}
                       {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
                     </td>
                   </tr>,
-                  receiptShown && (
-                    <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
-                      <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
-                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} total={r.total} paymentMethod={receiptPaymentMethod(r)} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />
-                      </td>
-                    </tr>
-                  ),
                   reasonOpen && (
                     <tr key={`${r.invoiceId}-motivo`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
