@@ -35,6 +35,7 @@ function queueOf(invoices: ProvetInvoiceRaw[], rows: ProvetInvoiceRowRaw[], emit
     now: new Date("2026-09-22T17:00:00Z"),
     windowStart: new Date("2026-08-23T00:00:00Z"),
     alertBusinessDays: 3,
+    invoicePaymentModes: new Map(emitted.map((k) => [`GUID-${k}`, "contado"])),
   };
   return { input, queue: buildCreditNoteQueue(input) };
 }

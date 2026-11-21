@@ -8,11 +8,11 @@ import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 function item(id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem {
   return {
     provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
-    lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", ...extra,
+    lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...extra,
   };
 }
 function data(items: CreditNoteQueueItem[]): CreditNoteQueueResponse {
-  return { items, meta: { alertBusinessDays: 3, overdue: items.filter((i) => i.alert === "overdue").length } };
+  return { items, meta: { alertBusinessDays: 3, overdue: items.filter((i) => i.alert === "overdue").length, currentPaymentMode: "contado" } };
 }
 const NOOP = { onRefresh: () => {}, onEmit: () => {} };
 function html(props: Record<string, unknown>): string {

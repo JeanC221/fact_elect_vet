@@ -29,13 +29,14 @@ const item = (over: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => (
   detectedAt: "2026-09-18T15:00:00Z",
   businessDaysPending: 2,
   alert: "pending",
+  invoicePaymentMode: "contado",
   ...over,
 });
 
 describe("NC2 — outside_app en el esquema del cliente", () => {
   const raw = (state: string) => ({
     items: [{ ...item({ state: state as never, siigoInvoiceId: null, totalCents: null, lines: [] }) }],
-    meta: { alertBusinessDays: 3, overdue: 0 },
+    meta: { alertBusinessDays: 3, overdue: 0, currentPaymentMode: "contado" },
   });
   it("acepta outside_app y rechaza un estado desconocido", () => {
     expect(parseCreditNoteQueueResponse(raw("outside_app"))?.items[0].state).toBe("outside_app");
@@ -48,19 +49,37 @@ describe("NC2 — outside_app en el esquema del cliente", () => {
 
 describe("parseCreditNoteQueueResponse", () => {
   it("accepts the route's shape", () => {
-    const parsed = parseCreditNoteQueueResponse({ items: [item()], meta: { alertBusinessDays: 3, overdue: 0 } });
+    const parsed = parseCreditNoteQueueResponse({ items: [item()], meta: { alertBusinessDays: 3, overdue: 0, currentPaymentMode: "contado" } });
     expect(parsed?.items).toHaveLength(1);
     expect(parsed?.meta.alertBusinessDays).toBe(3);
   });
 
   it("task 4.10 — accepts a `rejected` item (an unknown state would blank the whole panel)", () => {
-    const parsed = parseCreditNoteQueueResponse({ items: [item({ state: "rejected" })], meta: { alertBusinessDays: 3, overdue: 0 } });
+    const parsed = parseCreditNoteQueueResponse({ items: [item({ state: "rejected" })], meta: { alertBusinessDays: 3, overdue: 0, currentPaymentMode: "contado" } });
     expect(parsed?.items[0].state).toBe("rejected");
   });
 
   it("returns null on an unexpected body — never an empty list that reads as 'nothing pending'", () => {
     expect(parseCreditNoteQueueResponse({ items: "nope" })).toBeNull();
     expect(parseCreditNoteQueueResponse(null)).toBeNull();
+  });
+});
+
+describe("NP2 — el modo de pago en el esquema del cliente", () => {
+  const meta = { alertBusinessDays: 3, overdue: 0, currentPaymentMode: "credito" };
+  it("acepta contado, credito, unknown y null por fila, y el modo del selector en meta", () => {
+    for (const m of ["contado", "credito", "unknown", null] as const) {
+      expect(parseCreditNoteQueueResponse({ items: [item({ invoicePaymentMode: m })], meta })?.items[0].invoicePaymentMode).toBe(m);
+    }
+    expect(parseCreditNoteQueueResponse({ items: [], meta })?.meta.currentPaymentMode).toBe("credito");
+  });
+  it("sin el modo de la fila o del selector, o con un valor inventado → null (nunca se supone contado)", () => {
+    const { invoicePaymentMode: _drop, ...noMode } = item();
+    void _drop;
+    expect(parseCreditNoteQueueResponse({ items: [noMode], meta })).toBeNull();
+    expect(parseCreditNoteQueueResponse({ items: [item({ invoicePaymentMode: "CONTADO" as never })], meta })).toBeNull();
+    expect(parseCreditNoteQueueResponse({ items: [], meta: { alertBusinessDays: 3, overdue: 0 } })).toBeNull();
+    expect(parseCreditNoteQueueResponse({ items: [], meta: { ...meta, currentPaymentMode: "unknown" } })).toBeNull();
   });
 });
 

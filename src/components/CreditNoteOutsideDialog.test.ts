@@ -6,7 +6,7 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 
 const item: CreditNoteQueueItem = {
   provetCreditNoteId: "29394", consultationId: "17150", documentKey: "11260011579", originKind: "consultation", state: "outside_app", message: "x", siigoInvoiceId: null,
-  totalCents: 7_280_000, lines: [], suggestedReason: null, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 4, alert: "overdue",
+  totalCents: 7_280_000, lines: [], suggestedReason: null, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 4, alert: "overdue", invoicePaymentMode: null,
 };
 const html = (over: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(CreditNoteOutsideDialog, { item, siigoNumber: "", onSiigoNumberChange: () => {}, busy: false, error: null, onConfirm: () => {}, onCancel: () => {}, ...over }));

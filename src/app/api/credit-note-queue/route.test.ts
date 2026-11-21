@@ -13,6 +13,10 @@ vi.mock("@/services/creditNoteClaims", async () => {
 });
 
 vi.mock("@/services/creditNoteOutsideMarks", () => ({ listOutsideMarkedIds: vi.fn() }));
+vi.mock("@/services/invoicePaymentModes", async () => {
+  const actual = await vi.importActual<typeof import("@/services/invoicePaymentModes")>("@/services/invoicePaymentModes");
+  return { ...actual, readInvoicePaymentModes: vi.fn(), readCurrentInvoicePaymentMode: vi.fn() };
+});
 vi.mock("@/services/billingStartStore", async () => {
   const actual = await vi.importActual<typeof import("@/services/billingStartStore")>("@/services/billingStartStore");
   return { ...actual, readBillingStart: vi.fn() };
@@ -24,6 +28,7 @@ import { alertBusinessDays } from "@/mappers/creditNoteQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { listOutsideMarkedIds } from "@/services/creditNoteOutsideMarks";
+import { readInvoicePaymentModes, readCurrentInvoicePaymentMode, InvoicePaymentModesUnavailableError } from "@/services/invoicePaymentModes";
 import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
@@ -108,6 +113,8 @@ beforeEach(() => {
   queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: KEY, status: "emitted", invoice_id: "GUID-50" }] });
   vi.mocked(listCreditNoteClaims).mockResolvedValue([]);
   vi.mocked(listOutsideMarkedIds).mockResolvedValue([]);
+  vi.mocked(readInvoicePaymentModes).mockResolvedValue(new Map([["GUID-50", "contado"]]));
+  vi.mocked(readCurrentInvoicePaymentMode).mockResolvedValue("contado");
   vi.mocked(readBillingStart).mockResolvedValue({ billingStartAt: null, updatedAt: "2026-01-01T00:00:00.000Z", updatedByName: null });
   vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
 });
@@ -201,6 +208,62 @@ describe("GET /api/credit-note-queue", () => {
     const res = await get();
     expect(res.status).toBe(502);
     expect((await res.json()).error.code).toBe("request_failed");
+  });
+});
+
+describe("GET /api/credit-note-queue — NP2: el modo de pago lo lee el servidor", () => {
+  it("cada fila lleva el modo guardado de su factura y meta el del selector; solo se leen las facturas de la cola", async () => {
+    vi.mocked(readCurrentInvoicePaymentMode).mockResolvedValue("credito");
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    const json = await (await get()).json();
+    expect(json.items[0]).toMatchObject({ state: "ready", invoicePaymentMode: "contado" });
+    expect(json.meta).toMatchObject({ currentPaymentMode: "credito" });
+    expect(vi.mocked(readInvoicePaymentModes).mock.calls).toEqual([[["GUID-50"]]]);
+  });
+
+  it("factura a crédito lista y marcada → outsideMarked y fuera de meta.overdue", async () => {
+    process.env.CREDIT_NOTE_ALERT_BUSINESS_DAYS = "1";
+    const OLD_NC = provetInvoiceRawSchema.parse({ ...NC, invoice_date: new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString() });
+    vi.mocked(readInvoicePaymentModes).mockResolvedValue(new Map([["GUID-50", "credito"]]));
+    vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
+    fakeTenant([ORIGINAL, OTHER, OLD_NC]);
+    const json = await (await get()).json();
+    expect(json.items[0]).toMatchObject({ state: "ready", invoicePaymentMode: "credito", outsideMarked: true, alert: "overdue" });
+    expect(json.meta.overdue).toBe(0);
+  });
+
+  it("factura de contado lista y marcada → la marca se ignora (lo que diga el navegador no cuenta)", async () => {
+    vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    const item = (await (await get()).json()).items[0];
+    expect(item).toMatchObject({ state: "ready", invoicePaymentMode: "contado" });
+    expect(item.outsideMarked).toBeUndefined();
+  });
+
+  it("sin fila en invoices → «unknown»: la marca cierra (decisión 2), nunca se toma como contado", async () => {
+    vi.mocked(readInvoicePaymentModes).mockResolvedValue(new Map());
+    vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    expect((await (await get()).json()).items[0]).toMatchObject({ invoicePaymentMode: "unknown", outsideMarked: true });
+  });
+
+  it("lectura de los modos caída → 503 en español, nunca «contado»", async () => {
+    vi.mocked(readInvoicePaymentModes).mockRejectedValue(new InvoicePaymentModesUnavailableError(new Error("connection terminated")));
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    const res = await get();
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe("storage_unavailable");
+    expect(body.error.message).toMatch(/forma de pago/);
+    expect(JSON.stringify(body)).not.toContain("connection terminated");
+  });
+
+  it("selector ilegible → 503 antes de leer Provet", async () => {
+    vi.mocked(readCurrentInvoicePaymentMode).mockRejectedValue(new InvoicePaymentModesUnavailableError(new Error("null mode")));
+    const calls = fakeTenant([ORIGINAL, OTHER, NC]);
+    const res = await get();
+    expect(res.status).toBe(503);
+    expect(calls).toHaveLength(0);
   });
 });
 

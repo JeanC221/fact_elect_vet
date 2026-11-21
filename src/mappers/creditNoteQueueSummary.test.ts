@@ -11,7 +11,7 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 
 const item = (over: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => ({
   provetCreditNoteId: "1", consultationId: "7", documentKey: "11260011579", originKind: "consultation", state: "ready", message: "Lista para emitir.",
-  siigoInvoiceId: "G", totalCents: 100, lines: [], suggestedReason: 1, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 1, alert: "pending", ...over,
+  siigoInvoiceId: "G", totalCents: 100, lines: [], suggestedReason: 1, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...over,
 });
 
 describe("#7 · fecha límite = el día hábil en que la alerta se pone vencida", () => {

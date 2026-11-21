@@ -48,6 +48,7 @@ function input(invoices: ProvetInvoiceRaw[]): CreditNoteQueueInput {
     creditNoteClaims: [],
     now: new Date("2026-09-22T17:00:00Z"),
     windowStart: new Date("2026-08-23T00:00:00Z"),
+    invoicePaymentModes: new Map([["GUID-50", "contado"], ["GUID-51", "contado"]]),
     alertBusinessDays: 3,
   };
 }

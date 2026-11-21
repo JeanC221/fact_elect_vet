@@ -7,10 +7,10 @@ import { creditModeBlockView } from "@/mappers/creditModeView";
 
 const item = (id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => ({
   provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
-  lines: [], suggestedReason: 1, detectedAt: "2026-11-12T10:00:00Z", businessDaysPending: 1, alert: "pending", ...extra,
+  lines: [], suggestedReason: 1, detectedAt: "2026-11-12T10:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...extra,
 });
 const html = (items: CreditNoteQueueItem[], context: (i: CreditNoteQueueItem) => Record<string, unknown>) => renderToStaticMarkup(createElement(CreditNoteQueuePanel, {
-  data: { items, meta: { alertBusinessDays: 3, overdue: 0 } }, isLoading: false, loadError: null, onRefresh: () => {}, onEmit: () => {}, context,
+  data: { items, meta: { alertBusinessDays: 3, overdue: 0, currentPaymentMode: "contado" } }, isLoading: false, loadError: null, onRefresh: () => {}, onEmit: () => {}, context,
 }));
 const emitButton = (m: string) => m.match(/<button[^>]*>Emitir nota crédito<\/button>/g) ?? [];
 

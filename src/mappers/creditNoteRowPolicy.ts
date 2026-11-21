@@ -75,3 +75,20 @@ export function creditNoteRowPolicy(input: CreditNoteRowPolicyInput): CreditNote
     note: state === "ready" ? block.creditNote : block.annulShort,
   };
 }
+
+/**
+ * NP2 — the server half: stamps each row with its invoice's stored mode (`null` where the mode does not apply) and
+ * sets `outsideMarked` only where the policy closes the row. `modes` is what the server read from `invoices`, never
+ * the browser; a missing id is `unknown` (decision 2), never `contado`.
+ */
+export function applyRowPolicy(
+  item: Omit<CreditNoteQueueItem, "invoicePaymentMode" | "outsideMarked">,
+  markedIds: ReadonlySet<string>,
+  modes: ReadonlyMap<string, unknown>,
+): CreditNoteQueueItem {
+  const invoicePaymentMode = MODE_STATES.has(item.state)
+    ? normalizeInvoicePaymentMode(item.siigoInvoiceId === null ? null : modes.get(item.siigoInvoiceId))
+    : null;
+  const { closedByMark } = creditNoteRowPolicy({ ...item, invoicePaymentMode, outsideMarked: markedIds.has(item.provetCreditNoteId) });
+  return { ...item, invoicePaymentMode, ...(closedByMark ? { outsideMarked: true } : {}) };
+}

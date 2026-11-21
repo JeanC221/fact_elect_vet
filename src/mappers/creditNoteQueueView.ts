@@ -35,13 +35,20 @@ const itemSchema = z.object({
   detectedAt: z.string().nullable(),
   originalDate: z.string().nullable().optional(),
   outsideMarked: z.boolean().optional(),
+  /** NP2 — required: an absent mode is unreadable, never «contado». */
+  invoicePaymentMode: z.enum(["contado", "credito", "unknown"]).nullable(),
   businessDaysPending: z.number().int().nullable(),
   alert: z.enum(["pending", "overdue"]),
 });
 
 const responseSchema = z.object({
   items: z.array(itemSchema),
-  meta: z.object({ alertBusinessDays: z.number().int().positive(), overdue: z.number().int().nonnegative() }),
+  meta: z.object({
+    alertBusinessDays: z.number().int().positive(),
+    overdue: z.number().int().nonnegative(),
+    /** NP2 — today's selector (`catalog_mapping.invoice_payment_mode`): the tab's framing only, never a row's rule. */
+    currentPaymentMode: z.enum(["contado", "credito"]),
+  }),
 });
 
 export type CreditNoteQueueResponse = z.infer<typeof responseSchema>;

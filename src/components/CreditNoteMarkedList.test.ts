@@ -6,7 +6,7 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 
 const item = (id: string): CreditNoteQueueItem => ({
   provetCreditNoteId: id, consultationId: "17150", documentKey: "11260011579", originKind: "consultation", state: "outside_app", message: "x", siigoInvoiceId: null,
-  totalCents: 7_280_000, lines: [], suggestedReason: null, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 4, alert: "overdue", outsideMarked: true,
+  totalCents: 7_280_000, lines: [], suggestedReason: null, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 4, alert: "overdue", outsideMarked: true, invoicePaymentMode: null,
 });
 const html = (props: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(CreditNoteMarkedList, { items: [item("29394")], ctx: () => ({ client: "MARIA", patient: "KIARA" }), onUnmark: () => {}, busyId: null, ...props }));
