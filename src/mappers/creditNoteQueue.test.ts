@@ -122,6 +122,27 @@ describe("buildCreditNoteQueue — states", () => {
     });
   });
 
+  describe("#2 — «Ya la hice en Siigo»: una marca solo saca filas outside_app", () => {
+    const START = new Date("2026-09-10T00:00:00Z");
+    const before = inv({ ...ORIGINAL, invoice_date: "2026-09-05T10:00:00-05:00" });
+    const base = { invoiceClaims: [], billingStart: START };
+    it("outside_app marcada → no aparece; sin marca o con otra marca → aparece", () => {
+      expect(buildCreditNoteQueue(input({ ...base, invoices: [before, nc(-100)], outsideMarkedIds: ["60"] }))).toEqual([]);
+      expect(only(input({ ...base, invoices: [before, nc(-100)], outsideMarkedIds: ["61"] })).state).toBe("outside_app");
+      expect(only(input({ ...base, invoices: [before, nc(-100)] })).state).toBe("outside_app");
+    });
+    it("una marca nunca oculta una fila que la app sí puede emitir ni una que espera la factura", () => {
+      expect(only(input({ outsideMarkedIds: ["60"] })).state).toBe("ready");
+      expect(only(input({ invoiceClaims: [], outsideMarkedIds: ["60"] })).state).toBe("needs_invoice");
+    });
+  });
+
+  it("#5 — la fecha de la factura original viaja en la fila (instante ISO) o es null si Provet no la da legible", () => {
+    const dated = inv({ ...ORIGINAL, invoice_date: "2026-09-05T10:00:00-05:00" });
+    expect(only(input({ invoices: [dated, nc(-100)] })).originalDate).toBe("2026-09-05T15:00:00.000Z");
+    expect(only(input()).originalDate).toBeNull();
+  });
+
   it("§8.2: FULL reversal and no invoice emitted → excluded (no sale, nothing to emit)", () => {
     expect(buildCreditNoteQueue(input({ invoiceClaims: [], invoices: [ORIGINAL, nc(-300)], rows: FULL_ROWS }))).toEqual([]);
   });

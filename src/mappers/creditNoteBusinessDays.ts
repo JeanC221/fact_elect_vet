@@ -4,7 +4,7 @@ const COLOMBIA_OFFSET_MS = 5 * 60 * 60 * 1000; // UTC-5, no DST
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Whole Bogotá calendar day index (days since epoch) of an instant. */
-const bogotaDay = (d: Date): number => Math.floor((d.getTime() - COLOMBIA_OFFSET_MS) / DAY_MS);
+export const bogotaDay = (d: Date): number => Math.floor((d.getTime() - COLOMBIA_OFFSET_MS) / DAY_MS);
 
 /**
  * Mon–Fri days strictly after `from`'s Bogotá day, up to and including
@@ -22,4 +22,20 @@ export function businessDaysElapsed(from: Date, to: Date): number {
     if (weekday !== 0 && weekday !== 6) count++;
   }
   return count;
+}
+
+/**
+ * #7 — the Bogotá day (as Bogotá midnight) on which `businessDaysElapsed(from, day)` first reaches `threshold`: the day
+ * a pending credit note turns `overdue`. Same Mon–Fri rule and the same no-holidays choice as above, so the date shown
+ * never disagrees with the alert.
+ */
+export function businessDayDeadline(from: Date, threshold: number): Date {
+  if (!Number.isInteger(threshold) || threshold < 1) throw new RangeError("El plazo en días hábiles debe ser un entero positivo.");
+  let day = bogotaDay(from);
+  for (let count = 0; count < threshold; ) {
+    day++;
+    const weekday = (day + 4) % 7;
+    if (weekday !== 0 && weekday !== 6) count++;
+  }
+  return new Date(day * DAY_MS + COLOMBIA_OFFSET_MS);
 }

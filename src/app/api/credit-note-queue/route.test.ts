@@ -12,6 +12,7 @@ vi.mock("@/services/creditNoteClaims", async () => {
   return { ...actual, listCreditNoteClaims: vi.fn() };
 });
 
+vi.mock("@/services/creditNoteOutsideMarks", () => ({ listOutsideMarkedIds: vi.fn() }));
 vi.mock("@/services/billingStartStore", async () => {
   const actual = await vi.importActual<typeof import("@/services/billingStartStore")>("@/services/billingStartStore");
   return { ...actual, readBillingStart: vi.fn() };
@@ -22,6 +23,7 @@ import { readBillingStart, BillingStartStoreError } from "@/services/billingStar
 import { alertBusinessDays } from "@/mappers/creditNoteQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
+import { listOutsideMarkedIds } from "@/services/creditNoteOutsideMarks";
 import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
@@ -105,6 +107,7 @@ beforeEach(() => {
   process.env.PROVET_BASE_URL = B;
   queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: KEY, status: "emitted", invoice_id: "GUID-50" }] });
   vi.mocked(listCreditNoteClaims).mockResolvedValue([]);
+  vi.mocked(listOutsideMarkedIds).mockResolvedValue([]);
   vi.mocked(readBillingStart).mockResolvedValue({ billingStartAt: null, updatedAt: "2026-01-01T00:00:00.000Z", updatedByName: null });
   vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
 });
@@ -215,6 +218,33 @@ describe("GET /api/credit-note-queue — NC2: fecha de inicio (outside_app)", ()
     const json = await (await get()).json();
     expect(json.items[0]).toMatchObject({ provetCreditNoteId: "60", state: "outside_app" });
     expect(json.items[0].message).toContain("Haga la nota crédito allí");
+  });
+
+  it("«Ya la hice en Siigo»: una outside_app marcada sale de la cola y de meta.overdue", async () => {
+    noClaims();
+    vi.mocked(readBillingStart).mockResolvedValue(saved(START));
+    vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
+    fakeTenant([BEFORE, NC]);
+    const json = await (await get()).json();
+    expect(json.items).toEqual([]);
+    expect(json.meta.overdue).toBe(0);
+  });
+
+  it("una marca no oculta una fila lista: sigue en la cola", async () => {
+    vi.mocked(readBillingStart).mockResolvedValue(saved(START));
+    vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
+    fakeTenant([BEFORE, NC]);
+    expect((await (await get()).json()).items[0].state).toBe("ready");
+  });
+
+  it("tabla de marcas ilegible → 503 en español, nunca «sin marcas»", async () => {
+    vi.mocked(listOutsideMarkedIds).mockRejectedValue(new Error('relation "credit_note_outside_marks" does not exist'));
+    fakeTenant([BEFORE, NC]);
+    const res = await get();
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe("storage_unavailable");
+    expect(JSON.stringify(body)).not.toContain("does not exist");
   });
 
   it("no start saved → needs_invoice, as before", async () => {

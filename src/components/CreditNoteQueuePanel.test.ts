@@ -28,7 +28,7 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Carlos Gómez Ficticio · Luna");
     expect(m).toContain("#47731");
     expect(m).toContain("FE-1-2160");
-    expect(m).toContain("1 por emitir");
+    expect(m).toContain("1 lista para emitir");
     expect(m).toContain("Emitir nota crédito");
   });
 
@@ -49,9 +49,10 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
 
   it("vencida: cuenta en el encabezado y la insignia del plazo es roja con ícono", () => {
     const m = html({ data: data([item("1", { alert: "overdue", businessDaysPending: 7 }), item("2")]) });
-    expect(m).toContain("2 por emitir");
     expect(m).toContain("1 vencida");
+    expect(m).toContain("2 listas para emitir");
     expect(m).toContain("text-status-rejected-text");
+    expect(m).toContain("shadow-[inset_3px_0_0_theme(colors.danger.DEFAULT)]"); // #1: la fila vencida se marca
   });
 
   it("devolución total: insignia info, sin «Emitir», con enlace a la factura", () => {
@@ -68,19 +69,52 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Ir a la cola");
   });
 
-  it("NC3 · anterior al inicio: «Hacer en Siigo Nube», tono neutro, mensaje y ningún botón", () => {
+  it("NC3 + #1/#6 · anterior al inicio: «Hacer en Siigo Nube», nota corta, «Abrir en Siigo Nube» y sin emitir", () => {
     const msg = "La factura de la consulta #47741 es anterior al inicio de la app (se facturó en Siigo Nube). Haga la nota crédito allí.";
     const out = item("7741", { state: "outside_app", message: msg, siigoInvoiceId: null, alert: "overdue", businessDaysPending: 5 });
     const m = html({ data: data([out]), onGoToQueue: () => {}, onGoToInvoice: () => {} });
     expect(creditNoteBadgeTone(out)).toBe("neutral");
     expect(m).toContain("Hacer en Siigo Nube");
-    expect(m).toContain(msg);
+    expect(m).toContain("Se facturó antes de usar la app.");
+    expect(m).not.toContain(msg); // la frase larga ya no va en la fila
     expect(m).toContain("1 vencida");
+    expect(m).toContain("1 para hacer en Siigo Nube");
     expect(m).not.toContain("Falta la factura");
     expect(m).not.toContain("Ir a la cola");
     expect(m).not.toContain("Ir a la factura");
     expect(m).not.toContain("Emitir nota crédito");
-    expect(m.slice(m.indexOf("<tbody"))).not.toContain("<button");
+    expect(m).toMatch(/<a href="https:\/\/siigonube\.siigo\.com\/" target="_blank" rel="noopener noreferrer"[^>]*>Abrir en Siigo Nube/);
+    expect(m.slice(m.indexOf("<tbody"))).not.toContain("<button"); // sin onMarkOutside no se ofrece «Ya la hice»
+  });
+
+  it("#2 · «Ya la hice en Siigo» solo en outside_app y solo con el manejador", () => {
+    const out = item("7741", { state: "outside_app", siigoInvoiceId: null });
+    expect(html({ data: data([out]), onMarkOutside: () => {} })).toContain("Ya la hice en Siigo");
+    for (const state of ["ready", "needs_invoice", "invoice_blocked", "full_reversal", "invalid", "unknown"] as const) {
+      expect(html({ data: data([item("9", { state })]), onMarkOutside: () => {} })).not.toContain("Ya la hice en Siigo");
+    }
+  });
+
+  it("#4 · el encabezado separa lo que hay que hacer (ya no «N por emitir»)", () => {
+    const m = html({ data: data([item("1", { state: "needs_invoice", alert: "overdue" }), item("2", { state: "outside_app" })]) });
+    for (const t of ["1 vencida", "0 listas para emitir", "1 espera la factura", "1 para hacer en Siigo Nube"]) expect(m).toContain(t);
+    expect(m).not.toContain("por emitir");
+  });
+
+  it("#7 · la fecha límite bajo el plazo", () => {
+    const m = html({ data: data([item("1", { detectedAt: "2026-11-12T15:00:00Z", alert: "overdue", businessDaysPending: 5 })]) });
+    expect(m).toMatch(/Venció mar 17-nov|Vence hoy/);
+  });
+
+  it("#5 · la fecha de la factura original junto al tipo", () => {
+    expect(html({ data: data([item("1", { originalDate: "2026-11-12T15:00:00Z" })]) })).toContain("Consulta · 12-nov-2026");
+    expect(html({ data: data([item("1", { originalDate: null })]) })).not.toContain("·  ");
+  });
+
+  it("#9 · «Actualizado hace X» solo con una carga confirmada y sin error", () => {
+    expect(html({ data: data([item("1")]), loadedAt: Date.now() - 125_000 })).toMatch(/Actualizado hace 2 min/);
+    expect(html({ data: data([item("1")]), loadedAt: null })).not.toContain("Actualizado hace");
+    expect(html({ loadError: "x", loadedAt: Date.now() })).not.toContain("Actualizado hace");
   });
 
   it("sin cliente conocido muestra «—», no un hueco", () => {

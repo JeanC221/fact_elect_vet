@@ -14,6 +14,8 @@ import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
 import { queueRowKind } from "@/components/QueueCells";
 import { CreditNoteQueuePanel, type CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
+import { CreditNoteOutsideDialog } from "@/components/CreditNoteOutsideDialog";
+import { useCreditNoteOutsideMark } from "@/hooks/useCreditNoteOutsideMark";
 import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
 import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
@@ -126,6 +128,7 @@ export default function HomePage() {
   const [cnQueue, setCnQueue] = useState<CreditNoteQueueResponse | null>(null);
   const [cnLoading, setCnLoading] = useState(true);
   const [cnLoadError, setCnLoadError] = useState<string | null>(null);
+  const [cnLoadedAt, setCnLoadedAt] = useState<number | null>(null);
   const [cnTarget, setCnTarget] = useState<CreditNoteQueueItem | null>(null);
   const [cnSubmitting, setCnSubmitting] = useState(false);
   const [cnError, setCnError] = useState<CreditNoteErrorView | null>(null);
@@ -150,6 +153,7 @@ export default function HomePage() {
         return;
       }
       setCnQueue(parsed);
+      setCnLoadedAt(Date.now());
     } catch {
       setCnQueue(null);
       setCnLoadError("Error de red al consultar las notas crédito pendientes.");
@@ -210,6 +214,8 @@ export default function HomePage() {
   // H-10: every toast declares its tone. Success/info close by themselves (5 s, inside `Toast`); warn/err wait for the user.
   const showToast = useCallback((title: string, tone: ToastTone = "ok", detail?: string) => setToast({ tone, title, detail }), []);
   const dismissToast = useCallback(() => setToast(null), []);
+  // «Ya la hice en Siigo»: the row leaves the credit-note queue only after the server confirmed the mark, then the queue is read again.
+  const outsideMark = useCreditNoteOutsideMark({ reload: () => void loadCreditNoteQueue(), showToast });
   // L-10: tras cambiar la contraseña, /settings/password redirige a «/?aviso=clave»; se muestra una vez y se limpia la URL.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("aviso") !== "clave") return;
@@ -606,7 +612,7 @@ export default function HomePage() {
           <ConsultationQueue rows={awaitingVerdict ? [] : queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading || awaitingVerdict} disableActions={disableActions || awaitingVerdict} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={isConnectionNotice(queueFetchError) ? lastOkAt : null} connectionIssue={isConnectionNotice(queueFetchError)} />
         )}
         {tab === "creditNotes" && (
-          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
+          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} onMarkOutside={outsideMark.open} loadedAt={cnLoadedAt} />
         )}
         {tab === "history" && (
           <InvoiceHistory onGoToQueue={() => setTab("queue")} entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} />
@@ -618,6 +624,7 @@ export default function HomePage() {
           onConfirm={(names) => { if (externalMatch) { if (externalMatch.target.origin === "drawer") void handleSubmit(externalMatch.values, names); else resendDirectMatch(names); } }}
           onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
+        <CreditNoteOutsideDialog item={outsideMark.target} clientPatient={outsideMark.target ? [cnRowContext(outsideMark.target).client, cnRowContext(outsideMark.target).patient].filter(Boolean).join(" · ") : undefined} siigoNumber={outsideMark.siigoNumber} onSiigoNumberChange={outsideMark.setSiigoNumber} busy={outsideMark.busy} error={outsideMark.error} onConfirm={() => void outsideMark.confirm()} onCancel={outsideMark.close} />
         {!readOnly && <CreditNoteModal row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
         {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />

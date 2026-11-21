@@ -33,6 +33,7 @@ const itemSchema = z.object({
   lines: z.array(lineSchema),
   suggestedReason: z.number().int().nullable(),
   detectedAt: z.string().nullable(),
+  originalDate: z.string().nullable().optional(),
   businessDaysPending: z.number().int().nullable(),
   alert: z.enum(["pending", "overdue"]),
 });
