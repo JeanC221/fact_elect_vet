@@ -31,7 +31,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 3. Pulse **Facturar**.
 
 **Si algo sale mal**
-- Una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo para ver el motivo.
+- Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.
 - En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.
 - Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.
 

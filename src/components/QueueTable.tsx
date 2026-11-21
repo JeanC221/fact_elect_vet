@@ -45,8 +45,17 @@ const TH = TH_CLASS.replace("text-[13px]", TEXT_SIZE);
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
 const LG_ONLY = "hidden lg:table-cell";
 const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
+/**
+ * Anchos de columna: los mismos en TODAS las vistas y con cualquier filtro, para que la tabla se quede quieta al cambiarlos (antes el ancho
+ * salía del contenido de las filas visibles y las columnas saltaban). Cada uno cubre lo más ancho que puede traer su celda (el chip «Venta de
+ * mostrador», «Sin finalizar en Provet», «Facturar + Revisar y facturar + ⋯»), así que ninguna fila lo agranda; el sobrante se reparte parejo.
+ */
+const COL = { id: "w-[190px]", client: "w-[220px]", doc: "w-[130px]", patient: "w-[150px]", total: "w-[150px]", pay: "w-[120px]", date: "w-[150px]", state: "w-[240px]", action: "w-[270px]" } as const;
+
 /** Documento en su propia columna desde 1280 px; antes va bajo el nombre. */
 const XL_ONLY = "hidden xl:table-cell";
+const XL_COL = "hidden xl:table-column";
+const LG_COL = "hidden lg:table-column";
 
 /** «16:20 Ayer» en una sola línea (la hora en negrita, el día relativo), o «—» cuando no hay fecha. `now` solo lo fijan las pruebas. */
 export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet", now }: { date: Date | null; missingTitle?: string; now?: Date }) {
@@ -60,6 +69,18 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
   const columns = 5 + (showPayment ? 1 : 0) + (full ? 3 : 2);
   return (
     <table className={`w-full border-collapse ${TEXT_SIZE}`}>
+      {/* En «Otras» (`compact`) no hay Estado: el ojo ocupa los dos últimos huecos (colSpan 2) y las demás columnas no se mueven. */}
+      <colgroup>
+        <col className={COL.id} />
+        <col className={COL.client} />
+        <col className={`${COL.doc} ${XL_COL}`} />
+        <col className={`${COL.patient} ${LG_COL}`} />
+        <col className={COL.total} />
+        {showPayment && <col className={`${COL.pay} ${LG_COL}`} />}
+        <col className={`${COL.date} ${compact ? "" : LG_COL}`} />
+        <col className={COL.state} />
+        <col className={COL.action} />
+      </colgroup>
       <thead className={THEAD_CLASS}>
         <tr className={THEAD_ROW_CLASS}>
           <SortableHeader label="Factura" column="id" sort={sort} onSort={onSort} className={`${TH} ${W.id}`} />
@@ -71,7 +92,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
           {compact && <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={onSort} align="center" className={`${TH} text-center`} />}
           {full && <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={onSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />}
           {full && <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>}
-          <th className={`${TH} ${W.action}`}><span className="sr-only">Acción</span></th>
+          <th colSpan={compact ? 2 : undefined} className={`${TH} ${W.action}`}><span className="sr-only">Acción</span></th>
         </tr>
       </thead>
       {loading ? (
@@ -107,7 +128,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
                   {compact && <td className={`${TD} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>}
                   {full && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>}
                   {full && <td className={TD}>{(!eyeOnly || rowStateFacets(row, unmappedByRow).length > 0) && <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />}</td>}
-                  <td className={`${TD} ${W.action} text-center`}>
+                  <td colSpan={compact ? 2 : undefined} className={`${TD} ${W.action} ${compact ? "text-right" : "text-center"}`}>
                     {eyeOnly ? <QueueViewButton id={row.id} onView={onView} /> : <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={onReview} dismiss />}
                   </td>
                 </tr>
