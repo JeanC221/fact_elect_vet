@@ -80,7 +80,7 @@ Catálogo completo de mensajes de error traducidos: `services/errorTranslator.ts
 | Estado en la DIAN | **Aceptada** (verde) · **Esperando respuesta** (= «Draft»: enviada, la DIAN no ha contestado; «consultada hace…») · **Rechazada** (rojo, con «Mensaje de la DIAN (textual)» y «Qué hacer») · **Anulada** (gris). Un estado desconocido de Siigo se guarda como «Esperando respuesta» (`invoiceHistory.ts:181`) |
 | «Ver lo que se envió» | Cajón de solo lectura con cliente, pago y CUFE. Documentos viejos: sin detalle del formulario |
 | PDF / XML | PDF siempre; XML solo si está Aceptada y es factura |
-| «Preguntar a la DIAN» | Solo facturas «Esperando» o «Rechazadas» con envío pedido. Máx. 1 vez por minuto por documento. La app también pregunta sola a los 5 min, 15 min, 1 h, 6 h, 24 h y 48 h; a las 72 h deja de preguntar sola |
+| «Preguntar a la DIAN» | **Retirado de la pantalla el 2026-11-21** (Jean). La ruta `POST /api/invoices/[id]/dian-status` sigue en el servidor. La app pregunta sola a los 5 min, 15 min, 1 h, 6 h, 24 h y 48 h; a las 72 h deja de preguntar sola |
 | «Anular» | Solo facturas Aceptadas con CUFE. Abre la anulación (§2.4). No existe en celular |
 | Alerta global «N facturas rechazadas por la DIAN» | Cuenta **todo** documento Rechazado, **incluidas notas crédito**, aunque el texto diga «facturas» (`invoiceHistoryRead.ts:132`) |
 | Actualización | Cada 20 s si la pestaña está visible |

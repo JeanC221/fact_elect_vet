@@ -27,7 +27,7 @@ describe("Historial: filtro «Recibos por hacer» (Plan O · O9, R-03/R-04)", ()
     expect(m).not.toContain("Ningún documento coincide");
   });
 
-  it("tabla propia: factura, cliente, abonar, forma real, emitida, y los dos botones por fila; suma arriba", () => {
+  it("tabla propia: factura, cliente, abonar, forma real, emitida, y «Recibo hecho» por fila; suma arriba", () => {
     const rows = [entry("2190"), entry("2188", { paymentMethod: "Tarjeta débito", formSnapshot: { name: "María Pérez Prueba", identificationNumber: "1045678901", paidAmount: 85000 } as never })];
     const m = html(rows, { status: "Receipts", receipts: { count: 2, total: 227500 }, onConfirmReceipt: async () => true });
     for (const h of ["Factura", "Cliente", "Paciente", "Abonar", "Forma real del pago", "Emitida"]) expect(m).toContain(h);
@@ -36,7 +36,7 @@ describe("Historial: filtro «Recibos por hacer» (Plan O · O9, R-03/R-04)", ()
     expect(m).toContain("Tarjeta débito");
     expect(m).toContain("17/11/26 10:42");
     expect(m).toContain("$227.500 por abonar en 2 facturas.");
-    expect((m.match(/Abrir Siigo Nube ↗/g) ?? []).length).toBe(2);
+    expect(m).not.toContain("Abrir Siigo Nube");
     expect((m.match(/<button[^>]*>[^<]*Recibo hecho/g) ?? []).length).toBe(2);
     expect(m).not.toContain("Estado en la DIAN</th>");
   });
@@ -51,14 +51,14 @@ describe("Historial: filtro «Recibos por hacer» (Plan O · O9, R-03/R-04)", ()
     const table = html([entry("2190", { paymentMethod: "" })], { status: "Receipts", receipts: { count: 1, total: 142500 } });
     expect(table).not.toContain(">Pendiente<");
     const notice = html([entry("2190", { paymentMethod: "" })]);
-    expect(notice).toContain("Recibo de abono pendiente · FE-1-2190 · $142.500</div>");
+    expect(notice).toContain('title="Recibo de abono pendiente · FE-1-2190 · $142.500"');
     expect(notice).not.toContain("en pendiente");
   });
 
-  it("sin acción de confirmar (celular, solo lectura) no hay «Recibo hecho»; el atajo a Siigo Nube sí", () => {
+  it("sin acción de confirmar (celular, solo lectura) no hay «Recibo hecho» ni enlace a Siigo Nube", () => {
     const m = html([entry("2190")], { status: "Receipts", receipts: { count: 1, total: 142500 } });
     expect(m).not.toMatch(/<button[^>]*>[^<]*Recibo hecho/);
-    expect(m).toContain("Abrir Siigo Nube ↗");
+    expect(m).not.toContain("Abrir Siigo Nube");
   });
 
   it("una fila con el recibo ya marcado sale de la tabla sin esperar al servidor", () => {

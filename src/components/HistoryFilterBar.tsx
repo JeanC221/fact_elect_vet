@@ -9,7 +9,7 @@ import {
   HISTORY_STATUS_FILTERS,
   type HistoryStatusFilter,
 } from "@/mappers/invoiceHistory";
-import { RECEIPTS_FILTER_NAME, receiptsFilterLabel, receiptsFilterVisible, receiptsSummary } from "@/mappers/receiptsPending";
+import { RECEIPTS_DONE_FILTER_NAME, RECEIPTS_FILTER_NAME, receiptsDoneFilterLabel, receiptsDoneFilterVisible, receiptsFilterLabel, receiptsFilterVisible, receiptsSummary } from "@/mappers/receiptsPending";
 
 /** H-01: la columna se llama «Estado en la DIAN», así la etiqueta del filtro es corta. */
 export const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
@@ -19,6 +19,7 @@ export const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
   Rejected: "Rechazados",
   Annulled: "Anulados",
   Receipts: RECEIPTS_FILTER_NAME,
+  ReceiptsDone: RECEIPTS_DONE_FILTER_NAME,
 };
 
 interface HistoryFilterBarProps {
@@ -27,7 +28,7 @@ interface HistoryFilterBarProps {
   /** Conteo / estado de carga junto al título («128 documentos», «Cargando…»). */
   subtitle: ReactNode;
   /** Plan O · O9: credit invoices still waiting for their receipt, all pages. The filter exists only while there are some (or it is selected). */
-  receipts?: { count: number; total: number };
+  receipts?: { count: number; total: number; done?: number };
   onSearchChange: (value: string) => void;
   onStatusChange: (status: HistoryStatusFilter) => void;
 }
@@ -68,6 +69,7 @@ export function HistoryFilterBar({
           options={[
             ...HISTORY_STATUS_FILTERS.map((f) => ({ value: f, label: STATUS_LABELS[f] })),
             ...(receiptsFilterVisible(receipts.count, status === "Receipts") ? [{ value: "Receipts" as const, label: receiptsFilterLabel(receipts.count) }] : []),
+            ...(receiptsDoneFilterVisible(receipts.done ?? 0, status === "ReceiptsDone") ? [{ value: "ReceiptsDone" as const, label: receiptsDoneFilterLabel(receipts.done ?? 0) }] : []),
           ]}
         />
         <span className="text-[13px] text-muted">Estado en la DIAN<AyudaGlobo term="estado-dian" /></span>

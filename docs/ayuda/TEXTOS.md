@@ -63,7 +63,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 1. Busque por cliente, documento o número.
 2. Mire **Estado en la DIAN**.
 3. Pulse **Descargar PDF** o **Ver lo que se envió**.
-4. Si sigue en **Esperando respuesta**, pulse **Preguntar a la DIAN**.
+4. Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.
 
 **Si algo sale mal**
 - Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise a administración.

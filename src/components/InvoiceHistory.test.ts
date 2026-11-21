@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InvoiceHistory } from "@/components/InvoiceHistory";
-import { canCheckDian, countDianRejected, formatDianCheckedAgo, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
+import { countDianRejected, formatDianCheckedAgo, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 
 const NOW = new Date("2026-10-06T12:00:00Z");
 
@@ -48,16 +48,10 @@ describe("InvoiceHistory — DIAN state per row (11.11)", () => {
     const r = tr(html([entry("A", { status: "Accepted", dianErrors: "viejo" })]), "A");
     expect(r).not.toContain("<details");
   });
-  it("«Consultar DIAN» only for eligible rows and only with the handler", () => {
+  it("H-05: «Preguntar a la DIAN» ya no está en la fila (la app pregunta sola)", () => {
     const eligible = entry("E", { stampRequested: true, documentKind: "invoice" });
-    const noStamp = entry("N", { documentKind: "invoice" });
-    const accepted = entry("A", { status: "Accepted", stampRequested: true, documentKind: "invoice" });
-    const m = html([eligible, noStamp, accepted, rejected], { onCheckDian: () => {} });
-    expect(tr(m, "E")).toContain('aria-label="Preguntar a la DIAN"');
-    expect(tr(m, "R")).toContain('aria-label="Preguntar a la DIAN"');
-    expect(tr(m, "N")).not.toContain("Preguntar a la DIAN");
-    expect(tr(m, "A")).not.toContain("Preguntar a la DIAN");
-    expect(tr(html([eligible]), "E")).not.toContain("Preguntar a la DIAN");
+    const m = html([eligible, rejected], { onCheckDian: () => {} });
+    expect(m).not.toContain("Preguntar a la DIAN");
   });
 });
 
@@ -66,11 +60,6 @@ describe("history DIAN helpers (11.11)", () => {
     expect(countDianRejected([entry("1", { status: "Rejected" }), entry("2"), entry("3", { status: "Rejected" })])).toBe(2);
     expect(countDianRejected([])).toBe(0);
   });
-  it("canCheckDian excludes credit notes and legacy rows", () => {
-    expect(canCheckDian({ status: "Draft", stampRequested: true, documentKind: "credit_note" })).toBe(false);
-    expect(canCheckDian({ status: "Draft", stampRequested: undefined, documentKind: "invoice" })).toBe(false);
-    expect(canCheckDian({ status: "Annulled", stampRequested: true, documentKind: "invoice" })).toBe(false);
-  });
   it("formatDianCheckedAgo", () => {
     const ago = (ms: number) => formatDianCheckedAgo(new Date(NOW.getTime() - ms), NOW);
     expect(ago(10_000)).toBe("hace menos de 1 min");
@@ -78,23 +67,6 @@ describe("history DIAN helpers (11.11)", () => {
     expect(ago(3 * 3_600_000)).toBe("hace 3 h");
     expect(ago(72 * 3_600_000)).toBe("hace 3 d");
     expect(ago(-60_000)).toBe("hace menos de 1 min");
-  });
-});
-
-describe("InvoiceHistory — actions per document kind (13.8)", () => {
-  const onAnnul = () => {};
-  const accepted = (id: string, kind?: InvoiceHistoryEntry["documentKind"]) => entry(id, { status: "Accepted", cufe: "abc", documentKind: kind });
-  const xmlButton = (r: string) => r.slice(r.lastIndexOf("<button", r.indexOf('aria-label="Descargar XML"')), r.indexOf('aria-label="Descargar XML"'));
-
-  it.each(["credit_note", "partial_credit_note"] as const)("%s: no «Anular» and XML disabled", (kind) => {
-    const r = tr(html([accepted("N", kind)], { onAnnul, onDownload: () => {} }), "N");
-    expect(r).not.toContain("Anular factura");
-    expect(xmlButton(r)).toContain('disabled=""');
-  });
-  it.each([undefined, "invoice"] as const)("invoice (kind %s): «Anular» shown and XML enabled", (kind) => {
-    const r = tr(html([accepted("F", kind)], { onAnnul, onDownload: () => {} }), "F");
-    expect(r).toContain("Anular factura");
-    expect(xmlButton(r)).not.toContain('disabled=""');
   });
 });
 
@@ -114,6 +86,7 @@ describe("InvoiceHistory — server page (13.13)", () => {
   });
   it("empty without filters vs empty with a search (H-03)", () => {
     expect(html([])).toContain("Todavía no hay documentos");
+    expect(html([])).not.toContain("Por facturar"); // H-07: sin manejador no hay botón
     const m = html([], { search: "zzz", status: "Annulled" });
     expect(m).toContain("Ningún documento coincide");
     expect(m).toContain("No hay documentos anulados con «zzz».");
@@ -133,14 +106,13 @@ describe("InvoiceHistory — presentation (T14 H-01…H-06)", () => {
     expect(tr(m, "N")).toContain("− $85.000");
     expect(tr(m, "P")).not.toContain("$310.000");
   });
-  it("H-01: the document kind under the number; «Draft» reads «Esperando respuesta»; «Anular» is a labelled button", () => {
+  it("H-01: the document kind under the number; «Draft» reads «Esperando respuesta»", () => {
     const m = html([inv, cn, partial, entry("W")], { onAnnul: () => {} });
     expect(tr(m, "F")).toContain("Factura");
     expect(tr(m, "N")).toContain("Nota crédito");
     expect(tr(m, "P")).toContain("Nota crédito parcial");
     expect(tr(m, "W")).toContain("Esperando respuesta");
     expect(m).not.toContain("Borrador");
-    expect(tr(m, "F")).toMatch(/>Anular<\/button>/);
   });
   it("H-01: the filter reads «Esperando respuesta» and the count says «documentos»", () => {
     const m = html([inv]);

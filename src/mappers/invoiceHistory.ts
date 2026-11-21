@@ -149,17 +149,6 @@ export interface InvoiceHistoryRow {
   annulledByName?: string;
 }
 
-/**
- * Task 11.11 — rows the manual «Consultar DIAN» applies to: an invoice whose
- * stamp was requested and that the DIAN has not settled (same predicate as the
- * refresh candidates, `dianStatusStore.ts`).
- */
-export function canCheckDian(
-  r: Pick<InvoiceHistoryRow, "status" | "stampRequested" | "documentKind">,
-): boolean {
-  return r.stampRequested === true && r.documentKind === "invoice" && (r.status === "Draft" || r.status === "Rejected");
-}
-
 /** Task 11.11 — «N facturas rechazadas por la DIAN» banner count (from the loaded history, 0 requests). */
 export function countDianRejected(entries: ReadonlyArray<Pick<InvoiceHistoryEntry, "status">>): number {
   return entries.filter((e) => e.status === "Rejected").length;
@@ -175,8 +164,8 @@ export function formatDianCheckedAgo(checkedAt: Date, now: Date): string {
   return `hace ${Math.floor(h / 24)} d`;
 }
 
-/** Filter tabs of the history view: DIAN statuses + «Receipts» (Plan O · O9: credit invoices still waiting for their receipt). */
-export type HistoryStatusFilter = "All" | InvoiceStatus | "Receipts";
+/** Filter tabs of the history view: DIAN statuses + «Receipts» (Plan O · O9: credit invoices still waiting for their receipt) + «ReceiptsDone» (the ones whose receipt is marked). */
+export type HistoryStatusFilter = "All" | InvoiceStatus | "Receipts" | "ReceiptsDone";
 export const HISTORY_STATUS_FILTERS: HistoryStatusFilter[] = [
   "All",
   "Accepted",
@@ -194,6 +183,15 @@ export function mapSiigoInvoiceStatus(raw: string): InvoiceStatus {
     : "Draft";
 }
 
+/**
+ * The number a document shows in the Historial: the full name Siigo gives it («FV-3-19861», «NC-1-322»: prefix + consecutive), which is what
+ * Siigo Nube shows and `GET /v1/…?name=` finds; the bare consecutive only when the response carries no name; nothing otherwise (the table
+ * then falls back to the id).
+ */
+export function siigoDocumentNumber(r: { name?: string; number?: number }): string | undefined {
+  return r.name ?? (r.number !== undefined ? String(r.number) : undefined);
+}
+
 /** Pure factory: build a persisted entry from a Siigo response + consultation link. */
 export function toInvoiceHistoryEntry(
   response: SiigoInvoiceResponse,
@@ -205,7 +203,7 @@ export function toInvoiceHistoryEntry(
 ): InvoiceHistoryEntry {
   return {
     invoiceId: response.id,
-    invoiceNumber: response.number !== undefined ? String(response.number) : response.name,
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe,
     status: mapSiigoInvoiceStatus(response.status),
     consultationId,
@@ -267,6 +265,9 @@ export interface AnnulmentResponse {
   id: string;
   cufe?: string;
   status?: string;
+  /** Siigo's `name` («NC-1-322») and consecutive `number`, for the number the table shows. */
+  name?: string;
+  number?: number;
 }
 
 /** `observations` of an invoice a full credit note voided (also task 11.9's late acceptance). */
@@ -289,6 +290,7 @@ export function buildAnnulmentHistory(
   const creditNoteStatus = mapSiigoInvoiceStatus(response.status ?? "Draft");
   const creditNoteEntry: InvoiceHistoryEntry = {
     invoiceId: response.id,
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe ?? "",
     status: creditNoteStatus,
     consultationId: target.consultationId,
@@ -321,6 +323,8 @@ export interface PartialCreditNoteResponse {
   id: string;
   cufe?: string;
   status?: string;
+  name?: string;
+  number?: number;
 }
 
 /**
@@ -335,6 +339,7 @@ export function buildPartialCreditNoteEntry(
 ): InvoiceHistoryEntry {
   return {
     invoiceId: response.id,
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe ?? "",
     status: mapSiigoInvoiceStatus(response.status ?? "Draft"),
     consultationId: target.consultationId,

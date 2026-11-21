@@ -1,5 +1,6 @@
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
+import { creditReceiptNotice, receiptDoneNote } from "@/mappers/creditModeView";
 
 /**
  * Plan O · O9 (mockup `docs/ui/mockups/18-recibos.html`, R-03/R-04) — the «Recibos por hacer» view of the Historial:
@@ -46,4 +47,30 @@ export function formatReceiptIssued(at: Date): string {
   const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Bogota" }).formatToParts(new Date(at));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
+}
+
+export const RECEIPTS_DONE_FILTER_NAME = "Recibos hechos";
+export const receiptsDoneFilterLabel = (count: number): string => `${RECEIPTS_DONE_FILTER_NAME} (${count})`;
+/** Like «Recibos por hacer»: it exists only while there are some, unless it is the selected one. */
+export const receiptsDoneFilterVisible = (count: number, selected: boolean): boolean => count > 0 || selected;
+
+/** «19/11/26» in Colombia time (UTC-5), never the browser's zone. */
+function shortDay(at: Date): string {
+  const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Bogota" }).formatToParts(new Date(at));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")}`;
+}
+
+export interface ReceiptChip { tone: "warn" | "info"; text: string; title: string }
+
+/**
+ * The receipt state beside the DIAN badge of a credit invoice's row (Jean, 2026-11-21): «Recibo pendiente» (amber) until someone presses
+ * «Recibo hecho», then «Recibo hecho · fecha» (blue, not green: green is the DIAN's «Aceptada»). `null` for anything that is not a credit
+ * invoice waiting for or holding a receipt (same criterion as `isReceiptPending`). The amount and the real form of payment go in the title.
+ */
+export function receiptChip(r: Pick<InvoiceHistoryRow, "paymentMode" | "documentKind" | "status" | "receiptConfirmedAt" | "paymentMethod" | "total" | "invoiceNumber" | "invoiceId">): ReceiptChip | null {
+  const credit = r.paymentMode === "credito" && r.documentKind !== "credit_note" && r.documentKind !== "partial_credit_note" && (r.status === "Accepted" || r.status === "Draft");
+  if (!credit) return null;
+  if (r.receiptConfirmedAt) return { tone: "info", text: `Recibo hecho · ${shortDay(r.receiptConfirmedAt)}`, title: receiptDoneNote(r.receiptConfirmedAt) };
+  return { tone: "warn", text: "Recibo pendiente", title: creditReceiptNotice(r.invoiceNumber ?? r.invoiceId, { total: r.total, paymentMethod: receiptPaymentMethod(r) }).title };
 }

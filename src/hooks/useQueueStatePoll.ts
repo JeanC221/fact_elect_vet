@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { apiRequest } from "@/services/apiClient";
 import { getTabId } from "./deviceIdStorage";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
-import { QUEUE_DISMISSAL_EVENT } from "@/mappers/queueDismissClient";
+import { needsFullRefresh, QUEUE_DISMISSAL_EVENT } from "@/mappers/queueDismissClient";
 import { OPEN_ROW_POLL_MS, PAGE_POLL_MS, parseQueueStateResponse, pollIds, queueStatePollUrl } from "@/mappers/queueStatePoll";
 
 /** The verified states of `ids`, or null when the read failed, was `unavailable` or classified nothing. */
@@ -26,6 +26,8 @@ interface UseQueueStatePollOptions {
   /** The queue tab is the one on screen. The open row is polled regardless. */
   pageEnabled: boolean;
   onStates: (states: ReadonlyMap<string, QueueStateWire>) => void;
+  /** Full Provet poll now: used when the light read could not give the state of a row just saved (`needsFullRefresh`). */
+  onFullRefresh?: () => void;
 }
 
 /**
@@ -37,11 +39,11 @@ interface UseQueueStatePollOptions {
  * the Provet poll owns the error banner and the «Sin verificar» state. One request per kind at a time, so a slow
  * database never stacks a second one on top.
  */
-export function useQueueStatePoll({ openId, pageIds, pageEnabled, onStates }: UseQueueStatePollOptions): void {
-  const latest = useRef({ openId, pageIds, pageEnabled, onStates });
+export function useQueueStatePoll({ openId, pageIds, pageEnabled, onStates, onFullRefresh }: UseQueueStatePollOptions): void {
+  const latest = useRef({ openId, pageIds, pageEnabled, onStates, onFullRefresh });
   useEffect(() => {
-    latest.current = { openId, pageIds, pageEnabled, onStates };
-  }, [openId, pageIds, pageEnabled, onStates]);
+    latest.current = { openId, pageIds, pageEnabled, onStates, onFullRefresh };
+  }, [openId, pageIds, pageEnabled, onStates, onFullRefresh]);
   const busy = useRef({ open: false, page: false });
 
   useEffect(() => {
@@ -79,7 +81,10 @@ export function useQueueStatePoll({ openId, pageIds, pageEnabled, onStates }: Us
     const onChanged = (e: Event) => {
       const id = (e as CustomEvent<{ id?: unknown }>).detail?.id;
       if (typeof id !== "string") return;
-      void readStates([id]).then((states) => { if (states) latest.current.onStates(states); });
+      void readStates([id]).then((states) => {
+        if (states) latest.current.onStates(states);
+        if (needsFullRefresh(id, states)) latest.current.onFullRefresh?.();
+      });
     };
     window.addEventListener(QUEUE_DISMISSAL_EVENT, onChanged);
     return () => window.removeEventListener(QUEUE_DISMISSAL_EVENT, onChanged);

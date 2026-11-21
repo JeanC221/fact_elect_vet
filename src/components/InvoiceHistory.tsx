@@ -4,25 +4,28 @@ import { createPortal } from "react-dom";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { Ban, Check, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
+import { Ban, Check, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, Receipt, RefreshCw, Search } from "lucide-react";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { StatusBadge } from "./StatusBadge";
+import { dianPendingNote, rejectionNote, type StateNote } from "@/mappers/dianStateNote";
+import { Badge } from "@/components/ui/Badge";
 import { HistoryFilterBar, STATUS_LABELS } from "./HistoryFilterBar";
 import { SortableHeader } from "./SortableHeader";
 import type { SortState } from "@/mappers/tableSort";
 import { Pagination } from "./Pagination";
 import { Alert } from "@/components/ui/Alert";
-import { CreditReceiptAlert } from "@/components/CreditModeParts";
+import { ReceiptRowActions } from "@/components/ReceiptRowActions";
 import { ReceiptsPendingTable } from "@/components/ReceiptsPendingTable";
 import { RejectionReason } from "@/components/RejectionReason";
-import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptPaymentMethod } from "@/mappers/receiptsPending";
+import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptChip, type ReceiptChip } from "@/mappers/receiptsPending";
+import { paymentModeLabel } from "@/mappers/paymentMode";
 import { creditModeBlockView } from "@/mappers/creditModeView";
 import { StaffName } from "@/components/StaffBadge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
-  buildInvoiceHistory, canCheckDian, formatDianCheckedAgo,
+  buildInvoiceHistory, formatDianCheckedAgo,
   type HistoryStatusFilter,
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
@@ -86,11 +89,11 @@ interface InvoiceHistoryProps {
   onDownload?: (invoiceId: string, format: "pdf" | "xml") => void;
   onAnnul?: (invoiceId: string) => void;
   onViewSnapshot?: (row: InvoiceHistoryRow) => void;
+  /** H-07: «Ir a Por facturar» in the empty state (absent = no button). */
+  onGoToQueue?: () => void;
   /** Manual DIAN status check (11.12). Without it the «Consultar DIAN» button is not shown. */
-  onCheckDian?: (invoiceId: string) => void;
   /** P4/A2 «Recibo hecho»: `true` when the server saved the mark. Absent = no button (phone, read-only). */
   onConfirmReceipt?: (invoiceId: string) => Promise<boolean>;
-  busyDianCheck?: string | null;
   /** Injectable clock for «hace N min» (tests). */
   now?: Date;
 }
@@ -99,6 +102,9 @@ interface InvoiceHistoryProps {
 export function isCreditNoteKind(kind: InvoiceHistoryRow["documentKind"]): boolean {
   return kind === "credit_note" || kind === "partial_credit_note";
 }
+
+/** «Pago»: cómo se emitió la factura (A crédito / De contado / Sin confirmar); una nota crédito no tiene modo: «—». */
+const modeText = (r: Pick<InvoiceHistoryRow, "documentKind" | "paymentMode">): string => (isCreditNoteKind(r.documentKind) ? "—" : paymentModeLabel(r.paymentMode).text);
 
 /** H-01: lo que el documento es, debajo del número («Factura», «Nota crédito», «Nota crédito parcial»). */
 export function documentKindLabel(kind: InvoiceHistoryRow["documentKind"]): string {
@@ -128,6 +134,7 @@ export function historyTotalText(r: Pick<InvoiceHistoryRow, "total" | "documentK
 export function noMatchText(status: HistoryStatusFilter, search: string): string {
   const q = search.trim();
   if (status === "Receipts") return q ? `No hay recibos por hacer con «${q}».` : "No hay recibos por hacer.";
+  if (status === "ReceiptsDone") return q ? `No hay recibos hechos con «${q}».` : "Todavía no hay recibos hechos.";
   const byStatus = status !== "All";
   const label = STATUS_LABELS[status].toLowerCase();
   if (byStatus && q) return `No hay documentos ${label} con «${q}».`;
@@ -135,23 +142,28 @@ export function noMatchText(status: HistoryStatusFilter, search: string): string
   return `No hay documentos con «${q}».`;
 }
 
-/** Estado en la DIAN de un documento + «Ver motivo» + «consultada hace…». Una sola fuente para la tabla y las tarjetas. */
-function HistoryStatusContent({ r, reasonOpen, onToggleReason, checkedAgo }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; checkedAgo: string | null }) {
+const NOTE_TONE = { muted: "text-muted", warn: "font-semibold text-status-draft-text", err: "text-status-rejected-text" } as const;
+const noteLine = (n: StateNote | null) => n && <div className={`mt-0.5 max-w-[360px] whitespace-normal text-xs ${NOTE_TONE[n.tone]}`}>{n.text}</div>;
+const LINK = "mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline";
+
+/**
+ * Estado en la DIAN de un documento: insignia, «Ver motivo» y, desde H-04, la línea que dice qué pasó y qué sigue («Esperando respuesta»,
+ * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receipt`: el estado del recibo de abono de una factura a crédito (pendiente u hecho), junto a la insignia de la DIAN.
+ */
+function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receipt }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receipt?: ReceiptChip | null }) {
   const showReason = r.status === "Rejected" && !!r.dianErrors;
   return (
     <>
-      <StatusBadge status={r.status} />
+      <div className="flex flex-wrap items-center gap-1">
+        <StatusBadge status={r.status} />
+        {receipt && <Badge tone={receipt.tone} title={receipt.title} icon={<Receipt className="h-3 w-3" aria-hidden="true" />}>{receipt.text}</Badge>}
+      </div>
       {showReason && (
-        <button
-          type="button"
-          onClick={() => onToggleReason(r.invoiceId)}
-          aria-expanded={reasonOpen}
-          className="mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline"
-        >
+        <button type="button" onClick={() => onToggleReason(r.invoiceId)} aria-expanded={reasonOpen} className={LINK}>
           {reasonOpen ? "Ocultar motivo" : "Ver motivo y qué hacer"}
         </button>
       )}
-      {r.status === "Draft" && checkedAgo && <div className={NOTE}>consultada {checkedAgo}</div>}
+      {noteLine(dianPendingNote(r, now) ?? rejectionNote(r, reasonOpen))}
     </>
   );
 }
@@ -165,8 +177,9 @@ function ViewAndPdfButtons({ r, busyRow, busyDownload, onViewSnapshot, onDownloa
           <Eye className="h-4 w-4" aria-hidden="true" />
         </Button>
       )}
-      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
+      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9 lg:w-auto lg:px-2" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
         {busyRow && busyDownload?.format === "pdf" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}
+        <span className="hidden text-[13px] lg:inline" aria-hidden="true">PDF</span>
       </Button>
     </>
   );
@@ -175,7 +188,7 @@ function ViewAndPdfButtons({ r, busyRow, busyDownload, onViewSnapshot, onDownloa
 interface MoreItem { key: string; label: string; icon: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
 /**
- * T16 (R-05b): «⋯ Más acciones» para la tablet (< 1024 px), donde cinco botones no caben junto al estado. Solo lista lo que aplica
+ * T16 (R-05b) + H-05: «⋯ Más acciones» en todos los anchos: «Ver» y «PDF» quedan a la vista y lo demás (XML, «Anular») va aquí. Solo lista lo que aplica
  * y llama a los mismos manejadores de la fila; no tiene lógica de descarga ni de anulación propia. Menú con teclado: flechas, Esc,
  * y el foco vuelve a «⋯».
  */
@@ -228,7 +241,7 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
         ref={trigger}
         variant="icon"
         size="sm"
-        className="max-lg:h-9 max-lg:w-9 lg:hidden"
+        className="max-lg:h-9 max-lg:w-9"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -298,9 +311,8 @@ export function InvoiceHistory({
   onDownload,
   onAnnul,
   onViewSnapshot,
-  onCheckDian,
   onConfirmReceipt,
-  busyDianCheck = null,
+  onGoToQueue,
   now,
 }: InvoiceHistoryProps) {
   const slice = useMemo(() => buildInvoiceHistory(entries, rows), [entries, rows]);
@@ -313,7 +325,7 @@ export function InvoiceHistory({
       return next;
     });
 
-  // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML ni «Preguntar a la DIAN».
+  // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
   const initialLoading = isLoading && slice.length === 0;
@@ -384,8 +396,8 @@ export function InvoiceHistory({
                     <span className="whitespace-nowrap font-medium tabular-nums text-slate-text">{historyTotalText(r)}</span>
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
-                  <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, r.paymentMethod, formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
-                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} /></div>
+                  <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, modeText(r), formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
+                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptChip(r)} /></div>
                   {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
                   <div className="-ml-1 flex items-center gap-1">
                     <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
@@ -404,7 +416,7 @@ export function InvoiceHistory({
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={`${TH} text-right`} align="right" />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
+              <SortableHeader label="Pago" column="paymentMode" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
               <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
               <th className={`${TH} ${XL_ONLY}`}>Emitida por</th>
               <th className={`${TH} ${XL_ONLY}`}>Anulada por</th>
@@ -424,17 +436,16 @@ export function InvoiceHistory({
                 const checkedAgo = r.dianCheckedAt ? formatDianCheckedAgo(r.dianCheckedAt, now ?? new Date()) : null;
                 const canXml = r.status === "Accepted" && !creditNote;
                 const canAnnul = r.status === "Accepted" && !creditNote && !!onAnnul;
-                const canDian = !!onCheckDian && canCheckDian(r);
                 // P4/A2 · T9 — a credit (or unknown-mode) invoice is not annulled from the app: the server refuses it (T4), the button says so first.
                 const creditBlock = canAnnul ? creditModeBlockView(r.paymentMode) : null;
-                const receiptOpen = r.paymentMode === "credito" && !creditNote && (r.status === "Accepted" || r.status === "Draft");
+                // Accepted credit invoice whose receipt is not marked yet: «Copiar número» and «Recibo hecho» beside «Ver» (a Draft one gets them when the DIAN accepts it).
+                const receiptButtons = r.status === "Accepted" && isReceiptPending(r);
                 const more: MoreItem[] = [
                   ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
-                  ...(canDian ? [{ key: "dian", label: "Preguntar a la DIAN", icon: <RefreshCw className="h-4 w-4" aria-hidden="true" />, disabled: busyDianCheck === r.invoiceId, onSelect: () => onCheckDian?.(r.invoiceId) }] : []),
                   ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, disabled: creditBlock !== null, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
                 ];
                 return [
-                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen || receiptOpen ? "" : "border-b border-grid-line"}`}>
+                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
@@ -453,48 +464,30 @@ export function InvoiceHistory({
                       title={r.documentKind === "partial_credit_note" ? "El valor de esta nota crédito parcial está en Siigo Nube." : undefined}
                     >
                       {historyTotalText(r)}
-                      <div className={`${XL_NOTE} text-right`}>{r.paymentMethod}</div>
+                      <div className={`${XL_NOTE} text-right`}>{modeText(r)}</div>
                     </td>
-                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.paymentMethod}</td>
+                    <td className={`${TD} ${XL_ONLY} ${paymentModeLabel(r.paymentMode).known || creditNote ? "text-slate-text" : "text-muted"}`} title={!creditNote && !paymentModeLabel(r.paymentMode).known ? "No se pudo confirmar cómo se emitió esta factura." : undefined}>{modeText(r)}</td>
                     <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>
                     <td className={TD}>
-                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} />
+                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptChip(r)} />
                     </td>
                     <td className={`${TD} text-right ${STICKY_ACTIONS}`}>
-                      <div className="flex items-center justify-end gap-1">
-                        <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
-                        <MoreActionsMenu items={more} label="Más acciones" />
-                        <div className="hidden items-center gap-1 lg:flex">
-                          <Button variant="icon" size="sm" disabled={busyRow || r.status !== "Accepted" || creditNote} onClick={() => onDownload?.(r.invoiceId, "xml")} aria-label="Descargar XML" title={creditNote ? "El XML de la nota crédito no está disponible" : r.status === "Accepted" ? "Descargar XML" : "El XML está disponible solo después de que la DIAN acepte el documento"}>
-                            {busyRow && busyDownload?.format === "xml" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Code className="h-4 w-4" aria-hidden="true" />}
-                          </Button>
-                          {canDian && (
-                            <Button variant="icon" size="sm" disabled={busyDianCheck === r.invoiceId} onClick={() => onCheckDian?.(r.invoiceId)} aria-label="Preguntar a la DIAN" title="Preguntar a la DIAN cómo va este documento">
-                              {busyDianCheck === r.invoiceId ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                            </Button>
-                          )}
-                          {canAnnul && (
-                            <>
-                              <span className="mx-1 h-5 w-px bg-grid-line" aria-hidden="true" />
-                              <Button variant="ghost" size="sm" disabled={creditBlock !== null} onClick={() => onAnnul?.(r.invoiceId)} aria-label="Anular factura" title={creditBlock?.annul ?? "Anular factura"} className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
-                                Anular
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
+                      {(() => {
+                        const buttons = (
+                          <>
+                            <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
+                            <MoreActionsMenu items={more} label="Más acciones" />
+                          </>
+                        );
+                        return receiptButtons
+                          ? <ReceiptRowActions invoiceNumber={r.invoiceNumber ?? r.invoiceId} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
+                          : <div className="flex items-center justify-end gap-1">{buttons}</div>;
+                      })()}
+                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
                     </td>
                   </tr>,
-                  receiptOpen && (
-                    <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
-                      <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
-                        <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} total={r.total} paymentMethod={receiptPaymentMethod(r)} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />
-                      </td>
-                    </tr>
-                  ),
                   reasonOpen && (
                     <tr key={`${r.invoiceId}-motivo`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
@@ -520,8 +513,13 @@ export function InvoiceHistory({
               {noMatchText(status, search)}
             </EmptyState>
           ) : (
-            <EmptyState icon={<FileText />} title="Todavía no hay documentos">
-              Las facturas y notas crédito que se emitan desde la app aparecen aquí.
+            <EmptyState
+              icon={<FileText />}
+              title="Todavía no hay documentos"
+              action={onGoToQueue && <Button variant="primary" size="sm" onClick={onGoToQueue}>Ir a «Por facturar»</Button>}
+            >
+              <p>Cada factura o nota crédito que emita desde esta app queda aquí, con su estado en la DIAN y su PDF.</p>
+              <p className="mt-0.5">Lo que se facture a mano en Siigo Nube no aparece en este historial.</p>
             </EmptyState>
           )
         )}

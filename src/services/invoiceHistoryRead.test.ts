@@ -9,6 +9,7 @@ const { fake } = vi.hoisted(() => ({
     rejected: 0,
     receipts: 0,
     receiptsTotal: 0,
+    receiptsDone: 0,
     failOn: null as RegExp | null,
     released: [] as unknown[],
   },
@@ -20,7 +21,7 @@ vi.mock("@/services/db", () => ({
       query: async (sql: string, params?: unknown[]) => {
         fake.log.push({ sql, params });
         if (fake.failOn?.test(sql)) throw new Error("boom");
-        if (/count\(\*\) AS total/.test(sql)) return { rows: [{ total: String(fake.total), rejected: String(fake.rejected), receipts: String(fake.receipts), receipts_total: String(fake.receiptsTotal) }] };
+        if (/count\(\*\) AS total/.test(sql)) return { rows: [{ total: String(fake.total), rejected: String(fake.rejected), receipts: String(fake.receipts), receipts_total: String(fake.receiptsTotal), receipts_done: String(fake.receiptsDone) }] };
         if (/^SELECT invoice_id/.test(sql)) return { rows: fake.pageRows };
         return { rows: [] };
       },
@@ -32,7 +33,7 @@ vi.mock("@/services/db", () => ({
 const { buildHistoryListSql, escapeLike, listInvoiceHistory, listDianView, getInvoiceHistoryEntry, HISTORY_SORT_SQL, DIAN_VIEW_LIMIT } =
   await import("./invoiceHistoryRead");
 
-const { RECEIPTS_COUNTS_SQL, RECEIPTS_PENDING_WHERE } = await import("./historyReceiptsSql");
+const { RECEIPTS_COUNTS_SQL, RECEIPTS_DONE_WHERE, RECEIPTS_PENDING_WHERE } = await import("./historyReceiptsSql");
 
 const base: InvoiceHistoryQuery = { page: 1, pageSize: 15, status: "All", q: "", sort: undefined, dir: "desc" };
 const TIE = "created_at DESC, invoice_id DESC";
@@ -67,6 +68,7 @@ beforeEach(() => {
   fake.rejected = 0;
   fake.receipts = 0;
   fake.receiptsTotal = 0;
+  fake.receiptsDone = 0;
   fake.failOn = null;
   fake.released = [];
 });
@@ -96,6 +98,16 @@ describe("buildHistoryListSql", () => {
     expect(RECEIPTS_COUNTS_SQL).toContain("AS receipts_total");
   });
 
+  it("status=ReceiptsDone: la misma población que «Recibos por hacer» pero con el recibo YA marcado; sin parámetros", () => {
+    const sql = buildHistoryListSql({ ...base, status: "ReceiptsDone" });
+    expect(sql.filterParams).toEqual([]);
+    expect(sql.pageSql).toContain(` FROM invoices WHERE ${RECEIPTS_DONE_WHERE} ORDER BY ${TIE} LIMIT $1 OFFSET $2`);
+    expect(RECEIPTS_DONE_WHERE).toBe(
+      "(payment_mode = 'credito' AND receipt_confirmed_at IS NOT NULL AND status IN ('Accepted', 'Draft') AND (document_kind IS NULL OR document_kind = 'invoice'))",
+    );
+    expect(RECEIPTS_COUNTS_SQL).toContain(`(SELECT count(*) FROM invoices WHERE ${RECEIPTS_DONE_WHERE}) AS receipts_done`);
+  });
+
   it("Receipts + búsqueda: el texto sigue viajando como parámetro", () => {
     const sql = buildHistoryListSql({ ...base, status: "Receipts", q: "ana" });
     expect(sql.filterParams).toEqual(["%ana%"]);
@@ -115,7 +127,7 @@ describe("buildHistoryListSql", () => {
     expect(HISTORY_SORT_SQL.invoiceId).toBe("coalesce(invoice_number, invoice_id)");
     expect(HISTORY_SORT_SQL.clientName).toBe("form_snapshot->>'name'");
     expect(HISTORY_SORT_SQL.patientName).toBe("patient_name");
-    expect(HISTORY_SORT_SQL.paymentMethod).toBe("payment_method");
+    expect(HISTORY_SORT_SQL.paymentMode).toBe("payment_mode");
     expect(HISTORY_SORT_SQL.emittedAt).toBe("emitted_at");
     expect(HISTORY_SORT_SQL.status).toBe("status");
     expect(HISTORY_SORT_SQL.total).toContain("(form_snapshot->>'paidAmount')::numeric");
@@ -147,8 +159,9 @@ describe("listInvoiceHistory", () => {
     fake.rejected = 3;
     fake.receipts = 4;
     fake.receiptsTotal = 537500;
+    fake.receiptsDone = 6;
     const res = await listInvoiceHistory({ ...base, page: 2 });
-    expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3, receipts: 4, receiptsTotal: 537500 }, skipped: 0 });
+    expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3, receipts: 4, receiptsTotal: 537500, receiptsDone: 6 }, skipped: 0 });
     expect(res.entries.map((e) => e.invoiceId)).toEqual(["a", "b"]);
     expect(fake.log[0].sql).toBe("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
     expect(fake.log[1].sql).toMatch(/^SET LOCAL statement_timeout = \d+$/);

@@ -145,3 +145,14 @@ export function resolveInvoicePayment(
   if (!form || form.active === false || form.due_date !== true) return { ok: false, reason: "stale" };
   return { ok: true, id, dueDate: date };
 }
+
+/**
+ * The «Pago» column of the Historial (Jean, 2026-11-21): how the invoice was EMITTED. It is the mode stored on the invoice
+ * (`invoices.payment_mode`, read from the catalog at the moment of emission), never today's catalog setting. A row without a stored mode
+ * is «Sin confirmar» (`known: false`): the app does not guess.
+ */
+export function paymentModeLabel(mode: InvoicePaymentMode | null | undefined): { text: string; known: boolean } {
+  if (mode === "credito") return { text: "A crédito", known: true };
+  if (mode === "contado") return { text: "De contado", known: true };
+  return { text: "Sin confirmar", known: false };
+}
