@@ -69,6 +69,7 @@ import { checkPayloadDocumentSeller, type SavedEmissionSettings } from "@/mapper
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
+import { assertNotDismissed, DismissalGateError, QUEUE_DISMISSAL_TIMEOUT_MS } from "@/services/queueDismissals";
 import { classifyFinalizedAt } from "@/mappers/billingCutoff";
 import { ExternalCheckUnavailableError, findExternalMatches, siigoGet } from "@/services/siigoLiveMatch";
 import { identificationTypeBySiigoCode } from "@/mappers/identificationTypes";
@@ -608,6 +609,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (mode === "production" && billingStartAt === null) {
       return NextResponse.json({ error: { code: "billing_start_missing", message: BILLING_START_MISSING_MESSAGE } }, { status: 409 });
     }
+    await assertNotDismissed(documentKey); // V3.3 — «Ya está en Siigo» ⇒ 409 before Provet, Siigo and the claim (re-checked after it)
 
     // C-12 (session 4). Independently re-derive Provet's header total BEFORE the claim and before Siigo: a
     // request refused here holds nothing, and the number compared against `payload` no longer comes from the
@@ -877,15 +879,18 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const confirmedMatches = found.map((m) => m.name);
 
     // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
-    // reconciliation still fits after it. Checked BEFORE the claim: if not
-    // even a short POST fits, nothing is sent and nothing is claimed.
-    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
+    // reconciliation (and V3.3's post-claim dismissal re-check) still fit. Checked BEFORE the claim:
+    // if not even a short POST fits, nothing is sent and nothing is claimed.
+    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs() - QUEUE_DISMISSAL_TIMEOUT_MS);
     if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) return emissionNotStartedTimeBudget();
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
     attempt = await acquireInvoiceClaim(documentKey, emissionKey, actorUserId);
     const claimed = attempt;
+    // V3.3 — re-read under the key's lock now the claim is committed: a dismissal from another PC lands first (refused
+    // here; nothing was sent, so the claim is released) or sees this claim and is refused (`dismissQueueRow`).
+    await assertNotDismissed(documentKey).catch((gateErr: unknown) => { postRefused = true; throw gateErr; });
     if (confirmedMatches.length > 0) {
       // F.8 — the person checked Siigo Nube and chose to emit anyway; one event per attempt that holds the claim.
       schedule(() =>
@@ -1075,6 +1080,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         console.error("[claims] no se pudo actualizar el claim de la consulta", attempt.consultationId, claimErr);
       }
     }
+    // V3.3 — after the release above: thrown before the claim, or after it with the claim released (never sent).
+    if (err instanceof DismissalGateError) return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status });
 
     if (err instanceof AmbiguousReconciliationError) {
       return NextResponse.json(
@@ -1099,27 +1106,12 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       console.error("[claims] factura creada (2xx) con respuesta ilegible y aún no listada:", consultationId ?? "venta de mostrador", err.postError);
       return NextResponse.json({ error: { code: "emission_created_unreadable", message: err.message } }, { status: 502 });
     }
-    if (err instanceof ReconciliationTruncatedError) {
-      // C-7. Not the same as "no lo encontré, no existe": the search gave up
-      // after MAX_RECONCILE_PAGES without reaching the end of the listing, so
-      // absence is unconfirmed. Surfaced with its own code/message rather than
-      // folded into the generic 500 so staff know NOT to just retry.
-      return NextResponse.json(
-        {
-          error: {
-            code: "reconciliation_truncated",
-            message: err.message,
-          },
-        },
-        { status: 409 },
-      );
-    }
-    if (err instanceof SiigoAuthError) {
-      return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
-        { status: 502 },
-      );
-    }
+    // C-7. Not the same as "no lo encontré, no existe": the search gave up
+    // after MAX_RECONCILE_PAGES without reaching the end of the listing, so
+    // absence is unconfirmed. Surfaced with its own code/message rather than
+    // folded into the generic 500 so staff know NOT to just retry.
+    if (err instanceof ReconciliationTruncatedError) return NextResponse.json({ error: { code: "reconciliation_truncated", message: err.message } }, { status: 409 });
+    if (err instanceof SiigoAuthError) return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Siigo." } }, { status: 502 });
     if (err instanceof SiigoApiError) {
       const status = err.status ?? 502;
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status });

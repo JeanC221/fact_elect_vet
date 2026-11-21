@@ -73,6 +73,13 @@ describe("dismissOutcome / restoreOutcome — lo que responde la ruta", () => {
     });
   });
 
+  it("V3.3 — un claim que impide descartar ⇒ 409 queue_row_claimed (el texto lo da dismissalGate)", () => {
+    expect(dismissOutcome({ blockedBy: "emitted" })).toEqual({
+      status: 409,
+      body: { error: { code: "queue_row_claimed", message: "La app ya emitió esta factura en Siigo: no se puede descartar." } },
+    });
+  });
+
   it("sin fila después de escribir ⇒ falla en voz alta (no puede pasar)", () => {
     expect(() => dismissOutcome(undefined)).toThrow();
   });

@@ -89,6 +89,7 @@ vi.mock("@/services/invoiceReconciliation", async (importOriginal) => {
 
 const { POST } = await import("./route");
 const { DELETE: adminRelease } = await import("@/app/api/invoice-claims/route");
+const { POST: dismissRoute } = await import("@/app/api/queue-dismissals/route");
 const { claimConflictMessage } = await import("@/services/invoiceClaims");
 const { fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices } = await import("@/services/provetApi");
 const { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, sessionRequest } = await import("@/test/sessionRequest");
@@ -792,5 +793,67 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
         expect(await claimCount(cid)).toBe(0);
       },
     );
+  });
+
+  /**
+   * Plan V · V3.3 — «Ya está en Siigo» (another PC) against «Emitir» on the same invoice, both through
+   * the REAL handlers and `queue_dismissals` (V3.1's SQL, applied by `createEmissionSchema`). Exactly one
+   * wins, never both: emitted ⇒ the dismissal is refused (409 queue_row_claimed); dismissed ⇒ the emission
+   * is refused (409 queue_row_dismissed) with 0 POSTs and no claim row.
+   */
+  describe("V3.3 — a dismissal and an emission race on the same invoice", () => {
+    const dismiss = (key: string) =>
+      sessionRequest("/api/queue-dismissals", EMPLOYEE_SESSION, { method: "POST", body: { documentKey: key } }).then((req) => dismissRoute(req)).then(bodyOf);
+    const activeDismissals = async (key: string) =>
+      (await pool!.query("SELECT 1 FROM queue_dismissals WHERE document_key = $1 AND restored_at IS NULL", [key])).rowCount;
+
+    it("dismissed first → the emission is 409 queue_row_dismissed in Spanish: 0 POSTs, no claim row", async () => {
+      const cid = nextConsultation();
+      expect((await dismiss(cid)).status).toBe(200);
+      const res = await emit(cid, keyFor(cid, 0)).then(bodyOf);
+      expect([res.status, res.json.error?.code]).toEqual([409, "queue_row_dismissed"]);
+      expect(res.json.error?.message).toContain("por Andrea");
+      expect(siigo.posts).toHaveLength(0);
+      expect(await claimCount(cid)).toBe(0);
+    });
+
+    it("emitted first → the dismissal is 409 queue_row_claimed and writes nothing; an annulled claim can be dismissed", async () => {
+      const cid = nextConsultation();
+      expect((await emit(cid, keyFor(cid, 0)).then(bodyOf)).status).toBe(200);
+      const refused = await dismiss(cid);
+      expect([refused.status, refused.json.error?.code]).toEqual([409, "queue_row_claimed"]);
+      expect(await activeDismissals(cid)).toBe(0);
+      await pool!.query("UPDATE invoice_claims SET status = 'annulled' WHERE consultation_id = $1", [cid]);
+      expect((await dismiss(cid)).status).toBe(200);
+      expect(await activeDismissals(cid)).toBe(1);
+    });
+
+    it.each(LATENCIES)("Siigo latency %s: 12 rounds of «Emitir» and «Ya está en Siigo» at once → exactly one wins, never both", async (_l, latency) => {
+      siigo.latencyMs = latency(3_303);
+      const jitter = seededRandom(3_303);
+      for (let round = 0; round < 12; round++) {
+        const cid = nextConsultation();
+        const postsBefore = siigo.posts.length;
+        const delay = Math.floor(jitter() * 60);
+        const [e, d] = await Promise.all([
+          emit(cid, keyFor(cid, round), round % 2 === 1).then(bodyOf),
+          new Promise((r) => setTimeout(r, delay)).then(() => dismiss(cid)),
+        ]);
+        const dismissed = await activeDismissals(cid);
+        const claim = await claimRow(cid);
+        if (e.status === 200) {
+          expect([d.status, d.json.error?.code]).toEqual([409, "queue_row_claimed"]);
+          expect(dismissed).toBe(0);
+          expect(claim).toMatchObject({ status: "emitted", invoice_id: e.json.id });
+          expect(siigo.posts.length - postsBefore).toBe(1);
+        } else {
+          expect([e.status, e.json.error?.code]).toEqual([409, "queue_row_dismissed"]);
+          expect(d.status).toBe(200);
+          expect(dismissed).toBe(1);
+          expect(claim).toBeNull();
+          expect(siigo.posts.length - postsBefore).toBe(0);
+        }
+      }
+    });
   });
 });

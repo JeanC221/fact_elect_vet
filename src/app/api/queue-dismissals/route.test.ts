@@ -118,6 +118,20 @@ describe("POST /api/queue-dismissals («Ya está en Siigo»)", () => {
     expect(audit.events).toEqual([expect.objectContaining({ event: "queue.dismiss", code: "already_dismissed", actor_user_id: FIXTURE_STAFF_IDS.admin })]);
   });
 
+  it.each(["emitted", "pending", "unknown", "annulling"])(
+    "V3.3 — claim %s en la factura ⇒ 409 queue_row_claimed en español, sin descartar; auditado como blocked",
+    async (status) => {
+      store.dismiss = { blockedBy: status };
+      const res = await post({ documentKey: KEY });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: { code: "queue_row_claimed", message: expect.stringMatching(/no se puede descartar|antes de descartarla/) } });
+      await Promise.all(audit.inflight);
+      expect(audit.events).toEqual([
+        expect.objectContaining({ event: "queue.dismiss", outcome: "blocked", code: "queue_row_claimed", http_status: 409, consultation_id: KEY }),
+      ]);
+    },
+  );
+
   it("la base no responde ⇒ 503 en español, nunca el error crudo; auditado como failed", async () => {
     store.fail = true;
     const res = await post({ documentKey: KEY });

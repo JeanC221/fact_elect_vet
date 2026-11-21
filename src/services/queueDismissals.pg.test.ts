@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest";
 import { Pool } from "pg";
+import type { DismissRow } from "@/mappers/queueDismissal";
 import { createEmissionSchema, queueDismissalsScript } from "@/test/pgRouteHarness";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
@@ -24,7 +25,9 @@ vi.mock("next/server", async (importOriginal) => ({
   },
 }));
 
-const { dismissQueueRow, restoreQueueRow } = await import("./queueDismissals");
+const { dismissQueueRow: dismissOrBlocked, restoreQueueRow, assertNotDismissed } = await import("./queueDismissals");
+/** V3.2's cases read the row; V3.3's `{ blockedBy }` (a claim) is compared whole with `toEqual`, so the narrowing is test-only. */
+const dismissQueueRow = (key: string, userId: string) => dismissOrBlocked(key, userId) as Promise<DismissRow | undefined>;
 const { readQueueState } = await import("./queueStateStore");
 const { crossQueueState } = await import("./queueStateCross");
 const { createDeadline } = await import("./httpTimeout");
@@ -116,11 +119,35 @@ describe.skipIf(!url)("queue dismissals on Postgres (V3.2)", { timeout: 60_000 }
 
   it("un claim manda sobre el descarte: una factura emitida y descartada se ve FACTURADO", async () => {
     const key = "11260000007";
+    // V3.3 refuses to dismiss an emitted invoice, so the (older) dismissal is written straight to the table.
+    await pool!.query(`INSERT INTO queue_dismissals (document_key, dismissed_by) VALUES ($1, $2)`, [key, ANDREA]);
     await pool!.query(`INSERT INTO invoice_claims (consultation_id, status, idempotency_key, invoice_id) VALUES ($1, 'emitted', 'k7', 'inv-7')`, [key]);
-    await dismissQueueRow(key, ANDREA);
     const snap = await readQueueState([key], null, createDeadline(10_000));
     expect(snap.rows.get(key)!.dismissal).toMatchObject({ name: "Andrea" });
     expect(await stateOf(key)).toMatchObject({ state: "FACTURADO", invoiceId: "inv-7" });
+  });
+
+  it.each(["pending", "emitted", "unknown", "annulling"])("V3.3 — claim %s ⇒ no descarta (blockedBy) y no escribe fila", async (status) => {
+    const key = `1126000${["pending", "emitted", "unknown", "annulling"].indexOf(status) + 2000}`;
+    await pool!.query(`INSERT INTO invoice_claims (consultation_id, status, idempotency_key) VALUES ($1, $2, 'k')`, [key, status]);
+    expect(await dismissQueueRow(key, ANDREA)).toEqual({ blockedBy: status });
+    const { rows } = await pool!.query(`SELECT count(*)::int AS n FROM queue_dismissals WHERE document_key = $1`, [key]);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("V3.3 — claim annulled ⇒ se puede descartar (volver a facturar a mano es legítimo)", async () => {
+    const key = "11260003000";
+    await pool!.query(`INSERT INTO invoice_claims (consultation_id, status, idempotency_key) VALUES ($1, 'annulled', 'k')`, [key]);
+    expect(await dismissQueueRow(key, ANDREA)).toMatchObject({ dismissed_name: "Andrea", fresh: true });
+  });
+
+  it("V3.3 — assertNotDismissed: sin descarte pasa; descartada lanza 409 con el nombre; restaurada pasa", async () => {
+    const key = "11260003001";
+    await expect(assertNotDismissed(key)).resolves.toBeUndefined();
+    await dismissQueueRow(key, JEAN);
+    await expect(assertNotDismissed(key)).rejects.toMatchObject({ status: 409, code: "queue_row_dismissed", message: expect.stringContaining("por Jean") });
+    await restoreQueueRow(key, ANDREA);
+    await expect(assertNotDismissed(key)).resolves.toBeUndefined();
   });
 
   it("claves que no son de factura (consulta-, borrador-) nunca coinciden con un descarte", async () => {

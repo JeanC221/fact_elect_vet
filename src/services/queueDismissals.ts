@@ -1,6 +1,9 @@
 import type { PoolClient } from "pg";
 import { getPool } from "@/services/db";
-import type { DismissRow, RestoreRow } from "@/mappers/queueDismissal";
+import type { DismissBlocked, DismissRow, RestoreRow } from "@/mappers/queueDismissal";
+import { claimBlocksDismissal, dismissalCheckUnavailableError, dismissedEmissionError } from "@/mappers/dismissalGate";
+
+export { DismissalGateError } from "@/mappers/dismissalGate";
 
 /**
  * Plan V · V3.2 (`docs/PLAN_VENTAS_MOSTRADOR.md` P3, D-4) — the writes behind
@@ -17,6 +20,20 @@ import type { DismissRow, RestoreRow } from "@/mappers/queueDismissal";
  */
 
 export const QUEUE_DISMISSAL_TIMEOUT_MS = 5_000;
+
+/**
+ * V3.3 — the per-invoice lock a dismissal and an emission's post-claim
+ * re-check both take, so «Ya está en Siigo» and «Emitir» on one invoice never
+ * both win: the dismissal reads the claim and the emission reads the
+ * dismissal, each in a statement AFTER the lock (Read Committed: a fresh
+ * snapshot that sees what the other committed while it waited). Transaction
+ * scoped (valid behind Supabase's transaction pooler). Two-key form: its own
+ * space, never the single-bigint key of `reconcileThrottle.ts`.
+ */
+const KEY_LOCK_NAMESPACE = 3_303;
+const KEY_LOCK_SQL = `SELECT pg_advisory_xact_lock(${KEY_LOCK_NAMESPACE}, hashtext($1))`;
+
+const CLAIM_SQL = `SELECT status FROM invoice_claims WHERE consultation_id = $1`;
 
 /**
  * Writes only when the row is absent or restored (re-dismissal reuses the row
@@ -64,11 +81,16 @@ async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promi
 }
 
 /**
- * «Ya está en Siigo». `undefined` only if the row vanished between the two
- * statements, which no code path does (there is no DELETE): the mapper throws.
+ * «Ya está en Siigo». A claim the app holds on the invoice (`claimBlocksDismissal`)
+ * refuses it, under the key's lock, before anything is written (V3.3).
+ * `undefined` only if the row vanished between the two statements, which no
+ * code path does (there is no DELETE): the mapper throws.
  */
-export async function dismissQueueRow(documentKey: string, userId: string): Promise<DismissRow | undefined> {
+export async function dismissQueueRow(documentKey: string, userId: string): Promise<DismissRow | DismissBlocked | undefined> {
   return inTransaction(async (client) => {
+    await client.query(KEY_LOCK_SQL, [documentKey]);
+    const claim = (await client.query<{ status: string }>(CLAIM_SQL, [documentKey])).rows[0];
+    if (claim && claimBlocksDismissal(claim.status)) return { blockedBy: claim.status };
     const written = await client.query(DISMISS_SQL, [documentKey, userId]);
     const { rows } = await client.query<{ dismissed_at: Date; dismissed_name: string | null }>(ACTIVE_SQL, [documentKey]);
     const row = rows[0];
@@ -87,4 +109,22 @@ export async function restoreQueueRow(documentKey: string, userId: string): Prom
     const { rows } = await client.query<{ restored_at: Date }>(RESTORED_SQL, [documentKey]);
     return rows[0] ? { restored_at: rows[0].restored_at, fresh: false } : undefined;
   });
+}
+
+/**
+ * V3.3 — `POST /api/invoices` calls it twice: before Provet and the claim
+ * (nothing read or held for a dismissed invoice), and again once its claim is
+ * committed, under the key's lock (closes the race with a dismissal from
+ * another PC). Dismissed ⇒ 409 `DismissalGateError`; unreadable ⇒ 503, never
+ * «not dismissed».
+ */
+export async function assertNotDismissed(documentKey: string): Promise<void> {
+  const row = await inTransaction(async (client) => {
+    await client.query(KEY_LOCK_SQL, [documentKey]);
+    return (await client.query<{ dismissed_at: Date; dismissed_name: string | null }>(ACTIVE_SQL, [documentKey])).rows[0];
+  }).catch((err: unknown) => {
+    console.error("[queue-dismissals] no se pudo leer el descarte antes de emitir:", documentKey, err);
+    throw dismissalCheckUnavailableError(err);
+  });
+  if (row) throw dismissedEmissionError(documentKey, { at: row.dismissed_at, name: row.dismissed_name });
 }

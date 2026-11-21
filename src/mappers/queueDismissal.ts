@@ -1,6 +1,7 @@
 import { UNHANDLED_EXCEPTION_CODE, type AuditDescriber, type AuditOutcome } from "@/mappers/auditEvent";
 import { documentKeySchema } from "@/mappers/documentKey";
 import { canBill, type QueueRowState } from "@/mappers/queueState";
+import { dismissBlockedOutcome } from "@/mappers/dismissalGate";
 
 /**
  * Plan V · V3.2 (`docs/PLAN_VENTAS_MOSTRADOR.md` P3, D-4) — «Ya está en Siigo»
@@ -45,15 +46,21 @@ export interface RestoreRow {
   fresh: boolean;
 }
 
+/** V3.3 — a claim forbade the dismissal (`claimBlocksDismissal`); nothing was written. */
+export interface DismissBlocked {
+  blockedBy: string;
+}
+
 export interface DismissalOutcome {
-  status: 200 | 404;
+  status: 200 | 404 | 409;
   body: Record<string, unknown>;
 }
 
-/** Already dismissed ⇒ 200 with the ORIGINAL date and person (idempotent: two PCs clicking is not an error). */
-export function dismissOutcome(row: DismissRow | undefined): DismissalOutcome {
+/** Already dismissed ⇒ 200 with the ORIGINAL date and person (idempotent: two PCs clicking is not an error). A claim ⇒ 409 (V3.3). */
+export function dismissOutcome(row: DismissRow | DismissBlocked | undefined): DismissalOutcome {
   // Fail loudly: the upsert either wrote the row or found it active (same key, no delete path).
   if (!row) throw new Error("descarte: la fila no quedó descartada");
+  if ("blockedBy" in row) return dismissBlockedOutcome(row.blockedBy);
   return {
     status: 200,
     body: { dismissedAt: row.dismissed_at.toISOString(), dismissedBy: row.dismissed_name, alreadyDismissed: !row.fresh },

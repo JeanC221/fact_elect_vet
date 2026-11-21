@@ -70,6 +70,7 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
   await pool.query(paymentModeScript(schema));
   await pool.query(transactionOf("docs/sql/SQL_P4_recibo_abono.sql", schema));
   await pool.query(directEmissionScript(schema));
+  await pool.query(queueDismissalsScript(schema)); // Plan V · V3.3 — `POST /api/invoices` reads it before and after the claim
   // Plan D · D3b — the ONE departure from production: the switch defaults to on here, so the suites
   // written before it (E.4) keep testing the Vercel variable alone. The D3b cases set it explicitly
   // and check the script's own default (false) on a bare table.

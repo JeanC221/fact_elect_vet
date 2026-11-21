@@ -26,8 +26,11 @@ export const dynamic = "force-dynamic";
  * The light queue poll (`/api/queue-state`) shows the change within 5–10 s;
  * V3.4's button also refreshes right after saving.
  *
- * Emission is NOT guarded here: the server refusing to emit a dismissed
- * invoice is V3.3 (`POST /api/invoices`).
+ * V3.3 — the other half lives in `POST /api/invoices`, which refuses a
+ * dismissed invoice (409 `queue_row_dismissed`). Here a claim the app holds on
+ * the invoice (emitted, in flight, `unknown`, annulling) refuses the dismissal:
+ * 409 `queue_row_claimed`, nothing written. Both read the other side under the
+ * same per-invoice lock (`queueDismissals.ts`), so the two never both win.
  */
 
 const INVALID_KEY = {

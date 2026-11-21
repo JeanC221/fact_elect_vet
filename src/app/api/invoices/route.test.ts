@@ -100,6 +100,10 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     log: [] as string[],
     /** Task 8.10 — the `staff_users` row behind a person session; `null` = no such user. */
     staff: null as null | Record<string, unknown>,
+    /** Plan V · V3.3 — the active `queue_dismissals` row of the key; `null` = not dismissed. */
+    dismissal: null as null | { dismissed_at: Date; dismissed_name: string | null },
+    /** V3.3 — the dismissal only becomes visible once the claim exists (another PC dismissed in between). */
+    dismissAfterClaim: false,
   };
   const queryMock = vi.fn(async (sqlOrConfig: string | { text: string; values?: unknown[] }, params: unknown[] = []) => {
     // Task 8.10 — `staffUserStore` passes a config object (`query_timeout`).
@@ -128,6 +132,12 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       }
       db.snapshot = null;
       return { rowCount: 0, rows: [] };
+    }
+    // V3.3 — the per-invoice lock and the dismissal read (`queueDismissals.ts`).
+    if (sql.startsWith("SET LOCAL statement_timeout") || sql.includes("pg_advisory_xact_lock")) return { rowCount: 0, rows: [] };
+    if (sql.includes("FROM queue_dismissals")) {
+      const visible = db.dismissal && (!db.dismissAfterClaim || claims.has(id));
+      return visible ? { rowCount: 1, rows: [db.dismissal] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM credentials_config")) {
       return db.config ? { rowCount: 1, rows: [db.config] } : { rowCount: 0, rows: [] };
@@ -336,6 +346,8 @@ function resetDb() {
   db.snapshot = null;
   db.log = [];
   db.staff = null;
+  db.dismissal = null;
+  db.dismissAfterClaim = false;
 }
 
 /** Task 10.25 — the id of `provetInvoice`'s ordinary invoice. */
@@ -1399,14 +1411,14 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     it("clamps the first POST's timeout so a reconciliation still fits after it", async () => {
-      // Provet ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
+      // Provet ate 150 s → 130 s left − 60 s reconciliation reserve − 5 s V3.3 dismissal re-check = 65 s POST.
       vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(150_000); return []; });
       vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
 
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
-      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(70_000);
+      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(65_000);
     });
 
     it("refuses BEFORE the claim when not even a short first POST fits — nothing sent, consultation not wedged", async () => {
@@ -2333,7 +2345,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         formSnapshot: { ...formSnapshot, paidAmount: 80000, identificationNumber: "1234567890" },
       });
       expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
-      const tx = db.log.slice(db.log.indexOf("BEGIN"));
+      // V3.3 — the dismissal re-check runs its own short transaction after the claim; the history one is the last.
+      const tx = db.log.slice(db.log.lastIndexOf("BEGIN"));
       expect(tx).toEqual(["BEGIN", "UPDATE invoice_claims SET", "INSERT INTO invoices", "COMMIT"]);
     });
 
@@ -3943,5 +3956,107 @@ describe("POST /api/invoices — PC2: comprobante and seller verified on the ser
     expect(reads).toHaveLength(1);
     expect(reads[0]).toContain("document_type_id");
     expect(reads[0]).toContain("seller_id");
+  });
+});
+
+describe("POST /api/invoices — Plan V · V3.3: a dismissed invoice is never emitted", () => {
+  const stamped = { id: "INV-V33", number: 9501, cufe: "CUFE-V33", status: "Accepted" as const, observations: undefined };
+  const DISMISSED_TEXT =
+    `La factura N.º ${DOCUMENT_KEY} fue descartada («Ya está en Siigo») por Andrea. No se envió nada a Siigo. ` +
+    "Si debe emitirse desde la app, primero use «Volver a la lista».";
+  const switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+  });
+  beforeEach(() => {
+    process.env.DIRECT_EMISSION_ENABLED = "true";
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+  const dismissalReads = () => queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM queue_dismissals"));
+
+  it("not dismissed → 200 as today; the dismissal is read twice (before Provet, and under the key's lock after the claim)", async () => {
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-V33" });
+    expect(dismissalReads()).toHaveLength(2);
+    const claimAt = db.log.findIndex((h) => h.startsWith("INSERT INTO invoice_claims"));
+    const lockAt = db.log.findLastIndex((h) => h.includes("pg_advisory_xact_lock"));
+    expect(claimAt).toBeGreaterThan(-1);
+    expect(lockAt).toBeGreaterThan(claimAt);
+  });
+
+  it.each([["drawer", undefined], ["direct", "direct"]] as const)(
+    "%s: dismissed → 409 queue_row_dismissed in Spanish: 0 Provet, 0 claim, 0 Siigo auth, 0 POST; audited blocked",
+    async (_label, origin) => {
+      db.dismissal = { dismissed_at: new Date("2026-11-20T15:30:00Z"), dismissed_name: "Andrea" };
+      const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: { code: "queue_row_dismissed", message: DISMISSED_TEXT } });
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+      expect(db.log.some((h) => h.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect((await auditedEvents()).filter((e) => e.event === "invoice.emit")).toEqual([
+        expect.objectContaining({ outcome: "blocked", http_status: 409, code: "queue_row_dismissed" }),
+      ]);
+    },
+  );
+
+  it("dismissed by another PC after the first check (the claim is held) → 409, the claim released, 0 POST; audited blocked", async () => {
+    db.dismissal = { dismissed_at: new Date("2026-11-20T15:30:00Z"), dismissed_name: "Andrea" };
+    db.dismissAfterClaim = true;
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: { code: "queue_row_dismissed", message: DISMISSED_TEXT } });
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(claims.size).toBe(0);
+    expect(db.log.some((h) => h.startsWith("DELETE FROM invoice_claims"))).toBe(true);
+    expect((await auditedEvents()).filter((e) => e.event === "invoice.emit")).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 409, code: "queue_row_dismissed" }),
+    ]);
+  });
+
+  it("the dismissal cannot be read before the claim → 503 database_unavailable in Spanish, 0 claim, 0 POST (never «not dismissed»)", async () => {
+    db.failOn = ["FROM queue_dismissals"];
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json).toEqual({ error: { code: "database_unavailable", message: expect.stringMatching(/^No se pudo verificar si la factura fue descartada/) } });
+    expect(JSON.stringify(json)).not.toMatch(/simulated/);
+    expect(claims.size).toBe(0);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("the re-check after the claim fails → 503, the claim released (nothing was sent), 0 POST", async () => {
+    let reads = 0;
+    const base = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (sql, params) => {
+      if (typeof sql === "string" && sql.includes("FROM queue_dismissals") && ++reads === 2) throw new Error("simulated: statement timeout");
+      return base(sql, params);
+    });
+    try {
+      const res = await POST(makeRequest(validBody));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("database_unavailable");
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+    } finally {
+      queryMock.mockImplementation(base);
+    }
   });
 });

@@ -220,7 +220,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V2.7 | ✅ | 2026-11-20 | (este commit) |
 | V3.1 | ✅ (aplicada en Supabase producción por Claude a pedido de Jean; V1–V3 verificadas; `.pg` corridos en Postgres 16 local) | 2026-11-20 | `40985f5` |
 | V3.2 | ✅ (`.pg` corridos en Postgres 16 local; SQL de V3.1 ya en producción; **no mergear hasta V3.3**: el servidor aún no rechaza emitir una descartada, solo la UI la bloquea) | 2026-11-20 | (este commit) |
-| V3.3 – V3.5 | ⬜ | | |
+| V3.3 | ✅ (`/code-review high` hecho; `.pg` corridos en Postgres 16 local; SQL de V3.1 ya en producción) | 2026-11-21 | (este commit) |
+| V3.4 – V3.5 | ⬜ | | |
 | V4.1 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
