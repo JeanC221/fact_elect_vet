@@ -1,7 +1,6 @@
 import type { CreditNoteQueueItem, CreditNoteQueueState } from "@/mappers/creditNoteQueue";
 import { creditNoteStatePresentation } from "@/mappers/creditNoteQueueView";
 import { creditModeBlockView } from "@/mappers/creditModeView";
-import { creditNoteStateNote } from "@/mappers/creditNoteQueueSummary";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 
 /**
@@ -12,8 +11,19 @@ import type { InvoicePaymentMode } from "@/mappers/paymentMode";
  * It decides the queue and the screen, not the emission: the authority stays `assertCreditNoteAllowedByPaymentMode`
  * inside the claim transaction. A contract test keeps them equal: only an exact `contado` is issued from the app.
  *
- * Pure. Texts are the approved ones (`creditModeView.ts`, `creditNoteQueueView.ts`, `creditNoteQueueSummary.ts`); this file adds none.
+ * Pure. Texts are the approved ones (`creditModeView.ts`, `creditNoteQueueView.ts`, `creditNoteStateNote` below, moved here
+ * from `creditNoteQueueSummary.ts` in NP4 so the summary can use this policy without an import cycle); this file adds none.
  */
+
+/**
+ * #6 — the line under the state badge. «Hacer en Siigo Nube» keeps its approved label (glossary) and loses the long
+ * sentence: the button says what to do. Everything else keeps the server's message; `ready` has none.
+ */
+export function creditNoteStateNote(item: Pick<CreditNoteQueueItem, "state" | "message">): string | null {
+  if (item.state === "ready") return null;
+  if (item.state === "outside_app") return "Se facturó antes de usar la app.";
+  return item.message;
+}
 
 /** `contado` / `credito` exactly; `NULL`, no invoice row or a value outside the enum is `unknown` (fail-closed, as the server). */
 export type RowPaymentMode = InvoicePaymentMode | "unknown";

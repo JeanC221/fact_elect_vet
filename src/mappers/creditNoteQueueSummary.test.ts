@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { businessDayDeadline, businessDaysElapsed } from "@/mappers/creditNoteBusinessDays";
 import {
   creditNoteDueLabel,
+  creditNoteQueueNotice,
   creditNoteQueueSummary,
   creditNoteStateNote,
   originDateLabel,
@@ -39,6 +40,39 @@ describe("#7 · fecha límite = el día hábil en que la alerta se pone vencida"
   });
   it("rechaza un umbral no positivo", () => {
     expect(() => businessDayDeadline(new Date(), 0)).toThrow(RangeError);
+  });
+});
+
+describe("NP4 · chips según la forma de pago de cada factura (H7)", () => {
+  it("una lista o una total a crédito no cuenta como «lista para emitir» ni «por revisar»: chip propio", () => {
+    const chips = creditNoteQueueSummary([
+      item({ provetCreditNoteId: "1", state: "ready", invoicePaymentMode: "credito" }),
+      item({ provetCreditNoteId: "2", state: "full_reversal", invoicePaymentMode: "credito" }),
+      item({ provetCreditNoteId: "3", state: "ready", invoicePaymentMode: "contado" }),
+    ]);
+    expect(chips.map((c) => [c.key, c.label, c.tone])).toEqual([
+      ["ready", "1 lista para emitir", "ok"],
+      ["credit", "2 a crédito: hacer en Siigo Nube", "neutral"],
+    ]);
+  });
+  it("forma de pago sin confirmar: no es «lista», va a «por revisar»", () => {
+    const chips = creditNoteQueueSummary([item({ state: "ready", invoicePaymentMode: "unknown" })]);
+    expect(chips.map((c) => c.label)).toEqual(["0 listas para emitir", "1 por revisar"]);
+  });
+  it("una a crédito marcada «Ya la hice en Siigo» no cuenta", () => {
+    expect(creditNoteQueueSummary([item({ state: "ready", invoicePaymentMode: "credito", outsideMarked: true })])).toEqual([]);
+  });
+});
+
+describe("NP4 · aviso sobre la tabla según el modo actual (decisión 5)", () => {
+  it("contado: el aviso de hoy, sin cambios", () => {
+    expect(creditNoteQueueNotice(3, "contado")).toBe("Hay que emitir la nota crédito antes de 3 días hábiles.");
+    expect(creditNoteQueueNotice(3, undefined)).toBe("Hay que emitir la nota crédito antes de 3 días hábiles.");
+  });
+  it("crédito: suma el modo actual y qué hacer", () => {
+    expect(creditNoteQueueNotice(3, "credito")).toBe(
+      "Hay que emitir la nota crédito antes de 3 días hábiles. Modo actual: crédito. Las notas de facturas a crédito se hacen en Siigo Nube con el área que corresponde; márquelas con «Ya la hice en Siigo».",
+    );
   });
 });
 

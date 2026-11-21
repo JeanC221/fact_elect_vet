@@ -11,13 +11,27 @@ function item(id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQ
     lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...extra,
   };
 }
-function data(items: CreditNoteQueueItem[]): CreditNoteQueueResponse {
-  return { items, meta: { alertBusinessDays: 3, overdue: items.filter((i) => i.alert === "overdue").length, currentPaymentMode: "contado" } };
+function data(items: CreditNoteQueueItem[], currentPaymentMode: "contado" | "credito" = "contado"): CreditNoteQueueResponse {
+  return { items, meta: { alertBusinessDays: 3, overdue: items.filter((i) => i.alert === "overdue").length, currentPaymentMode } };
 }
 const NOOP = { onRefresh: () => {}, onEmit: () => {} };
 function html(props: Record<string, unknown>): string {
   return renderToStaticMarkup(createElement(CreditNoteQueuePanel, { data: null, isLoading: false, loadError: null, ...NOOP, ...props }));
 }
+
+describe("NP4 · aviso de modo y chips (H5, H7)", () => {
+  it("selector en crédito: el aviso dice el modo actual y la fila a crédito tiene su chip", () => {
+    const m = html({ data: data([item("1", { invoicePaymentMode: "credito" })], "credito") });
+    expect(m).toContain("Modo actual: crédito.");
+    expect(m).toContain("1 a crédito: hacer en Siigo Nube");
+    expect(m).toContain("0 listas para emitir");
+  });
+  it("selector en contado: el aviso de siempre, sin modo", () => {
+    const m = html({ data: data([item("1")]) });
+    expect(m).toContain("Hay que emitir la nota crédito antes de 3 días hábiles.");
+    expect(m).not.toContain("Modo actual");
+  });
+});
 
 describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   it("lista como tabla con las columnas de la cola y el valor con signo", () => {

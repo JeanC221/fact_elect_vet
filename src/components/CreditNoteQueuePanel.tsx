@@ -4,7 +4,7 @@ import { CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-rea
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
-import { creditNoteAmount, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
+import { creditNoteAmount, creditNoteQueueNotice, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
 import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
 import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
 import { useNow } from "@/hooks/useNow";
@@ -111,7 +111,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
       {items.length > 0 && (
         <div className="shrink-0 px-3 pt-3">
           <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Son devoluciones que alguien registró en Provet.">
-            Hay que emitir la nota crédito antes de {threshold} días hábiles.
+            {creditNoteQueueNotice(threshold, data?.meta.currentPaymentMode)}
           </Alert>
         </div>
       )}
