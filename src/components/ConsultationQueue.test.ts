@@ -226,8 +226,8 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
 
   it("counts each segment over all rows", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, zero: 0, unmapped: 0, siigo: 0, outside: 0, all: 5 });
-    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, zero: 0, unmapped: 0, siigo: 0, outside: 0, all: 0 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, zero: 0, unmapped: 0, siigo: 0, outside: 0, discarded: 0, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, zero: 0, unmapped: 0, siigo: 0, outside: 0, discarded: 0, all: 0 });
   });
 
   it("filters by Provet status; «all» hides nothing", () => {
@@ -253,10 +253,11 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
 
   it("renders «Por facturar» active by default, with the three counts visible and the in-progress rows out of the table", () => {
     const m = html(mixed);
-    expect(m).toContain("Listas para facturar (3)");
-    expect(m).toContain("Sin finalizar en Provet (2)");
+    expect(m).toContain("Listas por facturar (3)");
+    expect(m).toContain("Otras (2)"); // V5.1: «Sin finalizar» vive en el menú «Otras»
+    expect(m).not.toMatch(/role="radio"[^>]*>Sin finalizar/);
     expect(m).toContain("Todas (5)");
-    expect(m).toMatch(/aria-checked="true"[^>]*>Listas para facturar/);
+    expect(m).toMatch(/aria-checked="true"[^>]*>Listas por facturar/);
     expect(m).toContain("3 por facturar");
     expect(m).toContain('title="C1"');
     expect(m).not.toContain('title="P1"');
@@ -264,15 +265,15 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
 
   it("keeps the in-progress count visible even when nothing is ready to bill", () => {
     const m = html([pend("P1")]);
-    expect(m).toContain("Listas para facturar (0)");
-    expect(m).toContain("Sin finalizar en Provet (1)");
+    expect(m).toContain("Listas por facturar (0)");
+    expect(m).toContain("Otras (1)");
     expect(m).toContain("No hay consultas por facturar");
     expect(m).toContain("Hay 1 consulta sin finalizar en Provet.");
   });
 
-  it("Q-04: the filter is called «Sin finalizar en Provet» everywhere — «En curso» is gone", () => {
+  it("Q-04: «En curso» is gone; V5.1: «Sin finalizar en Provet» is a menu option, not a tab", () => {
     const m = html(mixed);
-    expect(m).toContain("Sin finalizar en Provet (2)");
+    expect(m).toContain("Otras (2)");
     expect(m).not.toContain("En curso");
   });
 
@@ -419,7 +420,7 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
   const mixed = [row("C1", S("PENDIENTE", null, null)), row("C2", S("PENDIENTE", null, null)), out("O1"), out("O2", "finalized_at_unknown"), { ...row("P1"), provetStatus: "pending" as const }];
 
   it("las filas fuera del corte no cuentan en «Por facturar» y tienen su propio filtro", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, zero: 0, unmapped: 0, siigo: 0, outside: 2, all: 5 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, zero: 0, unmapped: 0, siigo: 0, outside: 2, discarded: 0, all: 5 });
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2"]);
     expect(filterByQueueFilter(mixed, "outside").map((r) => r.id)).toEqual(["O1", "O2"]);
     expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
@@ -427,9 +428,9 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
 
   it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
     const m = html(mixed);
-    expect(m).toContain("Listas para facturar (2)");
-    // O10: vive en «Otras (2)» (aquí es lo único del menú con filas); el menú trae su nombre y contador.
-    expect(m).toContain("Otras (2)");
+    expect(m).toContain("Listas por facturar (2)");
+    // O10/V5.1: vive en «Otras (3)» (2 fuera del corte + 1 sin finalizar); el menú trae su nombre y contador.
+    expect(m).toContain("Otras (3)");
     expect(m).not.toContain("Anterior al inicio de la app (2)</button>");
     expect(m).toContain("Todas (5)");
     expect(m).not.toContain('title="O1"');
@@ -482,7 +483,7 @@ describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
   const mixed = [row("C1", pending), one("S1"), one("S2"), many];
 
   it("las «Ya facturada en Siigo» salen de «Por facturar» y tienen su filtro; «Posible…» se queda", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, zero: 0, unmapped: 0, siigo: 2, outside: 0, all: 4 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, zero: 0, unmapped: 0, siigo: 2, outside: 0, discarded: 0, all: 4 });
     expect(filterByQueueFilter(mixed, "siigo").map((r) => r.id)).toEqual(["S1", "S2"]);
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "M1"]);
   });
@@ -544,5 +545,31 @@ describe("V2.5 — número de factura en la cola", () => {
     expect(m).not.toContain("#11260004512");
     expect(m).toContain('placeholder="Cliente, paciente o n.º de factura"');
     expect(m).toContain("Cola de facturas");
+  });
+});
+
+describe("ConsultationQueue — «Descartadas» y la barra del plan V (V5.1)", () => {
+  const withState = (id: string, state: "DESCARTADA" | "FUERA_DE_CORTE", over: Partial<ConsultationQueueRow> = {}): ConsultationQueueRow => ({ ...row(id), ...over, queueState: { state, reason: null, message: null } });
+  const mixed = [row("C1"), withState("D1", "DESCARTADA"), withState("D2", "DESCARTADA", { total: 0 }), withState("O1", "FUERA_DE_CORTE"), { ...row("P1"), provetStatus: "pending" as const }];
+
+  it("una descartada sale de «Listas», «Sin cobro» y «Falta mapear» y va a «Descartadas»; «Todas» no oculta nada", () => {
+    const unmapped = new Map([["D1", 1], ["C1", 1]]);
+    expect(filterByQueueFilter(mixed, "discarded", unmapped).map((r) => r.id)).toEqual(["D1", "D2"]);
+    expect(filterByQueueFilter(mixed, "closed", unmapped).map((r) => r.id)).toEqual(["C1"]);
+    expect(filterByQueueFilter(mixed, "zero", unmapped)).toEqual([]);
+    expect(filterByQueueFilter(mixed, "unmapped", unmapped).map((r) => r.id)).toEqual(["C1"]);
+    expect(filterByQueueFilter(mixed, "all", unmapped)).toHaveLength(5);
+  });
+
+  it("los conteos son disjuntos: closed + pending + zero + siigo + outside + discarded = todas", () => {
+    const c = countByQueueFilter(mixed);
+    expect(c).toEqual({ closed: 1, pending: 1, zero: 0, unmapped: 0, siigo: 0, outside: 1, discarded: 2, all: 5 });
+    expect(c.closed + c.pending + c.zero + c.siigo + c.outside + c.discarded).toBe(c.all);
+  });
+
+  it("una pendiente descartada cuenta solo en «Descartadas»", () => {
+    const d = withState("DP", "DESCARTADA", { provetStatus: "pending" });
+    expect(countByQueueFilter([d, row("C1")])).toMatchObject({ closed: 1, pending: 0, discarded: 1 });
+    expect(filterByQueueFilter([d], "pending")).toEqual([]);
   });
 });

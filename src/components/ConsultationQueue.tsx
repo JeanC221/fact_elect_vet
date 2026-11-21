@@ -137,7 +137,7 @@ export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet" }
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
   const n = counts[filter];
-  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "zero" ? `${n} sin cobro` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
+  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "zero" ? `${n} sin cobro` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : filter === "discarded" ? `${n} ${n === 1 ? "descartada" : "descartadas"}` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
   const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
   return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
 }
@@ -242,7 +242,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas para facturar».
+            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas por facturar».
           </span>
         )}
         {queueFilter === "zero" && (

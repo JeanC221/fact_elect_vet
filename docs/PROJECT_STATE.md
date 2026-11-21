@@ -1877,6 +1877,12 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V5.1 ✅ (2026-11-21) — barra de la cola: fijos y menú «Otras»
+- `queueFilters.ts`: filtro nuevo `discarded` («Descartadas», estado `DESCARTADA`); una descartada sale de Listas, Sin finalizar, Sin cobro, Falta mapear y Ya facturadas en Siigo y solo cuenta en «Descartadas» (conteos disjuntos; «Todas» no oculta nada). «Listas para facturar» → **«Listas por facturar»** (M-1). `queueFilterGroups.ts`: fijos = Listas · Falta mapear (solo con filas) · Todas; menú «Otras» = Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas (cada una solo con filas o si es la elegida), con su línea explicativa. Vacío de «Descartadas» y subtítulo en `QueueEmptyState.tsx` / `ConsultationQueue.tsx`.
+- Tests: `queueFilterGroups.test.ts`, `QueueFilterBar.test.ts`, `ConsultationQueue.test.ts` (bloque V5.1: disjunción de conteos, pendiente descartada), `QueueEmptyState.test.ts`. RED confirmado (20 fallos) antes del código.
+- Gates: `tsc` ✔, `vitest` 6796 ✔, `next build` ✔. `wc -l`: `queueFilters.ts` 72→81, `queueFilterGroups.ts` 40→42, `ConsultationQueue.tsx` 401→401 (delta 0). Sin guard nuevo; la emisión, `src/app/api/**` y el payload no cambian.
+- Pendiente: V5.2 (la tabla de «Otras» sin Finalizada/Estado/botones, solo ojo) y V5.2b; hasta entonces las descartadas se ven en «Descartadas» con la tabla de siempre. V5.3 (Haiku) revisa los textos de ayuda (solo se cambió la cita «Listas por facturar» en `ayuda.ts`).
+
 #### V4.3 ✅ (2026-11-21) — aviso «el tercero ya existe en Siigo con otros datos» (H-10)
 
 - **Qué:** `POST /api/siigo-customer {identification, isNit}` (cualquier sesión, `no-store`, 503 en español si Siigo falla): **un** `GET /v1/customers?identification=…&branch_office=0` (forma medida, `EVIDENCIA §1.14`), **0 escrituras** a Siigo y Provet. Un NIT se consulta sin DV; `222222222222` y NIT mal escritos ⇒ 400 sin llamar. Mapper puro `siigoCustomerNotice.ts` (compara solo **nombre** y **correo**: el valor de `id_type` y la ciudad no están medidos, `PV-1`); servicio `siigoCustomerLookup.ts` (0 resultados = `none`; 2+ o ilegible = error, nunca «no existe»); hook `useSiigoCustomer` y `QuickEditIdentityAids` (reemplaza a `QuickEditFinalConsumer` en el cajón; el aviso es informativo, no bloquea el botón).
@@ -2155,6 +2161,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V5.1 ✅ (2026-11-21)
+- Fijos Listas por facturar · Falta mapear · Todas; «Otras» = Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas (nuevo filtro `discarded`). Gates: `tsc`, `vitest` 6796 ✔, `next build`. Siguiente: V5.2 (Sonnet, requiere mockup 24 ya aprobado).
 ### Plan V · V4.3 ✅ (2026-11-21)
 - Aviso en el cajón cuando el tercero ya existe en Siigo con otro nombre/correo (`POST /api/siigo-customer`, lectura, 0 escrituras). Gates: `tsc`, `vitest` 6793 ✔, `next build`. Siguiente: V5.1 (orden: V5 antes de V4.5); V4.4 bloqueada (sin sandbox), V4.5 es de Jean.
 ### Plan V · V4.2 ✅ (2026-11-21)

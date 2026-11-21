@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { QueueEmpty } from "@/components/QueueEmptyState";
 import type { QueueFilter } from "@/mappers/queueFilters";
 
-const ZERO: Record<QueueFilter, number> = { closed: 0, pending: 0, zero: 0, unmapped: 0, siigo: 0, outside: 0, all: 0 };
+const ZERO: Record<QueueFilter, number> = { closed: 0, pending: 0, zero: 0, unmapped: 0, siigo: 0, outside: 0, discarded: 0, all: 0 };
 
 type EmptyProps = Omit<Partial<Parameters<typeof QueueEmpty>[0]>, "counts"> & { counts?: Partial<Record<QueueFilter, number>> };
 
