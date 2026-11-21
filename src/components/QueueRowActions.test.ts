@@ -128,6 +128,30 @@ describe("QueueRowActions — menú «⋯» con «Ya está en Siigo» (mockup 26
   });
 });
 
+describe("QueueRowActions — confirmar «Ya está en Siigo» toma toda la celda (nada del estado anterior queda a la vista)", () => {
+  const ID = "11260004509";
+  const asking = (d: QueueDirect | undefined, row = queued(ID)) =>
+    renderToStaticMarkup(createElement(QueueRowActions, { row, onReview: noop, direct: d, dismiss: true, dismissStep: "asking" }));
+  const ready = direct({ readings: new Map([[ID, reading()]]) });
+  const blocked = direct({ readings: new Map([[ID, BLOCKED]]) });
+  it("pregunta, [Sí, ya está en Siigo] y [Cancelar]; sin [Facturar], sin [Revisar y facturar], sin «⋯» y sin avisos", () => {
+    for (const d of [ready, blocked, undefined]) {
+      const m = asking(d);
+      expect(m).toContain("¿Ya se facturó en Siigo?");
+      expect(labels(m)).toEqual(["Sí, ya está en Siigo", "Cancelar"]);
+      expect(m).not.toContain("Revisar y facturar");
+      expect(m).not.toContain("Más acciones");
+      expect(m).not.toContain("Correo del cliente");
+    }
+  });
+  it("el texto se parte en líneas (no queda cortado por el `nowrap` de la celda)", () => {
+    expect(asking(ready)).toMatch(/whitespace-normal[^>]*>¿Ya se facturó en Siigo\?/);
+  });
+  it("un solo botón sólido: el de confirmar", () => {
+    expect(asking(ready).match(/border-transparent bg-clinical-blue /g)).toHaveLength(1);
+  });
+});
+
 describe("QueueRowActions — contado (P1) y fila sin lectura", () => {
   it("contado: solo [Revisar y facturar] (sólido, es la única acción), sin [Facturar] gris y sin aviso", () => {
     const m = cell(queued("a"), { ...withReading(BLOCKED), paymentMode: "contado" });

@@ -225,7 +225,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 **Cola → Cómo se usa (reemplaza el paso 3)**
 - Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.
-- Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.
+- Si la fila solo trae **Revisar y facturar** (sin **Facturar**), falta algo: la nota amarilla dice qué. Púlsela y el panel se abre en ese campo.
 - **Revisar y facturar** abre el panel siempre, esté lista o no.
 
 **Su día en 4 pasos → paso 3**

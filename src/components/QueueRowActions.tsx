@@ -8,7 +8,7 @@ import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/payment
 import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
 import { canDismissRow } from "@/mappers/queueDismissClient";
-import { DismissAction } from "./QueueDismissAction";
+import { DismissAction, useDismissAction } from "./QueueDismissAction";
 
 /**
  * Plan D · D5 (`docs/PLAN_FACTURAR_DIRECTO.md` §4.2, §5, §6). The queue row's action cell: «Facturar» (direct, confirmed
@@ -82,14 +82,18 @@ export function directAnnouncement(state: DirectConfirmState, readings: Readonly
 /** Mockup 26-A: what needs reviewing, as a warning line (the row has no greyed-out «Facturar» any more). */
 const WARN = "inline-flex max-w-full items-start gap-1 break-words text-right text-xs font-semibold text-status-draft-text hover:underline";
 
-export function QueueRowActions({ row, disableActions, onReview, direct, dismiss, menuOpen }: {
+export function QueueRowActions({ row, disableActions, onReview, direct, dismiss, menuOpen, dismissStep }: {
   row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
   /** V3.4: offer «Ya está en Siigo» (the queue passes it; absent = the cell of before). */
   dismiss?: boolean;
   /** Tests (static markup): render the row's «⋯» menu open. */
   menuOpen?: boolean;
+  /** Tests (static markup): render the cell already asking «¿Ya se facturó en Siigo?». */
+  dismissStep?: "asking";
 }) {
-  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} /> : null;
+  const control = useDismissAction(row.id, dismissStep);
+  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} control={control} /> : null;
+  if (quit && control.step !== "idle") return <div className="flex justify-end">{quit}</div>; // the question replaces the whole cell: no other button, note or menu
   // Mockup 26-A: one solid button per row. «Revisar y facturar» is the solid one when it is the only action; beside «Facturar» it is neutral.
   const review = (label: string, focus?: RowFocus, beside = false) => {
     const off = reviewDisabled(row, disableActions);
