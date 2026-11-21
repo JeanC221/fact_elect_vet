@@ -240,7 +240,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V5.2b | ✅ (el ojo: motivo, fechas y «Volver a la lista»; ya se puede mergear V5.2) | 2026-11-21 | (este commit) |
 | V5.3 | ✅ (globo «Ya está en Siigo» aprobado por Jean) | 2026-11-21 | (este commit) |
 | V6.1 | ✅ | 2026-11-21 | (este commit) |
-| V6.2 – V6.3 | ⬜ | | |
+| V6.2 | ✅ (`/code-review high` hecho; **no mergear sin V6.3**: el cajón aún no dice «No se factura»; abierto: forma de una NC de Provet sobre una factura con la fila `504`, ver `PROJECT_STATE`) | 2026-11-21 | (este commit) |
+| V6.3 | ⬜ | | |
 | V8.1 | ✅ medido por Jean en 2 corridas (H-17) | 2026-11-20 | (este commit) |
 | V8.2 | ✅ | 2026-11-20 | (este commit) |
 | V8.3 | ✅ (opción A de Jean: lector `GET /invoice/{id}/` para las originales de venta; **no mergear hasta V8.4**: una NC de venta sale «inválida» hasta que el análisis por líneas sea por factura) | 2026-11-20 | (este commit) |

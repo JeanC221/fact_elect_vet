@@ -22,3 +22,25 @@ export function isNonBillableItem(code: string): boolean {
 export function isOmittableNonBillableLine(line: { code: string; sum_total?: number | null }): boolean {
   return isNonBillableItem(line.code) && typeof line.sum_total === "number" && line.sum_total === 0;
 }
+
+/**
+ * V6.2 — the lines that go to Siigo: every line except the D-5 omittable ones, in order. `amountOf` reads the
+ * line's verbatim amount (default `sum_total`); the browser mapper passes its own unit × quantity form.
+ */
+export function withoutOmittableLines<T extends { code: string }>(
+  lines: readonly T[],
+  amountOf: (line: T) => number | null | undefined = (l) => (l as { sum_total?: number | null }).sum_total,
+): T[] {
+  return lines.filter((l) => !isOmittableNonBillableLine({ code: l.code, sum_total: amountOf(l) }));
+}
+
+/** V6.2 — every line is an omittable $0 item: there is nothing to invoice, and the fallback line must never stand in. */
+export class OnlyNonBillableItemsError extends Error {
+  constructor() {
+    super(
+      "Esta factura de Provet solo trae ítems que no se facturan (Control y corte de puntos, $0): no hay nada que " +
+        "emitir en Siigo. Si debía cobrarse algo, agréguelo en Provet. No se envió nada a Siigo.",
+    );
+    this.name = "OnlyNonBillableItemsError";
+  }
+}

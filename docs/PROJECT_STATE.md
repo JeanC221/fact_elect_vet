@@ -1877,6 +1877,16 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V6.2 ✅ (2026-11-21) — la línea $0 de «Control y corte de puntos» no va a Siigo
+- **Navegador** (`provetToSiigo.ts`, 466→466): `provetToSiigoInvoice` quita las líneas omitibles (D-5: ítem `504` **y** importe verbatim 0) antes de resolver productos; si **todas** lo eran ⇒ `OnlyNonBillableItemsError` (nunca la línea de respaldo). `findUnmappedItems` ignora esas líneas: un `504` sin mapear ya no bloquea la factura mixta ni la cuenta en «Falta mapear». Un `504` con precio se factura como cualquier línea (sin mapeo ⇒ `UnmappedItemError`); otro ítem en $0 sigue siendo obsequio (H-18).
+- **Servidor** (`payloadLineBinding.ts`, 128→131; fuera de la fila §8 pero obligatorio: sin él, 409 `item_taxes_mismatch`): el espejo 10.25 no espera línea para la fila omitible; si todas lo son, rechaza con el mensaje de `OnlyNonBillableItemsError` en vez de esperar la de respaldo. Σ líneas == total intacto (las omitidas valen 0).
+- **Cola** (`queueZeroTotal.ts` 11→16, `queueReasonView.ts` 66→66): una fila cerrada cuyas líneas son todas omitibles va a «Sin cobro» aunque la cabecera no sea 0 (defensa, hoy 0 casos; la cola la leería `fullyReversed`, pero no hubo nada que revertir); **nunca** con cabecera negativa ni con NC. El ojo dice «Solo trae ítems que no se facturan» y la cabecera de Provet.
+- `nonBillableItems.ts` 24→46: `withoutOmittableLines` y `OnlyNonBillableItemsError`.
+- **Evidence gate (guarda nueva):** 1 Documentado: Provet fija el precio del servicio en 0 [MEDIDO H-11]. 2 Nativo: no hay campo «no facturable» en Provet. 3 Posible en los datos: sí, 4/4 filas `504` con $0 (3 solas, 1 mixta). 4 Radio: si omitiera de más facturaría de menos ⇒ solo con `504` **y** 0 verbatim (ausente o no finito no es 0); la omisión se muestra en el cajón en V6.3.
+- **Refresco:** «Sin cobro» y el ojo salen de la cola (poller de 20 s y `queue-state`), sin dato nuevo.
+- Tests (RED visto: 6 de 9 fallando; los 3 restantes fijan lo que no cambia): `nonBillableLines.v62.test.ts` (10, contrato navegador→servidor con filas crudas). `provetToSiigo.contado.golden.test.ts` sin editar y verde. Gates: `tsc` ✔, `vitest` 6834 ✔ (236 `.pg` omitidos; una corrida previa dio 1 fallo no reproducido en 3 corridas siguientes, no identificado), `next build` ✔.
+- `/code-review high`: 7 hallazgos. Corregidos: cabecera negativa escondida, ojo sin la cabecera, camino mock (solo 0 verbatim), test del ojo. **Abierto (no se escribe guarda sin evidencia):** una NC de Provet de una factura mixta que incluya la fila `504` en $0 sería `zero_line` en `analyzeProvetCreditNote`; no está medida la forma (H-17 midió NC sin `504`). Medir antes de la primera NC sobre una factura mixta.
+
 #### V6.1 ✅ (2026-11-21) — lista de ítems no facturables (`504`) y regla D-5
 - `src/mappers/nonBillableItems.ts` (nuevo, 24, mapper puro): `NON_BILLABLE_ITEM_CODES = ["504"]`, `isNonBillableItem(code)` (coincidencia exacta) e `isOmittableNonBillableLine({code, sum_total})`: omitible solo si el ítem está listado **y** `sum_total === 0`; con precio (±) o `sum_total` ausente/no finito se queda (nunca se asume 0). Nadie lo usa aún: lo conecta V6.2.
 - **Refresco:** sin dato nuevo en pantalla.
@@ -2186,6 +2196,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V6.2 ✅ (2026-11-21)
+- La línea $0 del ítem `504` sale del payload y del espejo del servidor; solo-`504` ⇒ «Sin cobro» y error por nombre. Gates: `tsc`, `vitest` 6834 ✔, `next build`. **No mergear sin V6.3.** Siguiente: **V6.3 (Sonnet)**.
 ### Plan V · V6.1 ✅ (2026-11-21)
 - Lista `504` + regla D-5 en `nonBillableItems.ts` (aún sin uso). Gates: `tsc`, `vitest` 6824 ✔, `next build`. Siguiente: **V6.2 (Opus + `/code-review high`)**.
 ### Plan V · V5.3 ✅ (2026-11-21)

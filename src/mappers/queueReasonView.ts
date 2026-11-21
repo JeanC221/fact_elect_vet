@@ -60,7 +60,7 @@ export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | nu
     const one = row.externalMatch?.kind === "one" ? row.externalMatch.name : "";
     return { ...base, title: `Ya facturada en Siigo · ${one}`, lines: ["Hecha en Siigo Nube · no la emita aquí."] };
   }
-  if (isZeroTotalClosed(row)) return { ...base, title: "Sin cobro · total $ 0", lines: ["No hay nada que facturar."] };
+  if (isZeroTotalClosed(row)) return { ...base, title: row.total === 0 ? "Sin cobro · total $ 0" : "Sin cobro", lines: row.total === 0 ? ["No hay nada que facturar."] : ["Solo trae ítems que no se facturan (Control y corte de puntos).", `La cabecera de Provet dice $ ${row.total.toFixed(2)}: revise la factura en Provet.`] };
   if (row.provetStatus === "pending") return { ...base, tone: "warn", title: "Borrador en Provet", lines: ["Finalícela en Provet para facturar. Aún no tiene número de factura."] };
   return null;
 }
