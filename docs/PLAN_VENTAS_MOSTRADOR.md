@@ -162,6 +162,14 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 2. Primera emisión: **cliente que ya exista en Siigo**; luego **un cliente nuevo de monto bajo**, con el contador presente (caso B sin medir).
 3. Cada merge a `main` despliega a producción: solo con «mergea» de Jean.
 
+### Pendientes abiertos de V4.2 (2026-11-21)
+
+| # | Pendiente | Quién | Cuándo |
+| :-: | :--- | :--- | :--- |
+| PV-1 | **Medir por valor** el tercero `222222222222` en Siigo (`id_type.code`, `id_type.name`, `name`, `person_type`); hoy solo se midió por claves (`EVIDENCIA_APIS §1.14`). V4.2 usa el defecto de `AUDIT_REPORT §11.2-E` (CC/13, «Consumidor Final»). Si difiere, cambiar `FINAL_CONSUMER_PATCH` (`QuickEditFinalConsumer.tsx`) y registrar en `EVIDENCIA_APIS §1.14`. | Jean (lectura, salida fuera de git) + contadora | Antes de la primera factura real a consumidor final (VZ.3) |
+| PV-2 | **Correo obligatorio** en el formulario también para consumidor final. Decidir si se permite emitir sin correo (`mail.send` sin contacto, `AUDIT_REPORT §11.2-E`). Fuera de V4.2. | Jean / contadora | Antes de VZ.3 |
+| PV-3 | Cajón con «Consumidor final» **sin probar en navegador** (solo render estático). Verificarlo con `/run` o en la primera emisión supervisada. | Jean / sesión con `/run` | V4.5 / VZ.3 |
+
 ## 5. P7 — ¿Que Siigo se actualice desde Provet?
 
 **Recomendación: no automático.** Razones:

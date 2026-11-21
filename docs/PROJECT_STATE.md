@@ -2147,7 +2147,7 @@ Siigo/Provet reales.
 
 ## Last Update
 ### Plan V · V4.2 ✅ (2026-11-21)
-- Botón «Consumidor final» en el cajón (preset CC · 222222222222 · «Consumidor Final»); D28 igual. Gates: `tsc`, `vitest` 6751 ✔, `next build`. Siguiente: V4.3 (Sonnet).
+- Botón «Consumidor final» en el cajón (preset CC · 222222222222 · «Consumidor Final»); D28 igual. Gates: `tsc`, `vitest` 6751 ✔, `next build`. Siguiente: V4.3 (Sonnet). Pendientes abiertos PV-1…PV-3 (`PLAN_VENTAS_MOSTRADOR.md`, antes de §5): valor real del tercero `222222222222`, correo obligatorio, prueba en navegador.
 ### Plan V · V4.1 ✅ (2026-11-21)
 - Tests de cliente incompleto (sin correo ni calle ⇒ D20/D22, el cajón deja completarlos) y vigilante de que la app no escribe en Provet. Sin cambio de código. Gates: `tsc`, `vitest` 6746 ✔, `next build`. Siguiente: V4.2 (Sonnet).
 ### Plan V · V3.5 ✅ (2026-11-21)
