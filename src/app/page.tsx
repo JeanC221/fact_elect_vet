@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/Button";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
-import { creditModeBlockView } from "@/mappers/creditModeView";
 import { InvoiceHistory, isCreditNoteKind } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
@@ -186,7 +185,7 @@ export default function HomePage() {
   const cnRowContext = useCallback((item: CreditNoteQueueItem): CreditNoteRowContext => {
     const inv = item.siigoInvoiceId ? cnHistoryRows.find((r) => r.invoiceId === item.siigoInvoiceId) : undefined;
     const row = rows.find((r) => r.id === (item.documentKey ?? item.consultationId));
-    return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber, creditBlock: inv ? creditModeBlockView(inv.paymentMode) : undefined };
+    return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber };
   }, [cnHistoryRows, rows]);
   const handleCnGoToInvoice = useCallback((item: CreditNoteQueueItem) => {
     historyPage.setStatus("All");

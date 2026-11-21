@@ -5,7 +5,6 @@ import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { creditNoteAmount, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
-import type { CreditModeBlockView } from "@/mappers/creditModeView";
 import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
 import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
 import { useNow } from "@/hooks/useNow";
@@ -31,12 +30,6 @@ export interface CreditNoteRowContext {
   patient?: string;
   /** Number of the affected invoice (FE-…), when it is in the loaded history page. */
   invoiceNumber?: string;
-  /**
-   * P4/A2 · T9 — set only when the affected invoice is in the loaded history and is on credit or of unknown mode
-   * (`creditModeBlockView`). Absent = no information (invoice outside the page, or `contado`): the button stays on
-   * and the server decides (T4).
-   */
-  creditBlock?: CreditModeBlockView | null;
 }
 
 interface Props {
@@ -51,7 +44,7 @@ interface Props {
   onGoToInvoice?: (item: CreditNoteQueueItem) => void;
   /** «Falta la factura»: takes the user to the queue. */
   onGoToQueue?: () => void;
-  /** #2 — «Ya la hice en Siigo» on a row the app can never emit; absent = the button is not offered. */
+  /** #2/NP3 — «Ya la hice en Siigo» where the row policy allows it; absent = the button is not offered. */
   onMarkOutside?: (item: CreditNoteQueueItem) => void;
   /** #2 — «Deshacer» on a row marked «Ya la hice en Siigo»; `unmarkingId` = the one being undone. */
   onUnmarkOutside?: (item: CreditNoteQueueItem) => void;
