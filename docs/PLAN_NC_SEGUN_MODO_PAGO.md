@@ -271,6 +271,6 @@ NP7 son más de 1–3 líneas en cuatro documentos con términos aprobados: **So
 | NP2 | ✅ | 2026-11-21 | `7a79a4a` |
 | NP3 | ✅ | 2026-11-21 | `4cbd943` |
 | NP4 | ✅ | 2026-11-21 | `16b6a7d` |
-| NP5 | ✅ | 2026-11-21 | `6404f52` |
+| NP5 | ✅ (textos aprobados por Jean el 2026-11-21) | 2026-11-21 | `6404f52` |
 | NP6 | Pendiente | — | — |
 | NP7 | Pendiente | — | — |

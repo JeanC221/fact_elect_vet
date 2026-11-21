@@ -94,7 +94,7 @@ const CONFIRM = "confirme que la nota crédito de esta devolución ya está hech
 
 /**
  * NP5 (plan NP §10, decisions 3 and 4) — the dialog's text by WHY the row is done outside the app, from the same policy
- * the row uses. Says nothing about the receipt (K-P4 unanswered). New texts are `porRevisar` until Jean's «sí» (NP7
+ * the row uses. Says nothing about the receipt (K-P4 unanswered). New texts approved by Jean on 2026-11-21 (NP7
  * registers them in `TEXTOS.md`). A row the app issues (contado) never offers the mark: asking for its text is a bug.
  */
 export function outsideMarkDialogCopy(item: CreditNoteRowPolicyInput): OutsideMarkDialogCopy {
