@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, LogOut, OctagonAlert, Pencil, Save } from "lucide-react";
-import { logoutAction } from "@/app/actions";
+import { AlertTriangle, CheckCircle2, Loader2, OctagonAlert, Pencil, Save } from "lucide-react";
 import { CatalogMapping } from "@/components/CatalogMapping";
 import { PaymentMapping } from "@/components/PaymentMapping";
 import {
@@ -35,7 +34,6 @@ import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, Sii
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
-import { EmissionModeBadge, useEmissionModeTag } from "@/components/EmissionModeTag";
 import { conflictNotice, savedStatus } from "@/components/catalogMappingView";
 import { Alert } from "@/components/ui/Alert";
 import { AyudaBoton } from "@/components/AyudaBoton";
@@ -43,7 +41,6 @@ import { Button } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { Field, fieldAria, inputClasses, selectClasses } from "@/components/ui/Field";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
-import { emissionModeTag } from "@/mappers/emissionModeState";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -91,7 +88,6 @@ export default function MappingPage() {
   const [suggestion, setSuggestion] = useState<SuggestionState | null>(null);
   // A-12: aviso fijo cuando otro equipo guardó primero y se descartaron las ediciones de este.
   const [conflict, setConflict] = useState<{ title: string; text: string } | null>(null);
-  const modeTag = useEmissionModeTag() ?? emissionModeTag(null);
 
   // 10.11: no mock seed — the saved snapshot is taken from this list, and a
   // fixture code in it would let the server guard accept a code Siigo lacks.
@@ -473,16 +469,10 @@ export default function MappingPage() {
           <StatusIcon className={`h-3.5 w-3.5 ${status.kind === "loading" || status.kind === "saving" ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
           {status.label}
         </span>
-        <EmissionModeBadge tag={modeTag} />
         <Button variant="primary" size="sm" onClick={handleSave} disabled={!dirty || isSaving || saveBlocked}>
           {isSaving ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
           {isSaving ? "Guardando…" : "Guardar"}
         </Button>
-        <form action={logoutAction}>
-          <Button type="submit" variant="secondary" size="sm">
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
-          </Button>
-        </form>
       </header>
       <div className="scrollbar-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto max-sm:hidden">
         {conflict && (

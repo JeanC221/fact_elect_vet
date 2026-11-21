@@ -2201,6 +2201,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### UI · /settings: sin chip de modo ni «Cerrar sesión» repetidos ✅ (2026-11-21)
+- El marco de `/settings/*` (AJ3) ya trae una barra con el chip de modo y «Cerrar sesión»; `credentials/page.tsx` y `mapping/page.tsx` los repetían en su encabezado. Se quitan (con sus imports). `/settings/password` conserva su salida (con sesión temporal va sin marco). Test: `src/test/settingsNoDuplicateBar.test.ts`. Refresco del chip: el de la barra (`emissionModeSync.ts`), sin cambio. Gates: `tsc`, `vitest` 6856 ✔, `next build`.
 ### UI · Corrección de 26-A: «Ya está en Siigo» toma toda la celda ✅ (2026-11-21)
 - Al pedir la confirmación, la celda muestra **solo** la pregunta y [Sí, ya está en Siigo] / [Cancelar]: se ocultan «Facturar», «Revisar y facturar», el «⋯» y los avisos (antes quedaban a la vista, con dos botones sólidos y el texto cortado por el `nowrap`). El estado sube de `DismissAction` a la celda (`useDismissAction`). Ayuda de «Cola» corregida: ya no dice «Si **Facturar** está gris… nota gris» sino «solo trae **Revisar y facturar**… nota amarilla» (`ayuda.ts` y `docs/ayuda/TEXTOS.md`; **pendiente el «sí» de Jean sobre el texto nuevo**). `docs/PLAN_FACTURAR_DIRECTO.md` §5 sigue describiendo el «Facturar» gris: es histórico, lo reemplaza el mockup 26-A. `QueueRowActions.tsx` 146 líneas. Gates: `tsc`, `vitest` 6852 ✔, `next build`.
 ### UI · Botones de acciones de la cola, mockup 26-A ✅ (2026-11-21)
