@@ -92,7 +92,7 @@ export const HISTORY_SORT_SQL = {
   clientName: "form_snapshot->>'name'",
   patientName: "patient_name",
   total: PAID_AMOUNT_SQL,
-  paymentMethod: "payment_method",
+  paymentMode: "payment_mode",
   emittedAt: "emitted_at",
   status: "status",
 } as const satisfies Record<InvoiceHistoryQuery["sort"] & string, string>;

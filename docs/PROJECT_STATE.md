@@ -2201,6 +2201,9 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### UI · Historial: la columna «Pago» dice cómo se emitió ✅ (2026-11-21)
+- Por pedido de Jean, «Pago» ya no muestra la forma de pago de Provet (Efectivo, Tarjeta…) sino **A crédito / De contado / Sin confirmar** (`paymentModeLabel`, `paymentMode.ts`). Sale de `invoices.payment_mode`, **guardado al emitir** (leído del catálogo en ese momento, verificado por el servidor); **no** lee el catálogo de hoy, así que una factura vieja conserva su modo aunque el catálogo cambie. Sin modo guardado: «Sin confirmar» (en gris, con el motivo al pasar el cursor), sin adivinar. Una nota crédito muestra «—». Mismo texto en la nota bajo el Total y en la tarjeta del celular.
+- **Orden**: el encabezado «Pago» ordena por `payment_mode` (clave `paymentMode` en lugar de `paymentMethod` en `HISTORY_SORT_KEYS`/`HISTORY_SORT_SQL`). La forma de pago de Provet sigue guardada y se ve en «Recibos por hacer» («Forma real del pago»). Gates: `tsc`, `vitest`, `next build`. Test pg del orden ajustado, sin correr aquí.
 ### UI · Historial: arreglos 1, 2, 5 y 6 de la revisión de botones ✅ (2026-11-21)
 - **1 PDF/XML que falla** (`mappers/downloadFailure.ts`, nuevo): el aviso dice qué puede estar pasando según el estado (esperando: «el PDF puede no estar listo»; rechazada/anulada: remite a Siigo Nube). **No se limitó el botón** y no se midió qué devuelve Siigo en esos estados: el texto no afirma una causa.
 - **2** «Copiar número» sin permiso de portapapeles dice «No se pudo copiar». **5** el motivo de «Anular» apagado pasa a una línea (`annulShort`: «A crédito: anúlela en Siigo Nube con la contadora.» / «Forma de pago sin confirmar: …»), el texto completo en el `title`. **6** la tarjeta del celular muestra la línea del recibo pendiente (sin botones).

@@ -9,7 +9,7 @@ export const HISTORY_SORT_KEYS = [
   "clientName",
   "patientName",
   "total",
-  "paymentMethod",
+  "paymentMode",
   "emittedAt",
   "status",
 ] as const;

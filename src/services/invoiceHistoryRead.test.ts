@@ -115,7 +115,7 @@ describe("buildHistoryListSql", () => {
     expect(HISTORY_SORT_SQL.invoiceId).toBe("coalesce(invoice_number, invoice_id)");
     expect(HISTORY_SORT_SQL.clientName).toBe("form_snapshot->>'name'");
     expect(HISTORY_SORT_SQL.patientName).toBe("patient_name");
-    expect(HISTORY_SORT_SQL.paymentMethod).toBe("payment_method");
+    expect(HISTORY_SORT_SQL.paymentMode).toBe("payment_mode");
     expect(HISTORY_SORT_SQL.emittedAt).toBe("emitted_at");
     expect(HISTORY_SORT_SQL.status).toBe("status");
     expect(HISTORY_SORT_SQL.total).toContain("(form_snapshot->>'paidAmount')::numeric");

@@ -57,7 +57,7 @@ describe.skipIf(!url)("invoiceHistoryRead on Postgres", () => {
   });
 
   it("every sort runs (including the hand-edited paidAmount) and keeps pages disjoint", async () => {
-    for (const sort of ["invoiceId", "clientName", "patientName", "total", "paymentMethod", "emittedAt", "status"] as const) {
+    for (const sort of ["invoiceId", "clientName", "patientName", "total", "paymentMode", "emittedAt", "status"] as const) {
       const a = await listInvoiceHistory({ ...q, sort, dir: "asc" });
       const b = await listInvoiceHistory({ ...q, sort, dir: "asc", page: 2 });
       const ids = [...a.entries, ...b.entries].map((e) => e.invoiceId);

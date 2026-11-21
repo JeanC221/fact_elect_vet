@@ -194,3 +194,29 @@ describe("InvoiceHistory — celular (tarjetas): el recibo pendiente se ve", () 
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Recibo hecho");
   });
 });
+
+describe("InvoiceHistory — columna «Pago»: cómo se emitió (modo guardado en la factura)", () => {
+  const cell = (id: string) => [...row(id).querySelectorAll("td")][4].textContent;
+  it("a crédito, de contado y sin confirmar; ya no la forma de pago de Provet", () => {
+    render([
+      entry("C", { documentKind: "invoice", paymentMode: "credito", paymentMethod: "Crédito" }),
+      entry("E", { documentKind: "invoice", paymentMode: "contado", paymentMethod: "Efectivo" }),
+      entry("U", { documentKind: "invoice", paymentMethod: "Efectivo" }),
+    ]);
+    expect(cell("C")).toBe("A crédito");
+    expect(cell("E")).toBe("De contado");
+    expect(cell("U")).toBe("Sin confirmar");
+    expect(host.querySelector("table")!.textContent).not.toContain("Efectivo");
+  });
+  it("una nota crédito no tiene modo de emisión: «—»", () => {
+    render([entry("N", { documentKind: "credit_note", paymentMethod: "Efectivo" })]);
+    expect(cell("N")).toBe("—");
+  });
+  it("el encabezado ordena por el modo, no por la forma de pago", () => {
+    const onSort = vi.fn();
+    render([entry("E", { documentKind: "invoice", paymentMode: "contado" })], { onSort });
+    const th = [...host.querySelectorAll("th button")].find((b) => b.textContent?.includes("Pago"))!;
+    act(() => (th as HTMLButtonElement).click());
+    expect(onSort).toHaveBeenCalledWith("paymentMode");
+  });
+});

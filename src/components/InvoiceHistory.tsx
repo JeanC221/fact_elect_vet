@@ -17,6 +17,7 @@ import { ReceiptRowActions } from "@/components/ReceiptRowActions";
 import { ReceiptsPendingTable } from "@/components/ReceiptsPendingTable";
 import { RejectionReason } from "@/components/RejectionReason";
 import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptStateNote } from "@/mappers/receiptsPending";
+import { paymentModeLabel } from "@/mappers/paymentMode";
 import { creditModeBlockView } from "@/mappers/creditModeView";
 import { StaffName } from "@/components/StaffBadge";
 import { Button } from "@/components/ui/Button";
@@ -100,6 +101,9 @@ interface InvoiceHistoryProps {
 export function isCreditNoteKind(kind: InvoiceHistoryRow["documentKind"]): boolean {
   return kind === "credit_note" || kind === "partial_credit_note";
 }
+
+/** «Pago»: cómo se emitió la factura (A crédito / De contado / Sin confirmar); una nota crédito no tiene modo: «—». */
+const modeText = (r: Pick<InvoiceHistoryRow, "documentKind" | "paymentMode">): string => (isCreditNoteKind(r.documentKind) ? "—" : paymentModeLabel(r.paymentMode).text);
 
 /** H-01: lo que el documento es, debajo del número («Factura», «Nota crédito», «Nota crédito parcial»). */
 export function documentKindLabel(kind: InvoiceHistoryRow["documentKind"]): string {
@@ -388,7 +392,7 @@ export function InvoiceHistory({
                     <span className="whitespace-nowrap font-medium tabular-nums text-slate-text">{historyTotalText(r)}</span>
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
-                  <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, r.paymentMethod, formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
+                  <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, modeText(r), formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
                   <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receiptNote={receiptStateNote(r)} /></div>
                   {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
                   <div className="-ml-1 flex items-center gap-1">
@@ -408,7 +412,7 @@ export function InvoiceHistory({
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={`${TH} text-right`} align="right" />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
+              <SortableHeader label="Pago" column="paymentMode" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
               <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
               <th className={`${TH} ${XL_ONLY}`}>Emitida por</th>
               <th className={`${TH} ${XL_ONLY}`}>Anulada por</th>
@@ -456,9 +460,9 @@ export function InvoiceHistory({
                       title={r.documentKind === "partial_credit_note" ? "El valor de esta nota crédito parcial está en Siigo Nube." : undefined}
                     >
                       {historyTotalText(r)}
-                      <div className={`${XL_NOTE} text-right`}>{r.paymentMethod}</div>
+                      <div className={`${XL_NOTE} text-right`}>{modeText(r)}</div>
                     </td>
-                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.paymentMethod}</td>
+                    <td className={`${TD} ${XL_ONLY} ${paymentModeLabel(r.paymentMode).known || creditNote ? "text-slate-text" : "text-muted"}`} title={!creditNote && !paymentModeLabel(r.paymentMode).known ? "No se pudo confirmar cómo se emitió esta factura." : undefined}>{modeText(r)}</td>
                     <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>

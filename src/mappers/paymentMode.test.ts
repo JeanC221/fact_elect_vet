@@ -152,3 +152,16 @@ describe("resolveInvoicePayment — plan §3.1 (P4/A2 T5)", () => {
     expect(resolveInvoicePayment("Efectivo", credit(CREDIT.id), [form(CASH.id, false)], DATE)).toEqual({ ok: false, reason: "stale" });
   });
 });
+
+describe("paymentModeLabel — la columna «Pago» del Historial", () => {
+  it("dice cómo se emitió: a crédito o de contado", async () => {
+    const { paymentModeLabel } = await import("@/mappers/paymentMode");
+    expect(paymentModeLabel("credito")).toEqual({ text: "A crédito", known: true });
+    expect(paymentModeLabel("contado")).toEqual({ text: "De contado", known: true });
+  });
+  it("sin modo guardado no inventa uno: «Sin confirmar»", async () => {
+    const { paymentModeLabel } = await import("@/mappers/paymentMode");
+    expect(paymentModeLabel(undefined)).toEqual({ text: "Sin confirmar", known: false });
+    expect(paymentModeLabel(null)).toEqual({ text: "Sin confirmar", known: false });
+  });
+});
