@@ -16,8 +16,16 @@ describe("externalMarkView (F.7)", () => {
   });
   it("many: «Posible…» lists the FVs and keeps the button", () => {
     const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-20422", "FV-3-20425"] } };
-    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Posible factura en Siigo", tone: "warn", note: "FV-3-20422, FV-3-20425 · revise antes de emitir" });
+    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20422 (+1)", tone: "warn", note: "FV-3-20422, FV-3-20425 · revise antes de emitir" });
     expect(isExternallyInvoiced(row)).toBe(false);
+  });
+  it("many con una sola FV: «Posible FV en Siigo · FV», sin repetir la FV en la nota", () => {
+    const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-20841"] } };
+    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20841", tone: "warn", note: "revise antes de emitir" });
+  });
+  it("many con 3 FV: la etiqueta muestra la primera y «+2»; la nota las lista todas", () => {
+    const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-1", "FV-3-2", "FV-3-3"] } };
+    expect(externalMarkView(row)).toMatchObject({ label: "Posible FV en Siigo · FV-3-1 (+2)", note: "FV-3-1, FV-3-2, FV-3-3 · revise antes de emitir" });
   });
   it("none, null (not checked) and absent show nothing on the row", () => {
     for (const externalMatch of [{ kind: "none" } as const, null, undefined]) {
@@ -102,7 +110,7 @@ describe("externalPairNotes (consultas vs FV)", () => {
   });
   it("externalMarkView usa la nota de pares si se la dan; sin ella, la de siempre", () => {
     const row = many("a", AB);
-    expect(externalMarkView(row, "nota")).toMatchObject({ kind: "many", label: "Posible factura en Siigo", note: "nota" });
+    expect(externalMarkView(row, "nota")).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20841 (+1)", note: "nota" });
     expect(externalMarkView(row)?.note).toBe("FV-3-20841, FV-3-20842 · revise antes de emitir");
   });
 });

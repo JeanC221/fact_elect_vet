@@ -459,7 +459,7 @@ describe("F.7 — marca de Siigo en la fila", () => {
     // «Ya facturada» no se lista en «Por facturar»: vive en su filtro.
     expect(markup).not.toContain('title="A1"');
     expect(markup).toContain("Otras (1)"); // O10: su filtro vive en «Otras ▾»
-    expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
+    expect(tr(markup, "A2")).toContain("Posible FV en Siigo · FV-3-20422 (+1)");
     expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
     expect(tr(markup, "A2")).toContain("Facturar");
     expect(tr(markup, "A3")).not.toContain("Siigo");

@@ -1877,6 +1877,12 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V3.5 ✅ (2026-11-21) — texto corto de «Posible FV en Siigo»
+- **Qué:** la insignia de `externalMarkView` (`src/mappers/externalMatchView.ts`) pasa de «Posible factura en Siigo» a «Posible FV en Siigo · FV-3-20841» (una FV) o «Posible FV en Siigo · FV-3-20422 (+1)» (varias: la primera y cuántas más). La nota sin pareja ya no repite la FV cuando es una sola («revise antes de emitir»); con varias sigue listándolas todas. Las notas de pares (`externalPairNotes`) no cambian. Solo texto: la lógica del cruce, el botón «Facturar» y la comprobación en vivo de la emisión no cambian.
+- **Tests (RED visto: 5 fallos):** `externalMatchView.test.ts` (+2: una FV, tres FV; 2 ajustados) y `ConsultationQueue.test.ts` (1 ajustado).
+- **Gates:** `tsc` ✔, `vitest` 6738 ✔ (236 `.pg` omitidos, V3.5 no tiene), `next build` ✔. `wc -l` `externalMatchView.ts`: 128 → 131.
+- **Compuerta de evidencia:** sin guard nuevo. **Pendiente:** Jean revisa el texto en pantalla (copy redactado con `ux-research:ux-copy`).
+
 #### V3.4 ✅ (2026-11-21) — «Ya está en Siigo» y «Volver a la lista» en la UI
 - **Qué:** `QueueDismissAction.tsx` (nuevo, 60): `DismissAction` (botón → «¿Ya se facturó en Siigo? Sale de «Listas» y queda en «Descartadas».» → «Sí, ya está en Siigo» / Cancelar con el foco, como «Sí, ya lo hice») y `RestoreAction` (pie del ojo, «¿Volver a «Listas»? Se podrá facturar de nuevo.»). El servidor decide: su mensaje en español se muestra tal cual; sin red o 200 sin JSON ⇒ mensaje humano, nunca «guardado». Nuevo mapeador puro `queueDismissClient.ts` (29: `canDismissRow` = finalizada + estado facturable verificado + clave de 11 dígitos; mensajes; nombre del evento) y servicio `queueDismissalClient.ts` (23). `QueueRowActions` gana la prop opcional `dismiss` (la cola la pasa; sin ella la celda es la de antes: golden intacto); el botón no sale en filas facturadas, en proceso, fuera de corte, borradores ni con id de consulta, ni con las acciones deshabilitadas. `rowHasActions` es falso para una DESCARTADA ⇒ lleva el ojo; el cajón del ojo (`ConsultationReadOnlySummary`) trae «Volver a la lista» solo si la fila está descartada (cualquier usuario con sesión; en el celular también) y se cierra al volver.
 - **Refresco (contrato):** tras guardar, el servicio emite el evento `queue-dismissal-changed`; `useQueueStatePoll` (dueño) lee el estado de esa fila de inmediato y lo mezcla con `mergeQueueState` (que además lo protege 60 s de un sondeo de Provet más viejo); los demás puestos lo ven con el sondeo ligero de 10 s. Un fallo no cambia nada en pantalla.
@@ -2126,6 +2132,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V3.5 ✅ (2026-11-21)
+- Insignia «Posible factura en Siigo» → «Posible FV en Siigo · FV-3-20841» (varias: «… (+N)»). Solo texto. Gates: `tsc`, `vitest` 6738 ✔ (236 `.pg` omitidos), `next build`. Siguiente: V4.1 (Sonnet); V5.1/V5.2 traen «Otras → Descartadas».
 ### Plan V · V3.4 ✅ (2026-11-21)
 - UI de «Ya está en Siigo» (botón con confirmación en línea en cada fila facturable de «Listas») y «Volver a la lista» dentro del ojo de una descartada. Gates: `tsc`, `vitest` 6736 ✔ (236 `.pg` omitidos, V3.4 no tiene), `next build`. Detalle en «Resolved — Plan V». Siguiente: **V3.5 (Sonnet)**; V5.1/V5.2 traen la vista «Otras → Descartadas».
 ### Plan V · V3.3 ✅ (2026-11-21)
