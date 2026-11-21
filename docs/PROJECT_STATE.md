@@ -1878,10 +1878,10 @@ Siigo/Provet reales.
 ### Resolved — Plan V
 
 #### V5.3 ✅ (2026-11-21) — ayuda y globos: «Sin finalizar» y «Ya facturadas» viven en «Otras»
-- **Qué:** `src/content/ayuda.ts` (pantalla Cola): «Para qué sirve» cita ventas; paso 2 = filtro **Listas por facturar** + **Estado** = **Por facturar**; las fallas ya no dicen «Dice **Sin finalizar en Provet**» (en «Otras» no hay columna Estado): «una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo», y **Ya facturadas en Siigo** / **Sin finalizar en Provet** como filtros de «Otras». Globo `sin-finalizar` pasa a **Listas por facturar** (antes «Por facturar»). Término nuevo `ya-esta-en-siigo` (**porRevisar**: no se muestra hasta el «sí» de Jean) citado por la Cola. Espejo en `docs/ayuda/TEXTOS.md` e `INVENTARIO.md` (filtros fijos + menú «Otras»; «Listas para facturar» ya no queda en `docs/ayuda`).
+- **Qué:** `src/content/ayuda.ts` (pantalla Cola): «Para qué sirve» cita ventas; paso 2 = filtro **Listas por facturar** + **Estado** = **Por facturar**; las fallas ya no dicen «Dice **Sin finalizar en Provet**» (en «Otras» no hay columna Estado): «una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo», y **Ya facturadas en Siigo** / **Sin finalizar en Provet** como filtros de «Otras». Globo `sin-finalizar` pasa a **Listas por facturar** (antes «Por facturar»). Término nuevo `ya-esta-en-siigo` (aprobado por Jean el 2026-11-21) citado por la Cola. Espejo en `docs/ayuda/TEXTOS.md` e `INVENTARIO.md` (filtros fijos + menú «Otras»; «Listas para facturar» ya no queda en `docs/ayuda`).
 - **Tests (RED visto: 3 fallos):** `ayuda.test.ts` (+2: textos de la Cola citan «Otras» y no tratan los filtros como estado; `ya-esta-en-siigo` porRevisar y oculto; lista de pendientes = `paneles` + `termino:ya-esta-en-siigo`).
 - **Gates:** `tsc` ✔, `vitest` 6818 ✔ (236 `.pg` omitidos), `next build` ✔. `wc -l` `ayuda.ts` 446 → 449 (fuera del alcance del límite de 150: `src/content`). Sin guard; emisión, `src/app/api/**` y payload intactos.
-- **Pendiente (Jean):** aprobar el globo «Ya está en Siigo» (cambiar a `aprobado` en `ayuda.ts`) y leer en pantalla los textos nuevos de la Cola. `auditAdmin.ts` sigue mostrando los eventos de descarte con su id (no es texto de ayuda; no entra en V5.3).
+- **Pendiente (Jean):** leer en pantalla los textos nuevos de la Cola. `auditAdmin.ts` sigue mostrando los eventos de descarte con su id (no es texto de ayuda; no entra en V5.3).
 
 #### V5.2b ✅ (2026-11-21) — el ojo muestra el motivo, la fecha de finalización y «Volver a la lista»
 - `queueReasonView.ts` (nuevo, 66, mapper puro): motivo por fila fuera de «Listas», en el orden de los filtros (fuera de corte → descartada → ya facturada en Siigo → sin cobro → borrador); `null` en «Listas». `formatReasonDate` (hora de Colombia) sale de `ConsultationReadOnlySummary.tsx` y lanza ante una fecha inválida. `QueueReasonSection.tsx` (nuevo, 31): caja «Por qué no está en Listas» + «Fechas» (Creada, Finalizada solo si Provet dio el instante; nunca se inventa). El ojo la usa en lugar de «Estado» cuando hay motivo; una fila de «Listas» (celular) conserva «Estado». «Volver a la lista» sigue siendo el pie de V3.4, solo para descartadas.
@@ -2182,7 +2182,7 @@ Siigo/Provet reales.
 
 ## Last Update
 ### Plan V · V5.3 ✅ (2026-11-21)
-- Ayuda de la Cola: «Sin finalizar en Provet» y «Ya facturadas en Siigo» son filtros de **Otras**, no un estado de la columna; globo nuevo «Ya está en Siigo» **por revisar** (oculto hasta el «sí» de Jean). Gates: `tsc`, `vitest` 6818 ✔, `next build`. Siguiente: V6.1 (Sonnet); V5 completo.
+- Ayuda de la Cola: «Sin finalizar en Provet» y «Ya facturadas en Siigo» son filtros de **Otras**, no un estado de la columna; globo nuevo «Ya está en Siigo» aprobado por Jean. Gates: `tsc`, `vitest` 6818 ✔, `next build`. Siguiente: V6.1 (Sonnet); V5 completo.
 ### Plan V · V5.2b ✅ (2026-11-21)
 - El ojo trae «Por qué no está en Listas» (descartada: quién y cuándo + sospecha de la app; ya facturada en Siigo · FV; anterior al inicio; sin cobro; borrador), la fecha de finalización y, solo en descartadas, «Volver a la lista». Gates: `tsc`, `vitest` 6816 ✔, `next build`. Siguiente: **V5.3 (Haiku)**.
 ### Plan V · V5.2 ✅ (2026-11-21)

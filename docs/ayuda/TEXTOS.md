@@ -250,7 +250,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 |---|---|
 | **Por facturar** | Consulta cerrada en Provet que nadie ha facturado. Pulse **Facturar**. |
 | **Sin finalizar en Provet** | La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Listas por facturar**. |
-| **Ya está en Siigo** ⏳ *(por revisar, V5.3)* | Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**. |
+| **Ya está en Siigo** *(aprobado 2026-11-21)* | Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**. |
 | **Ya facturada en Siigo** | Alguien la facturó a mano en Siigo Nube. No la emita aquí: saldría repetida. |
 | **Anterior al inicio de la app** ⚑ | Se cerró en Provet antes de la fecha de inicio. Esas se facturan en Siigo Nube. |
 | **La está revisando** | Otra persona tiene abierta esta consulta. Pregúntele antes de emitir. |

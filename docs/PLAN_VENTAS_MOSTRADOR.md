@@ -238,7 +238,7 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V5.1 | ✅ (filtro `discarded`; «Sin finalizar» pasa al menú; «Listas por facturar») | 2026-11-21 | (este commit) |
 | V5.2 | ✅ (`ConsultationQueue.tsx` 401→298; **no mergear sin V5.2b**: el motivo de las filas de «Otras» pasa al ojo) | 2026-11-21 | (este commit) |
 | V5.2b | ✅ (el ojo: motivo, fechas y «Volver a la lista»; ya se puede mergear V5.2) | 2026-11-21 | (este commit) |
-| V5.3 | ✅ (globo «Ya está en Siigo» **por revisar**: oculto hasta el «sí» de Jean) | 2026-11-21 | (este commit) |
+| V5.3 | ✅ (globo «Ya está en Siigo» aprobado por Jean) | 2026-11-21 | (este commit) |
 | V6.1 – V6.3 | ⬜ | | |
 | V8.1 | ✅ medido por Jean en 2 corridas (H-17) | 2026-11-20 | (este commit) |
 | V8.2 | ✅ | 2026-11-20 | (este commit) |

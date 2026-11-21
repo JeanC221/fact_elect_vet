@@ -355,8 +355,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "por-facturar", termino: "Por facturar", globo: "Consulta cerrada en Provet que nadie ha facturado. Pulse **Facturar**.", estado: "aprobado", fiscal: false },
   { id: "sin-finalizar", termino: "Sin finalizar en Provet", globo: "La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Listas por facturar**.", estado: "aprobado", fiscal: false },
   { id: "ya-facturada-siigo", termino: "Ya facturada en Siigo", globo: "Alguien la facturó a mano en Siigo Nube. No la emita aquí: saldría repetida.", estado: "aprobado", fiscal: false },
-  // Plan V · V5.3 — por revisar: Jean lo aprueba en la sesión (docs/ayuda/TEXTOS.md). No se renderiza hasta entonces.
-  { id: "ya-esta-en-siigo", termino: "Ya está en Siigo", globo: "Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**.", estado: "porRevisar", fiscal: false },
+  // Plan V · V5.3 — aprobado por Jean el 2026-11-21 (docs/ayuda/TEXTOS.md).
+  { id: "ya-esta-en-siigo", termino: "Ya está en Siigo", globo: "Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**.", estado: "aprobado", fiscal: false },
   { id: "anterior-inicio", termino: "Anterior al inicio de la app", globo: "Se cerró en Provet antes de la fecha de inicio. Esas se facturan en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "revisando", termino: "La está revisando", globo: "Otra persona tiene abierta esta consulta. Pregúntele antes de emitir.", estado: "aprobado", fiscal: false },
   { id: "emitiendo", termino: "Emitiendo", globo: "La factura se está enviando ahora. Espere.", estado: "aprobado", fiscal: false },
