@@ -223,7 +223,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V3.3 | ✅ (`/code-review high` hecho; `.pg` corridos en Postgres 16 local; SQL de V3.1 ya en producción) | 2026-11-21 | (este commit) |
 | V3.4 | ✅ (descartada: ojo + «Volver a la lista»; sigue visible en «Listas» hasta V5.1/V5.2) | 2026-11-21 | (este commit) |
 | V3.5 | ✅ | 2026-11-21 | (este commit) |
-| V4.1 – V4.5 | ⬜ | | |
+| V4.1 | ✅ (sin cambio de código: tests que fijan D20/D22 y que la app no escribe en Provet, validados por mutación) | 2026-11-21 | (este commit) |
+| V4.2 – V4.5 | ⬜ | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
 | V8.1 | ✅ medido por Jean en 2 corridas (H-17) | 2026-11-20 | (este commit) |

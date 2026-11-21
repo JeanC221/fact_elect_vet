@@ -1877,6 +1877,12 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V4.1 ✅ (2026-11-21) — cliente nuevo con datos de Provet incompletos; la app no escribe en Provet
+- **Qué:** solo tests (`src/test/ventasClienteIncompleto.test.ts`, 111 líneas, 8 casos). Venta de mostrador sin correo ni calle (7 % [MEDIDO]): «Facturar» directo sale bloqueado con D20 y D22 (nada inventado); el cajón nombra qué falta y el campo (`qe-email`, bloque fiscal); al teclear correo, dirección y ciudad los bloqueos desaparecen; solo falta correo ⇒ solo D20; correo inválido ⇒ D20. Vigilante: ningún `src/services/provet*.ts` declara `method:` salvo el POST del token OAuth, `provetRequest.ts` no contiene PUT/PATCH/DELETE/POST y el resto no llama `fetch`.
+- **RED:** no aplica (no hay código nuevo). Validado por mutación: `method: "PUT"` en `provetCounterSales.ts` ⇒ 1 fallo; desactivar D20 ⇒ 4 fallos; ambas revertidas.
+- **Compuerta de evidencia:** sin guard nuevo. 1) documentado: el tercero de Siigo pide correo y dirección (`EVIDENCIA_APIS §1.14`); 2) sin campo nativo que lo sustituya; 3) forma medida en ventas reales; 4) sin cambio de producción, nada puede dispararse mal.
+- **Gates:** `tsc` ✔ · `vitest` 288 archivos, 6746 ✔ (236 `.pg` omitidos) · `env -u NODE_ENV npx next build` ✔.
+
 #### V3.5 ✅ (2026-11-21) — texto corto de «Posible FV en Siigo»
 - **Qué:** la insignia de `externalMarkView` (`src/mappers/externalMatchView.ts`) pasa de «Posible factura en Siigo» a «Posible FV en Siigo · FV-3-20841» (una FV) o «Posible FV en Siigo · FV-3-20422 (+1)» (varias: la primera y cuántas más). La nota sin pareja ya no repite la FV cuando es una sola («revise antes de emitir»); con varias sigue listándolas todas. Las notas de pares (`externalPairNotes`) no cambian. Solo texto: la lógica del cruce, el botón «Facturar» y la comprobación en vivo de la emisión no cambian.
 - **Tests (RED visto: 5 fallos):** `externalMatchView.test.ts` (+2: una FV, tres FV; 2 ajustados) y `ConsultationQueue.test.ts` (1 ajustado).
@@ -2132,6 +2138,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V4.1 ✅ (2026-11-21)
+- Tests de cliente incompleto (sin correo ni calle ⇒ D20/D22, el cajón deja completarlos) y vigilante de que la app no escribe en Provet. Sin cambio de código. Gates: `tsc`, `vitest` 6746 ✔, `next build`. Siguiente: V4.2 (Sonnet).
 ### Plan V · V3.5 ✅ (2026-11-21)
 - Insignia «Posible factura en Siigo» → «Posible FV en Siigo · FV-3-20841» (varias: «… (+N)»). Solo texto. Gates: `tsc`, `vitest` 6738 ✔ (236 `.pg` omitidos), `next build`. Siguiente: V4.1 (Sonnet); V5.1/V5.2 traen «Otras → Descartadas».
 ### Plan V · V3.4 ✅ (2026-11-21)
