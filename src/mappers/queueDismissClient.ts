@@ -27,3 +27,10 @@ export function dismissFailureMessage(status: number | null, data: unknown, what
   if (status === 503) return `No se pudo ${action}: la base de datos no respondió. No se cambió nada; reintente.`;
   return `No se pudo ${action}. No se cambió nada; reintente.`;
 }
+
+/**
+ * The light read after a save has the row's verified state, or not: with a billing cutoff saved, `/api/queue-state`
+ * withholds a billable state (a row just sent «Volver a la lista») when its instance holds no fresh Provet facts, so the
+ * row stays «Descartada» until the 20 s Provet poll. Then the queue must run that full poll now, not wait for it.
+ */
+export const needsFullRefresh = (id: string, states: ReadonlyMap<string, unknown> | null): boolean => !states?.has(id);

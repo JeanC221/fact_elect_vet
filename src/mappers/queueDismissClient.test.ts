@@ -36,3 +36,16 @@ describe("Plan V · V3.4 — «Ya está en Siigo» (cliente)", () => {
     expect(QUEUE_DISMISSAL_EVENT).toBe("queue-dismissal-changed");
   });
 });
+
+describe("needsFullRefresh — «Volver a la lista» no espera al sondeo de 20 s", () => {
+  it("sin lectura o sin la fila (corte guardado y sin hechos de Provet en esa instancia) ⇒ refresco completo", async () => {
+    const { needsFullRefresh } = await import("@/mappers/queueDismissClient");
+    expect(needsFullRefresh("11260004509", null)).toBe(true);
+    expect(needsFullRefresh("11260004509", new Map())).toBe(true);
+    expect(needsFullRefresh("11260004509", new Map([["otra", {}]]))).toBe(true);
+  });
+  it("con el estado de la fila ⇒ basta la lectura ligera", async () => {
+    const { needsFullRefresh } = await import("@/mappers/queueDismissClient");
+    expect(needsFullRefresh("11260004509", new Map([["11260004509", {}]]))).toBe(false);
+  });
+});

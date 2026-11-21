@@ -270,7 +270,7 @@ export default function HomePage() {
     return out;
   }, [unmappedLists, siigoProducts]);
 
-  useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState });
+  useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState, onFullRefresh: () => void handleRefresh() });
 
   // ── Plan D · D6 — «Facturar directo» (`docs/PLAN_FACTURAR_DIRECTO.md` §2–§6) ──
   // On only with both switches: Vercel's variable (meta.directEmission) and Ajustes → Mapeo. Off = the queue of before.
