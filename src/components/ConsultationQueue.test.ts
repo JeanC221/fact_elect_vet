@@ -255,10 +255,9 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("renders «Por facturar» active by default, with the three counts visible and the in-progress rows out of the table", () => {
     const m = html(mixed);
     expect(m).toContain("Listas por facturar (3)");
-    expect(m).toContain("Otras (2)"); // V5.1: «Sin finalizar» vive en el menú «Otras»
-    expect(m).not.toMatch(/role="radio"[^>]*>Sin finalizar/);
+    expect(m).not.toContain("Otras"); // «Sin finalizar en Provet» ya no es una vista: es un estado del filtro «Estado»
     expect(m).toContain("Todas (5)");
-    expect(m).toMatch(/aria-checked="true"[^>]*>Listas por facturar/);
+    expect(m).toMatch(/aria-pressed="true"[^>]*>Listas por facturar/);
     expect(m).toContain("3 por facturar");
     expect(m).toContain('title="C1"');
     expect(m).not.toContain('title="P1"');
@@ -267,15 +266,16 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("keeps the in-progress count visible even when nothing is ready to bill", () => {
     const m = html([pend("P1")]);
     expect(m).toContain("Listas por facturar (0)");
-    expect(m).toContain("Otras (1)");
+    expect(m).not.toContain("Otras");
     expect(m).toContain("No hay consultas por facturar");
     expect(m).toContain("Hay 1 consulta sin finalizar en Provet.");
   });
 
-  it("Q-04: «En curso» is gone; V5.1: «Sin finalizar en Provet» is a menu option, not a tab", () => {
+  it("Q-04: no hay vista «En curso»; «Sin finalizar en Provet» es un estado del filtro «Estado» y sale en «Todas»", () => {
     const m = html(mixed);
-    expect(m).toContain("Otras (2)");
     expect(m).not.toContain("En curso");
+    expect(m).not.toContain("Otras");
+    expect(m).toContain("Estado");
   });
 
   it("Q-05: «Todas» and «Sin finalizar» empty states never claim «Sin consultas pendientes»", () => {
@@ -431,8 +431,8 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
   it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
     const m = html(mixed);
     expect(m).toContain("Listas por facturar (2)");
-    // O10/V5.1: vive en «Otras (3)» (2 fuera del corte + 1 sin finalizar); el menú trae su nombre y contador.
-    expect(m).toContain("Otras (3)");
+    // O10/V5.1: vive en «Otras (2)» (las 2 fuera del corte; «Sin finalizar» ya es un estado, no una vista); el menú trae su nombre y contador.
+    expect(m).toContain("Otras (2)");
     expect(m).not.toContain("Anterior al inicio de la app (2)</button>");
     expect(m).toContain("Todas (5)");
     expect(m).not.toContain('title="O1"');
