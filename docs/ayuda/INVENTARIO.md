@@ -124,7 +124,7 @@ Fecha y hora de corte. Lo que Provet finalizó **antes** sale de «Por facturar�
 - Pruebas (por defecto): se crean en Siigo **sin enviar a la DIAN**, sin validez legal. Producción: cada factura y nota crédito va a la DIAN. Misma cuenta Siigo en ambos modos; solo cambia el envío (`stampSendFor`).
 - Cambiar modo: elegir + «Guardar modo de emisión» + confirmación («¿Pasar a Producción?» / «¿Volver a Pruebas?»). No exige las llaves de Siigo (el servidor no las recibe). Aplica a todos los puestos al recargar. Se audita.
 - «Probar conexión con Siigo»: es lo único que exige las 3 llaves escritas; no guarda.
-- Las llaves reales de Siigo y de Provet viven en el servidor (variables de entorno); las configura el técnico.
+- Las llaves reales de Siigo y de Provet viven en el servidor (variables de entorno); las configura soporte técnico.
 
 ### 3.4 Catálogo (mapeo) — **efecto fiscal (impuestos del documento)**
 - Une cada ítem de Provet con un producto de Siigo; el producto decide código, IVA, cuenta e inventario. Sin producto → no se puede facturar esa consulta.

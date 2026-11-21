@@ -144,11 +144,11 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
           {situation === "set" ? (
             <div className="flex flex-wrap items-center gap-2"><span className="text-muted">Desde</span><b className="text-slate-text">{when}</b></div>
           ) : situation === "missing_test" ? (
-            <Alert tone="info" icon={<Info className={ALERT_ICON} aria-hidden="true" />} title="Todavía no hay fecha de inicio">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, el administrador debe fijarla.</Alert>
+            <Alert tone="info" icon={<Info className={ALERT_ICON} aria-hidden="true" />} title="Todavía no hay fecha de inicio">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, administración debe fijarla.</Alert>
           ) : (
             <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise a administración: debe fijarla en Ajustes.</Alert>
           )}
-          <p className="flex flex-wrap items-center gap-1 text-muted">{WHAT_IT_DOES} <Lock className="h-3.5 w-3.5" aria-hidden="true" />Solo el administrador la cambia.</p>
+          <p className="flex flex-wrap items-center gap-1 text-muted">{WHAT_IT_DOES} <Lock className="h-3.5 w-3.5" aria-hidden="true" />Solo administración la cambia.</p>
         </>
       );
     }
@@ -210,7 +210,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
           </Alert>
         )}
         {notice?.kind === "session" && <SessionExpiredAlert>Por seguridad, la sesión dura 8 horas. Vuelva a entrar para fijar la fecha.</SessionExpiredAlert>}
-        {notice?.kind === "forbidden" && <Alert tone="info" icon={<Lock className={ALERT_ICON} aria-hidden="true" />} title="Solo el administrador puede cambiar la fecha" />}
+        {notice?.kind === "forbidden" && <Alert tone="info" icon={<Lock className={ALERT_ICON} aria-hidden="true" />} title="Solo administración puede cambiar la fecha" />}
         {editing && (
           <div className="flex gap-2">
             <Button variant="primary" onClick={askConfirmation} disabled={busy}>Guardar</Button>

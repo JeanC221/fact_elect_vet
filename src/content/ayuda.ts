@@ -219,7 +219,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Mostrar si Provet y Siigo responden.",
     pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que ambos responden."],
     fallas: [
-      "Provet o Siigo dicen «No responde»: avise al técnico.",
+      "Provet o Siigo dicen «No responde»: avise a soporte técnico.",
       "«DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.",
     ],
   },
@@ -240,7 +240,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fallas: [
       "Sin fecha, en **Producción** nadie puede facturar.",
       "Mover la fecha hacia adelante deja ventas sin emitir fuera de la cola.",
-      "Para fijarla más de 1 día atrás, avise al técnico.",
+      "Para fijarla más de 1 día atrás, avise a soporte técnico.",
     ],
     terminos: ["inicio-app", "anterior-inicio"],
   },
@@ -334,7 +334,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     titulo: "Usuarios",
     estado: "aprobado",
     fiscal: false,
-    paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda al técnico.",
+    paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda a soporte técnico.",
     pasos: [
       "En **Ajustes**, abra **Usuarios**.",
       "Para una persona nueva, pulse **Crear usuario**, escriba su nombre y correo, y elija el rol.",
@@ -345,7 +345,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fallas: [
       "No se puede desactivar la propia cuenta ni a la última persona de Administración: cree otra primero.",
       "Si se perdió la contraseña temporal, pulse **Restablecer contraseña**: la anterior ya no sirve.",
-      "Si nadie de Administración puede entrar, avise al técnico: tiene un respaldo de emergencia.",
+      "Si nadie de Administración puede entrar, avise a soporte técnico: tiene un respaldo de emergencia.",
     ],
     terminos: ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"],
   },

@@ -5,7 +5,7 @@ Todo lo demás (significado de cada estado) va al **glosario**, que sale en los 
 Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTARIO.md`).
 
 - **⚑** = texto fiscal o contable: queda oculto («Texto en revisión») hasta que Jean lo apruebe.
-- **Avisar a:** siempre «administración». Para fallas técnicas: «el técnico».
+- **Avisar a:** siempre «administración». Para fallas técnicas: «soporte técnico».
 - **Pagos y formas de pago:** factura a crédito (A2), texto aprobado el 2026-11-16 en `docs/ayuda/GUIA_CREDITO.md`.
 
 ---
@@ -131,7 +131,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 4. **Emisiones bloqueadas** debe estar vacío.
 5. Use **Auditoría** si hay dudas.
 
-*Personal nuevo, contraseña olvidada o salida de alguien: lo hace el técnico con `scripts/usuarios.ts` (crear, resetear, desactivar).*
+*Personal nuevo, contraseña olvidada o salida de alguien: lo hace soporte técnico con `scripts/usuarios.ts` (crear, resetear, desactivar).*
 
 ---
 
@@ -144,7 +144,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 3. «Todo funciona» quiere decir que ambos responden.
 
 **Si algo sale mal**
-- Provet o Siigo dicen «No responde»: avise al técnico.
+- Provet o Siigo dicen «No responde»: avise a soporte técnico.
 - «DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.
 
 ---
@@ -162,7 +162,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 **Si algo sale mal**
 - Sin fecha, en **Producción** nadie puede facturar.
 - Mover la fecha hacia adelante deja ventas sin emitir fuera de la cola.
-- Para fijarla más de 1 día atrás, avise al técnico.
+- Para fijarla más de 1 día atrás, avise a soporte técnico.
 
 ---
 
@@ -282,7 +282,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 # NO LO SÉ (no se escribió)
 - Cuánto tarda una emisión: el código no fija un máximo, por eso la guía solo dice «Espere a que termine».
-- Por qué umbral de tiempo conviene avisar al técnico cuando Provet o Siigo «No responde»: no hay regla en el código.
+- Por qué umbral de tiempo conviene avisar a soporte técnico cuando Provet o Siigo «No responde»: no hay regla en el código.
 - Si conviene volver a **Pruebas** tras un cambio de modo: no hay regla en el código.
 - Si el trabajo horario de revisión de bloqueos corre en producción.
 - Base legal del plazo de 3 días hábiles (por eso se llama alerta interna).
