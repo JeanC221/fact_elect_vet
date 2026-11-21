@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CREDIT_FIELD_LABEL, SIIGO_NUBE_URL, creditModeBlockView, creditReceiptNotice } from "@/mappers/creditModeView";
+import { CREDIT_FIELD_LABEL, creditModeBlockView, creditReceiptNotice } from "@/mappers/creditModeView";
 import { formatCOP } from "@/mappers/consultationQueue";
 
 describe("creditModeView (P4/A2 · T9)", () => {
@@ -28,25 +28,20 @@ describe("creditModeView (P4/A2 · T9)", () => {
   });
 
   describe("aviso de abono con datos (Plan O · O8, mockup R-02)", () => {
-    it("título con número, total y forma real en minúscula; detalle con la forma", () => {
+    it("título con número, total y forma real en minúscula", () => {
       const n = creditReceiptNotice("FE-1-2190", { total: 142500, paymentMethod: "Efectivo" });
       expect(n.title).toBe(`Recibo de abono pendiente · FE-1-2190 · ${formatCOP(142500)} en efectivo`);
-      expect(n.detail).toContain("por el total y con la forma de pago «Efectivo»");
-      expect(n.detail).toContain("pulse «Recibo hecho»");
+      expect(n).toEqual({ title: n.title }); // sin párrafo de instrucciones (Jean, 2026-11-21)
     });
 
     it("sin forma de pago en la fila: no la inventa", () => {
       const n = creditReceiptNotice("FE-1-2190", { total: 142500, paymentMethod: "  " });
       expect(n.title).toBe(`Recibo de abono pendiente · FE-1-2190 · ${formatCOP(142500)}`);
-      expect(n.detail).not.toContain("forma de pago «");
+      expect(n.title).not.toContain("en  ");
     });
 
     it("sin datos: el texto de siempre", () => {
       expect(creditReceiptNotice("FE-1-2190").title).toBe("Haga el recibo de abono a la FE-1-2190 en Siigo Nube");
-    });
-
-    it("el enlace es el inicio de Siigo Nube, sin números de cuenta", () => {
-      expect(SIIGO_NUBE_URL).toBe("https://siigonube.siigo.com/");
     });
   });
 });

@@ -6,16 +6,14 @@ import { CreditReceiptAlert } from "@/components/CreditModeParts";
 const html = (props: Record<string, unknown>) => renderToStaticMarkup(createElement(CreditReceiptAlert, { invoiceNumber: "FE-1-2190", ...props }));
 
 describe("CreditReceiptAlert (Plan O · O8)", () => {
-  it("con datos: título del abono, «Copiar número» y enlace a Siigo Nube en otra pestaña", () => {
+  it("con datos: título del abono en una línea, «Copiar número» y «Recibo hecho»; sin instrucciones ni enlace a Siigo Nube", () => {
     const m = html({ total: 142500, paymentMethod: "Efectivo", onConfirm: async () => true });
     expect(m).toContain("Recibo de abono pendiente · FE-1-2190");
     expect(m).toContain("en efectivo");
     expect(m).toContain("Copiar número");
-    const a = m.match(/<a [^>]*>/)?.[0] ?? "";
-    expect(a).toContain('href="https://siigonube.siigo.com/"');
-    expect(a).toContain('target="_blank"');
-    expect(a).toContain('rel="noopener noreferrer"');
-    expect(m).toContain("Abrir Siigo Nube");
+    expect(m).not.toContain("Abrir Siigo Nube");
+    expect(m).not.toContain("<a ");
+    expect(m).not.toContain("Recibo de caja");
     expect(m).toContain(">Recibo hecho</button>");
   });
 

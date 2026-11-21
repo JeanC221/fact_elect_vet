@@ -7,6 +7,7 @@ import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { Ban, Check, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { StatusBadge } from "./StatusBadge";
+import { dianPendingNote, rejectionNote, type StateNote } from "@/mappers/dianStateNote";
 import { HistoryFilterBar, STATUS_LABELS } from "./HistoryFilterBar";
 import { SortableHeader } from "./SortableHeader";
 import type { SortState } from "@/mappers/tableSort";
@@ -135,23 +136,30 @@ export function noMatchText(status: HistoryStatusFilter, search: string): string
   return `No hay documentos con «${q}».`;
 }
 
-/** Estado en la DIAN de un documento + «Ver motivo» + «consultada hace…». Una sola fuente para la tabla y las tarjetas. */
-function HistoryStatusContent({ r, reasonOpen, onToggleReason, checkedAgo }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; checkedAgo: string | null }) {
+const NOTE_TONE = { muted: "text-muted", warn: "font-semibold text-status-draft-text", err: "text-status-rejected-text" } as const;
+const noteLine = (n: StateNote | null) => n && <div className={`mt-0.5 max-w-[360px] whitespace-normal text-xs ${NOTE_TONE[n.tone]}`}>{n.text}</div>;
+const LINK = "mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline";
+
+/**
+ * Estado en la DIAN de un documento: insignia, «Ver motivo» y, desde H-04, la línea que dice qué pasó y qué sigue («Esperando respuesta»,
+ * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receipt`: el aviso de abono de una factura a crédito, que se oculta y se muestra igual que el motivo.
+ */
+function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receipt }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receipt?: { open: boolean; onToggle: (id: string) => void } }) {
   const showReason = r.status === "Rejected" && !!r.dianErrors;
   return (
     <>
       <StatusBadge status={r.status} />
       {showReason && (
-        <button
-          type="button"
-          onClick={() => onToggleReason(r.invoiceId)}
-          aria-expanded={reasonOpen}
-          className="mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline"
-        >
+        <button type="button" onClick={() => onToggleReason(r.invoiceId)} aria-expanded={reasonOpen} className={LINK}>
           {reasonOpen ? "Ocultar motivo" : "Ver motivo y qué hacer"}
         </button>
       )}
-      {r.status === "Draft" && checkedAgo && <div className={NOTE}>consultada {checkedAgo}</div>}
+      {noteLine(dianPendingNote(r, now) ?? rejectionNote(r, reasonOpen))}
+      {receipt && (
+        <button type="button" onClick={() => receipt.onToggle(r.invoiceId)} aria-expanded={receipt.open} className={LINK}>
+          {receipt.open ? "Ocultar recibo pendiente" : "Ver recibo pendiente"}
+        </button>
+      )}
     </>
   );
 }
@@ -313,6 +321,15 @@ export function InvoiceHistory({
       return next;
     });
 
+  // Same for the credit receipt reminder (open by default; it only matters until someone presses «Recibo hecho»).
+  const [closedReceipts, setClosedReceipts] = useState<ReadonlySet<string>>(new Set());
+  const toggleReceipt = (id: string) =>
+    setClosedReceipts((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
   // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
@@ -385,7 +402,7 @@ export function InvoiceHistory({
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
                   <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, r.paymentMethod, formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
-                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} /></div>
+                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} /></div>
                   {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
                   <div className="-ml-1 flex items-center gap-1">
                     <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
@@ -427,6 +444,8 @@ export function InvoiceHistory({
                 // P4/A2 · T9 — a credit (or unknown-mode) invoice is not annulled from the app: the server refuses it (T4), the button says so first.
                 const creditBlock = canAnnul ? creditModeBlockView(r.paymentMode) : null;
                 const receiptOpen = r.paymentMode === "credito" && !creditNote && (r.status === "Accepted" || r.status === "Draft");
+                const receiptPending = receiptOpen && !r.receiptConfirmedAt;
+                const receiptShown = receiptOpen && (!receiptPending || !closedReceipts.has(r.invoiceId));
                 const more: MoreItem[] = [
                   ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
                   ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, disabled: creditBlock !== null, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
@@ -458,7 +477,7 @@ export function InvoiceHistory({
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>
                     <td className={TD}>
-                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} />
+                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptPending ? { open: receiptShown, onToggle: toggleReceipt } : undefined} />
                     </td>
                     <td className={`${TD} text-right ${STICKY_ACTIONS}`}>
                       <div className="flex items-center justify-end gap-1">
@@ -468,7 +487,7 @@ export function InvoiceHistory({
                       {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
                     </td>
                   </tr>,
-                  receiptOpen && (
+                  receiptShown && (
                     <tr key={`${r.invoiceId}-abono`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
                         <CreditReceiptAlert invoiceNumber={r.invoiceNumber ?? r.invoiceId} total={r.total} paymentMethod={receiptPaymentMethod(r)} confirmedAt={r.receiptConfirmedAt} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined} />

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { buttonClasses, Button } from "@/components/ui/Button";
-import { OPEN_SIIGO_LABEL, RECEIPT_DONE_BUTTON, SIIGO_NUBE_URL, receiptConfirmQuestion } from "@/mappers/creditModeView";
+import { Button } from "@/components/ui/Button";
+import { RECEIPT_DONE_BUTTON, receiptConfirmQuestion } from "@/mappers/creditModeView";
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { formatReceiptIssued, receiptPaymentMethod } from "@/mappers/receiptsPending";
@@ -26,7 +26,6 @@ function ReceiptActions({ r, onConfirm }: { r: InvoiceHistoryRow; onConfirm?: (i
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {step !== "idle" && <span className="text-xs font-medium text-slate-text" role="status">{receiptConfirmQuestion(number)}</span>}
-      <a href={SIIGO_NUBE_URL} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "sm" })}>{OPEN_SIIGO_LABEL}</a>
       {onConfirm && (step === "idle" ? (
         <Button variant="primary" size="sm" onClick={() => setStep("asking")}>{RECEIPT_DONE_BUTTON}</Button>
       ) : (

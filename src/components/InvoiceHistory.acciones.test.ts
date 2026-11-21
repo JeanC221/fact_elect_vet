@@ -80,3 +80,65 @@ describe("InvoiceHistory — vacío (H-07)", () => {
     expect(host.textContent).not.toContain("Ir a «Por facturar»");
   });
 });
+
+describe("InvoiceHistory — estado de la DIAN (H-04)", () => {
+  const stateOf = (id: string) => row(id).textContent ?? "";
+  const rejected = (id: string) => entry(id, { status: "Rejected", stampRequested: true, documentKind: "invoice", dianErrors: "Rechazo FAJ21: NIT inválido\nVerifique." });
+  it("«Esperando respuesta» dice si ya se consultó y que la app vuelve a preguntar", () => {
+    const now = new Date("2026-10-06T10:20:00Z");
+    render([entry("W", { status: "Draft", stampRequested: true, documentKind: "invoice", dianCheckedAt: new Date("2026-10-06T10:16:00Z") })], { now });
+    expect(stateOf("W")).toContain("Consultada hace 4 min · la app vuelve a preguntar sola");
+  });
+  it("más de 72 h: dice que la app dejó de preguntar y qué hacer", () => {
+    render([entry("W", { status: "Draft", stampRequested: true, documentKind: "invoice", emittedAt: new Date("2026-10-01T10:00:00Z") })], { now: new Date("2026-10-06T10:00:00Z") });
+    expect(stateOf("W")).toContain("La app dejó de preguntar: revise la factura en Siigo Nube con la contadora");
+  });
+  it("«Rechazada»: abierta no repite el mensaje en la línea; al ocultarla queda el principio del mensaje", () => {
+    render([rejected("R")]);
+    const rowText = () => host.querySelector(`tr:has(td[title="R"])`)!.textContent!;
+    expect(rowText()).not.toContain("Rechazo FAJ21: NIT inválido…");
+    const hide = [...host.querySelectorAll("button")].find((b) => b.textContent === "Ocultar motivo")!;
+    act(() => hide.click());
+    expect(host.textContent).not.toContain("Mensaje de la DIAN (textual)");
+    expect(rowText()).toContain("Rechazo FAJ21: NIT inválido");
+    expect(rowText()).toContain("Ver motivo y qué hacer");
+  });
+  it("«Rechazada» sin mensaje de la DIAN: lo dice, sin inventar causa", () => {
+    render([entry("R", { status: "Rejected", stampRequested: true, documentKind: "invoice" })]);
+    expect(stateOf("R")).toContain("La DIAN no dio un motivo. Revise la factura en Siigo Nube.");
+  });
+});
+
+describe("InvoiceHistory — aviso de recibo pendiente (compacto, se oculta como el motivo)", () => {
+  const credit = (id: string, extra: Partial<InvoiceHistoryEntry> = {}) => entry(id, { documentKind: "invoice", paymentMode: "credito", invoiceNumber: `FV-${id}`, ...extra });
+  const notice = () => host.querySelector('[data-testid="credit-receipt-notice"]');
+  it("sale abierto, de una línea: título, «Copiar número» y «Recibo hecho»; sin instrucciones ni «Abrir Siigo Nube»", () => {
+    render([credit("1")], { onConfirmReceipt: async () => true });
+    expect(notice()).not.toBeNull();
+    expect(notice()!.textContent).toContain("Recibo de abono pendiente · FV-1");
+    expect(notice()!.textContent).not.toContain("Recibo de caja");
+    expect(notice()!.textContent).not.toContain("Abrir Siigo Nube");
+    expect([...notice()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Copiar número", "Recibo hecho"]);
+  });
+  it("«Ocultar recibo pendiente» lo esconde y «Ver recibo pendiente» lo vuelve a mostrar", () => {
+    render([credit("1")]);
+    const toggle = () => [...host.querySelectorAll("button")].find((b) => /recibo pendiente$/.test(b.textContent ?? ""))!;
+    expect(toggle().textContent).toBe("Ocultar recibo pendiente");
+    act(() => toggle().click());
+    expect(notice()).toBeNull();
+    expect(toggle().textContent).toBe("Ver recibo pendiente");
+    act(() => toggle().click());
+    expect(notice()).not.toBeNull();
+  });
+  it("con el recibo hecho queda la nota fija y ya no hay botón de ocultar", () => {
+    render([credit("1", { receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })]);
+    expect(host.textContent).toContain("Recibo de abono hecho");
+    expect(host.textContent).not.toContain("recibo pendiente");
+  });
+  it("«Recibo hecho» pregunta en la misma línea", () => {
+    render([credit("1")], { onConfirmReceipt: async () => true });
+    act(() => [...notice()!.querySelectorAll("button")].find((b) => b.textContent === "Recibo hecho")!.click());
+    expect(notice()!.textContent).toContain("¿Ya hizo en Siigo Nube el recibo de abono a la FV-1, por el total?");
+    expect([...notice()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sí, ya lo hice", "Cancelar"]);
+  });
+});

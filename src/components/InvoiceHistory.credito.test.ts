@@ -18,7 +18,8 @@ describe("InvoiceHistory: crédito (A2 · T9)", () => {
     expect(m).toContain("se emitió a crédito");
     expect(m).toContain("Recibo de abono pendiente · FE-1-2190");
     expect(m).toContain("Copiar número");
-    expect(m).toContain("https://siigonube.siigo.com/");
+    expect(m).not.toContain("siigonube.siigo.com");
+    expect(m).not.toContain("Recibo de caja");
   });
 
   it("modo desconocido: motivo escrito, sin aviso de abono", () => {

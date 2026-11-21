@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import { Check, Lock, Receipt } from "lucide-react";
-import { alertClasses } from "@/components/ui/Alert";
-import { Button, buttonClasses } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import {
-  COPIED_LABEL, COPY_NUMBER_LABEL, CREDIT_FIELD_HELP, CREDIT_FIELD_LABEL, OPEN_SIIGO_LABEL, RECEIPT_DONE_BUTTON, SIIGO_NUBE_URL,
+  COPIED_LABEL, COPY_NUMBER_LABEL, CREDIT_FIELD_HELP, CREDIT_FIELD_LABEL, RECEIPT_DONE_BUTTON,
   creditReceiptNotice, receiptConfirmQuestion, receiptDoneNote,
 } from "@/mappers/creditModeView";
 
@@ -52,27 +51,23 @@ export function CreditReceiptAlert({ invoiceNumber, total, paymentMethod, confir
     setStep("saving");
     if (!(await onConfirm?.())) setStep("asking");
   };
+  const asking = onConfirm !== undefined && step !== "idle";
   return (
-    <div className={alertClasses("warn")} data-testid="credit-receipt-notice">
-      <Receipt className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+    <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-status-draft-border bg-status-draft-bg px-3 py-1.5 text-[13px] text-status-draft-text" data-testid="credit-receipt-notice">
+      <Receipt className="h-4 w-4 shrink-0" aria-hidden="true" />
       {/* Only the text is a live region: the buttons changing state must not re-announce the reminder. */}
-      <div className="min-w-0 grow" role="status">
-        <div className="font-semibold">{n.title}</div>
-        <p className="mt-0.5">{n.detail}</p>
-        {onConfirm && step !== "idle" && <p className="mt-1 font-medium">{receiptConfirmQuestion(invoiceNumber)}</p>}
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <a href={SIIGO_NUBE_URL} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "sm" })}>{OPEN_SIIGO_LABEL}</a>
-          <Button variant="secondary" size="sm" onClick={() => void copy()}>{copied ? COPIED_LABEL : COPY_NUMBER_LABEL}</Button>
-        </div>
+      <div className="min-w-0 grow font-semibold" role="status">{asking ? receiptConfirmQuestion(invoiceNumber) : n.title}</div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {!asking && <Button variant="secondary" size="sm" onClick={() => void copy()}>{copied ? COPIED_LABEL : COPY_NUMBER_LABEL}</Button>}
+        {onConfirm && (step === "idle" ? (
+          <Button variant="secondary" size="sm" onClick={() => setStep("asking")}>{RECEIPT_DONE_BUTTON}</Button>
+        ) : (
+          <>
+            <Button variant="primary" size="sm" disabled={step === "saving"} onClick={() => void confirm()}>{step === "saving" ? "Guardando…" : "Sí, ya lo hice"}</Button>
+            <Button variant="secondary" size="sm" disabled={step === "saving"} onClick={() => setStep("idle")}>Cancelar</Button>
+          </>
+        ))}
       </div>
-      {onConfirm && (step === "idle" ? (
-        <Button variant="secondary" size="sm" onClick={() => setStep("asking")}>{RECEIPT_DONE_BUTTON}</Button>
-      ) : (
-        <div className="flex shrink-0 gap-1.5">
-          <Button variant="primary" size="sm" disabled={step === "saving"} onClick={() => void confirm()}>{step === "saving" ? "Guardando…" : "Sí, ya lo hice"}</Button>
-          <Button variant="secondary" size="sm" disabled={step === "saving"} onClick={() => setStep("idle")}>Cancelar</Button>
-        </div>
-      ))}
     </div>
   );
 }
