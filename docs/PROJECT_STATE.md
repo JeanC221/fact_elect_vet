@@ -2201,6 +2201,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### UI · Tipo de documento en la cola, mockup 25-A ✅ (2026-11-21)
+- «Consulta» y «Venta de mostrador» pasan de texto gris a chip con icono y color (`QueueDocKind.tsx`, 16 líneas; azul `info` y verde azulado nuevo `sale` en `tailwind.config.ts`, distinto del verde de «Aceptada»). Solo la primera columna de la tabla; el cajón del ojo y las tarjetas del celular siguen con texto. `QueueCells.tsx` 114→114 líneas. Sin cambio de datos ni de emisión; refresco: el de la cola (poller de 20 s). Gates: `tsc`, `vitest` 6846 ✔, `next build`. Sin probar en navegador.
 ### Plan V · V6.3 ✅ (2026-11-21)
 - El cajón nombra la línea de «Control y corte de puntos»: «No se factura» solo con `504` a $0 exacto; con precio, alerta. V6.2 ya se puede mergear. Gates: `tsc`, `vitest` 6843 ✔, `next build`. Siguiente: **V6 completo**; sigue V8.6–V8.8 (V8.7 Opus) y VZ.
 ### Plan V · V6.2 ✅ (2026-11-21)

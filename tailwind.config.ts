@@ -31,6 +31,12 @@ const config: Config = {
           hover: "#0043A4",
           active: "#00317A",
         },
+        // Mockup 25-A: tipo «Venta de mostrador»; verde azulado distinto del verde de «Aceptada»
+        sale: {
+          text: "#0B6B5E",
+          bg: "#DDF3EE",
+          border: "#A6DCD2",
+        },
         "status-accepted": {
           text: "#0F5132",
           bg: "#D1E7DD",
