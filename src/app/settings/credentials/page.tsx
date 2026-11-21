@@ -1,13 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, LogOut } from "lucide-react";
-import { logoutAction } from "@/app/actions";
+import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { CredentialsForm } from "@/components/CredentialsForm";
-import { EmissionModeBadge } from "@/components/EmissionModeTag";
 import { Alert } from "@/components/ui/Alert";
 import { AyudaBoton } from "@/components/AyudaBoton";
-import { Button } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { Toast, ToastRegion } from "@/components/ui/Toast";
 import {
@@ -20,7 +17,6 @@ import {
   type CredentialsConfig,
   type EnvironmentMode,
 } from "@/mappers/credentials";
-import { emissionModeTag } from "@/mappers/emissionModeState";
 import { buildModePutBody, modeSaveResult, readServerExpectation } from "@/mappers/emissionModeExpected";
 import { apiRequest } from "@/services/apiClient";
 import { announceEmissionModeChange } from "@/hooks/emissionModeSync";
@@ -132,9 +128,6 @@ export default function CredentialsPage() {
     }
   }, []);
 
-  // Until the server answers there is no mode to show; a 503 keeps the local copy but the tag stays «sin confirmar».
-  const tag = emissionModeTag(loaded && !readWarning ? mode : null);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 max-sm:p-0">
       {/* T16 (R-08): bajo 640 px solo el aviso; el formulario decide si se emite en real y no se usa en el celular. */}
@@ -149,12 +142,6 @@ export default function CredentialsPage() {
         <h1 className="text-lg font-semibold text-slate-text">Credenciales y modo de emisión</h1>
         <span className="flex-1" />
         <AyudaBoton pantalla="credenciales" />
-        <EmissionModeBadge tag={tag} />
-        <form action={logoutAction}>
-          <Button type="submit" variant="secondary" size="sm">
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
-          </Button>
-        </form>
       </header>
       <div className="scrollbar-thin flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto max-sm:hidden">
         {readWarning && (

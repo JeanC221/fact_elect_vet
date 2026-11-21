@@ -59,36 +59,47 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
         <>
           <p className="text-[13px] text-muted">{formatReasonDate(row.createdAt)}{` · ${queueRowKind(row)}`}{row.patientName && row.patientName !== "—" ? ` · ${row.patientName}` : ""}</p>
           {/* V5.2b: a row outside «Listas» says why (and its dates) here; a row of «Listas» (phone) keeps «Estado». */}
-          {reason ? <QueueReasonSection view={reason} createdAt={row.createdAt} /> : (
+          {reason ? <QueueReasonSection view={reason} /> : (
             <Section title="Estado">
               <QueueStatusContent row={row} isAdmin={isAdmin} />
             </Section>
           )}
-          <Section title="Cliente">
-            <dl className="flex flex-col gap-2">
-              <Field label="Nombre">{row.clientName}</Field>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-xs text-muted">Total</span>
+            <span className="text-xl font-bold tabular-nums text-slate-text"><QueueTotalContent row={row} align="end" /></span>
+          </div>
+          <Section title="Cliente y pago">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+              <div className="col-span-2"><Field label="Cliente">{row.clientName}</Field></div>
               <Field label="Documento">{row.clientDoc}</Field>
-              {row.email && <Field label="Correo">{row.email}</Field>}
-            </dl>
-          </Section>
-          <Section title="Pago">
-            <dl className="flex flex-col gap-2">
               <Field label="Forma de pago">{row.paymentMethod || "—"}</Field>
-              <Field label="Total"><QueueTotalContent row={row} align="start" /></Field>
+              {row.email && <div className="col-span-2"><Field label="Correo">{row.email}</Field></div>}
+              <Field label="Creada">{formatReasonDate(row.createdAt)}</Field>
+              <Field label="Finalizada">{reason?.finalizedLabel ?? (row.finalizedAt ? formatReasonDate(row.finalizedAt) : "—")}</Field>
             </dl>
           </Section>
           {row.items.length > 0 && (
-            <Section title="Lo que se factura">
-              <table className="w-full border-collapse text-[13px]">
+            <Section title={`Líneas (${row.items.length})`}>
+              <table className="w-full border-collapse text-[13px] tabular-nums">
+                <thead>
+                  <tr className="border-b border-grid-line text-xs text-muted">
+                    <th scope="col" className="py-1 text-left font-semibold">Ítem</th>
+                    <th scope="col" className="py-1 text-right font-semibold">Cant.</th>
+                    <th scope="col" className="py-1 pl-2 text-right font-semibold">Valor</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {row.items.map((it, i) => (
                     <tr key={`${it.code}-${i}`} className="border-b border-grid-line align-top">
                       <td className="py-1.5 pr-2 text-slate-text">{it.name}</td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{it.quantity}</td>
-                      <td className="py-1.5 text-right tabular-nums text-slate-text">{formatCOP(it.lineTotal)}</td>
+                      <td className="py-1.5 pr-2 text-right text-muted">{it.quantity}</td>
+                      <td className="py-1.5 text-right text-slate-text">{formatCOP(it.lineTotal)}</td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr><td colSpan={2} className="pt-2 font-semibold text-slate-text">Total</td><td className="pt-2 text-right font-semibold text-slate-text">{formatCOP(row.total)}</td></tr>
+                </tfoot>
               </table>
             </Section>
           )}

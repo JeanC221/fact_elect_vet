@@ -16,16 +16,16 @@ describe("externalMarkView (F.7)", () => {
   });
   it("many: «Posible…» lists the FVs and keeps the button", () => {
     const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-20422", "FV-3-20425"] } };
-    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20422 (+1)", tone: "warn", note: "FV-3-20422, FV-3-20425 · revise antes de emitir" });
+    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Revisar en Siigo", tone: "warn", note: "Mismo valor que FV-3-20422, 20425" });
     expect(isExternallyInvoiced(row)).toBe(false);
   });
-  it("many con una sola FV: «Posible FV en Siigo · FV», sin repetir la FV en la nota", () => {
+  it("many con una sola FV: «Revisar en Siigo» y la FV solo en la nota", () => {
     const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-20841"] } };
-    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20841", tone: "warn", note: "revise antes de emitir" });
+    expect(externalMarkView(row)).toMatchObject({ kind: "many", label: "Revisar en Siigo", tone: "warn", note: "Mismo valor que FV-3-20841" });
   });
-  it("many con 3 FV: la etiqueta muestra la primera y «+2»; la nota las lista todas", () => {
+  it("many con 3 FV: la etiqueta es corta; la nota las lista todas sin repetir el prefijo", () => {
     const row: Parameters<typeof externalMarkView>[0] = { queueState: PENDING, externalMatch: { kind: "many", names: ["FV-3-1", "FV-3-2", "FV-3-3"] } };
-    expect(externalMarkView(row)).toMatchObject({ label: "Posible FV en Siigo · FV-3-1 (+2)", note: "FV-3-1, FV-3-2, FV-3-3 · revise antes de emitir" });
+    expect(externalMarkView(row)).toMatchObject({ label: "Revisar en Siigo", note: "Mismo valor que FV-3-1, 2, 3" });
   });
   it("none, null (not checked) and absent show nothing on the row", () => {
     for (const externalMatch of [{ kind: "none" } as const, null, undefined]) {
@@ -84,17 +84,17 @@ describe("externalMatchDialogText (F.8, mockup F-09)", () => {
 describe("externalPairNotes (consultas vs FV)", () => {
   const many = (id: string, names: string[]) => ({ id, queueState: PENDING, externalMatch: { kind: "many", names } as const });
   const AB = ["FV-3-20841", "FV-3-20842"];
-  it("2 consultas y 2 FV iguales ⇒ «probablemente ya facturadas», en las dos filas", () => {
+  it("2 consultas y 2 FV iguales ⇒ «Mismo valor que…», en las dos filas", () => {
     const notes = externalPairNotes([many("a", AB), many("b", AB)]);
-    for (const id of ["a", "b"]) expect(notes.get(id)).toBe("2 consultas y 2 FV del mismo valor (FV-3-20841, FV-3-20842): probablemente ya facturadas · revise en Siigo");
+    for (const id of ["a", "b"]) expect(notes.get(id)).toBe("Mismo valor que FV-3-20841, 20842");
   });
   it("1 consulta y 2 FV ⇒ puede ser esta u otra venta; el texto no afirma que esté facturada", () => {
     const note = externalPairNotes([many("a", ["FV-3-20802", "FV-3-20832"])]).get("a");
-    expect(note).toBe("2 FV del mismo valor (FV-3-20802, FV-3-20832) para esta consulta · revise antes de emitir");
+    expect(note).toBe("Mismo valor que FV-3-20802, 20832");
   });
   it("más consultas que FV ⇒ puede faltar facturar alguna", () => {
     const notes = externalPairNotes([many("a", AB), many("b", AB), many("c", AB)]);
-    expect(notes.get("a")).toBe("3 consultas y solo 2 FV (FV-3-20841, FV-3-20842): puede faltar facturar alguna · revise en Siigo");
+    expect(notes.get("a")).toBe("3 consultas y solo 2 FV del mismo valor: FV-3-20841, 20842 · puede faltar facturar alguna");
   });
   it("las FV deben ser las mismas: otro conjunto es otro grupo; filas sin «many» no cuentan", () => {
     const rows = [
@@ -103,14 +103,13 @@ describe("externalPairNotes (consultas vs FV)", () => {
       { id: "d", queueState: { ...PENDING, reason: "rebill" as const }, externalMatch: { kind: "many", names: AB } as const },
     ];
     const notes = externalPairNotes(rows);
-    expect(notes.get("a")).toContain("2 FV del mismo valor");
-    expect(notes.get("a")).toContain("para esta consulta");
+    expect(notes.get("a")).toBe("Mismo valor que FV-3-20841, 20842");
     expect(notes.has("c")).toBe(false);
     expect(notes.has("d")).toBe(false);
   });
   it("externalMarkView usa la nota de pares si se la dan; sin ella, la de siempre", () => {
     const row = many("a", AB);
-    expect(externalMarkView(row, "nota")).toMatchObject({ kind: "many", label: "Posible FV en Siigo · FV-3-20841 (+1)", note: "nota" });
-    expect(externalMarkView(row)?.note).toBe("FV-3-20841, FV-3-20842 · revise antes de emitir");
+    expect(externalMarkView(row, "nota")).toMatchObject({ kind: "many", label: "Revisar en Siigo", note: "nota" });
+    expect(externalMarkView(row)?.note).toBe("Mismo valor que FV-3-20841, 20842");
   });
 });

@@ -27,7 +27,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 **Cómo se usa**
 1. Busque por cliente, paciente o número de factura.
-2. Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Por facturar**.
+2. Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Lista**.
 3. Pulse **Facturar**.
 
 **Si algo sale mal**
@@ -225,7 +225,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 **Cola → Cómo se usa (reemplaza el paso 3)**
 - Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.
-- Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.
+- Si **Facturar** está gris, falta algo: la nota amarilla de abajo dice qué (por ejemplo, cuántos productos faltan por mapear). Púlsela y el panel se abre en ese campo.
 - **Revisar y facturar** abre el panel siempre, esté lista o no.
 
 **Su día en 4 pasos → paso 3**

@@ -8,7 +8,8 @@ import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/payment
 import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
 import { canDismissRow } from "@/mappers/queueDismissClient";
-import { DismissAction } from "./QueueDismissAction";
+import { blockNote } from "@/mappers/rowBlockNote";
+import { DismissAction, useDismissAction } from "./QueueDismissAction";
 
 /**
  * Plan D · D5 (`docs/PLAN_FACTURAR_DIRECTO.md` §4.2, §5, §6). The queue row's action cell: «Facturar» (direct, confirmed
@@ -82,14 +83,18 @@ export function directAnnouncement(state: DirectConfirmState, readings: Readonly
 /** Mockup 26-A: what needs reviewing, as a warning line (the row has no greyed-out «Facturar» any more). */
 const WARN = "inline-flex max-w-full items-start gap-1 break-words text-right text-xs font-semibold text-status-draft-text hover:underline";
 
-export function QueueRowActions({ row, disableActions, onReview, direct, dismiss, menuOpen }: {
+export function QueueRowActions({ row, disableActions, onReview, direct, dismiss, menuOpen, dismissStep }: {
   row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
   /** V3.4: offer «Ya está en Siigo» (the queue passes it; absent = the cell of before). */
   dismiss?: boolean;
   /** Tests (static markup): render the row's «⋯» menu open. */
   menuOpen?: boolean;
+  /** Tests (static markup): render the cell already asking «¿Ya se facturó en Siigo?». */
+  dismissStep?: "asking";
 }) {
-  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} /> : null;
+  const control = useDismissAction(row.id, dismissStep);
+  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} control={control} /> : null;
+  if (quit && control.step !== "idle") return <div className="flex justify-end">{quit}</div>; // the question replaces the whole cell: no other button, note or menu
   // Mockup 26-A: one solid button per row. «Revisar y facturar» is the solid one when it is the only action; beside «Facturar» it is neutral.
   const review = (label: string, focus?: RowFocus, beside = false) => {
     const off = reviewDisabled(row, disableActions);
@@ -126,17 +131,18 @@ export function QueueRowActions({ row, disableActions, onReview, direct, dismiss
   const ready = r.kind === "ready";
   const changed = direct.state.phase === "idle" && direct.state.last?.id === row.id && direct.state.last.reason === "changed" ? cancelAnnouncement(direct.state.last) : null;
   const reasons = r.reasons.join(" · ");
+  const note = blockNote(r);
   return (
     <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
       <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
-        {ready && (
-          <Button size="sm" variant="primary" className="max-lg:h-9" disabled={!!disableActions} onClick={() => direct.onFacturar(row.id)}>Facturar</Button>
-        )}
+        <Button size="sm" variant={ready ? "primary" : "secondary"} className={`max-lg:h-9${ready ? "" : " cursor-not-allowed !border-grid-line !bg-cool-grey !text-muted"}`}
+          aria-disabled={ready ? undefined : true} disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
+          onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>
         {review("Revisar y facturar", undefined, ready)}
         {quit}
       </span>
       {changed && <span className="text-xs text-muted">{changed}</span>}
-      {!ready && r.note && <button type="button" className={WARN} title={reasons} onClick={() => onReview(row.id, r.focus)}><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{r.note}</button>}
+      {!ready && note && <button type="button" className={WARN} title={reasons} onClick={() => onReview(row.id, r.focus)}><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{note}</button>}
     </div>
   );
 }

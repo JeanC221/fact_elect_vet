@@ -10,7 +10,9 @@ import { isZeroTotalClosed } from "./queueZeroTotal";
  */
 export interface QueueReasonView {
   title: string;
-  tone: "neutral" | "warn";
+  tone: "neutral" | "warn" | "ok";
+  /** Número de la factura de Siigo cuando la app sabe cuál es (para copiarlo); `null` en los demás motivos. */
+  reference: string | null;
   /** Detail lines under the title (who/when, the Siigo suspicion, what to do). */
   lines: string[];
   /** «19/11 · 17:48» (Colombia) or `null` when Provet gave no finalization instant. */
@@ -42,7 +44,7 @@ function suspicion(match: ConsultationQueueRow["externalMatch"]): string | null 
 export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | null {
   const finalizedLabel = row.finalizedAt ? formatReasonDate(row.finalizedAt) : null;
   const state = row.queueState;
-  const base = { finalizedLabel, restorable: false, tone: "neutral" as const };
+  const base = { finalizedLabel, restorable: false, reference: null, tone: "neutral" as const };
   if (state?.state === "FUERA_DE_CORTE") {
     return state.reason === "before_billing_start"
       ? { ...base, title: "Anterior al inicio de la app", lines: ["Se factura en Siigo Nube."] }
@@ -58,7 +60,7 @@ export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | nu
   }
   if (row.provetStatus === "closed" && isExternallyInvoiced(row)) {
     const one = row.externalMatch?.kind === "one" ? row.externalMatch.name : "";
-    return { ...base, title: `Ya facturada en Siigo · ${one}`, lines: ["Hecha en Siigo Nube · no la emita aquí."] };
+    return { ...base, tone: "ok", reference: one || null, title: `Ya facturada en Siigo · ${one}`, lines: ["Hecha en Siigo Nube · no la emita aquí."] };
   }
   if (isZeroTotalClosed(row)) return { ...base, title: row.total === 0 ? "Sin cobro · total $ 0" : "Sin cobro", lines: row.total === 0 ? ["No hay nada que facturar."] : ["Solo trae ítems que no se facturan (Control y corte de puntos).", `La cabecera de Provet dice $ ${row.total.toFixed(2)}: revise la factura en Provet.`] };
   if (row.provetStatus === "pending") return { ...base, tone: "warn", title: "Borrador en Provet", lines: ["Finalícela en Provet para facturar. Aún no tiene número de factura."] };

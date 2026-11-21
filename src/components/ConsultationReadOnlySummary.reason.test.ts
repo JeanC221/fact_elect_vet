@@ -37,4 +37,24 @@ describe("ConsultationReadOnlySummary — motivo (V5.2b)", () => {
     expect(m).not.toContain("Por qué no está en Listas");
     expect(m).toContain("Estado");
   });
+  it("A (cajón): Cliente y pago en una sola sección con Creada y Finalizada, y el total arriba", () => {
+    const m = html(mk("DESCARTADA", {}, "Descartada por Laura Gómez"));
+    for (const t of ["Cliente y pago", "Creada", "Finalizada", "Total"]) expect(m).toContain(t);
+    for (const t of ["Fechas", ">Cliente</h3>", ">Pago</h3>"]) expect(m).not.toContain(t);
+  });
+  it("A (cajón): las líneas llevan encabezado, contador y fila de total", () => {
+    const m = html(mk("DESCARTADA", { items: [{ code: "a", name: "VACUNA", quantity: 1, lineTotal: 83000 }, { code: "b", name: "JERINGA", quantity: 2, lineTotal: 3600 }] } as never));
+    for (const t of ["Líneas (2)", "Ítem", "Cant.", "Valor", "<tfoot"]) expect(m).toContain(t);
+  });
+  it("A (cajón): Ya facturada en Siigo en tono verde y con «Copiar» de la FV", () => {
+    const m = html(mk("PENDIENTE", { externalMatch: { kind: "one", name: "FV-3-20790" } }));
+    expect(m).toContain("status-accepted");
+    expect(m).toContain("Copiar FV-3-20790");
+  });
+  it("A (cajón): un borrador sigue en ámbar y una descartada en neutro, sin «Copiar»", () => {
+    expect(html(mk("PENDIENTE", { provetStatus: "pending" }))).toContain("status-draft");
+    const d = html(mk("DESCARTADA", {}, "Descartada por Laura"));
+    expect(d).not.toContain("status-draft");
+    expect(d).not.toContain("Copiar");
+  });
 });

@@ -13,8 +13,8 @@ import { requestDismiss, requestRestore, type DismissalResult } from "@/services
  */
 type Step = "idle" | "asking" | "saving";
 
-function useConfirmedAction(run: (id: string) => Promise<DismissalResult>, id: string) {
-  const [step, setStep] = useState<Step>("idle");
+function useConfirmedAction(run: (id: string) => Promise<DismissalResult>, id: string, initial: Step = "idle") {
+  const [step, setStep] = useState<Step>(initial);
   const [error, setError] = useState<string | null>(null);
   const confirm = async () => {
     setStep("saving");
@@ -26,20 +26,27 @@ function useConfirmedAction(run: (id: string) => Promise<DismissalResult>, id: s
   return { step, error, ask: () => { setError(null); setStep("asking"); }, cancel: () => setStep("idle"), confirm };
 }
 
+/** The row's dismissal state, owned by the action cell so that, while asking, the cell shows only the question (`initial`: static-markup tests). */
+export function useDismissAction(id: string, initial?: "asking") {
+  return useConfirmedAction(requestDismiss, id, initial);
+}
+export type DismissControl = ReturnType<typeof useDismissAction>;
+
 /** The action cell's «Ya está en Siigo» (every billable row of «Listas», M-2): an item of the row's «⋯» menu (mockup 26-A). */
-export function DismissAction({ id, menuOpen }: { id: string; menuOpen?: boolean }) {
-  const a = useConfirmedAction(requestDismiss, id);
+export function DismissAction({ id, menuOpen, control }: { id: string; menuOpen?: boolean; control?: DismissControl }) {
+  const own = useDismissAction(id);
+  const a = control ?? own;
   if (a.step === "idle") return <QueueRowMenu label="Más acciones" defaultOpen={menuOpen} items={[{ label: "Ya está en Siigo", onSelect: a.ask }]} />;
   return (
-    <div className="flex flex-col items-end gap-1">
-      <span role="status" className="max-w-[260px] text-right text-xs text-slate-text">¿Ya se facturó en Siigo? Sale de «Listas» y queda en «Descartadas».</span>
+    <div className="flex flex-col items-end gap-1 whitespace-normal">
+      <span role="status" className="max-w-[300px] whitespace-normal text-right text-xs text-slate-text">¿Ya se facturó en Siigo? Sale de «Listas» y queda en «Descartadas».</span>
       <span className="flex items-center gap-1">
         <Button size="sm" variant="primary" disabled={a.step === "saving"} onClick={() => void a.confirm()}>
           <Check className="h-3.5 w-3.5" aria-hidden="true" />{a.step === "saving" ? "Guardando…" : "Sí, ya está en Siigo"}
         </Button>
         <Button size="sm" variant="secondary" autoFocus disabled={a.step === "saving"} onClick={a.cancel}>Cancelar</Button>
       </span>
-      {a.error && <span role="alert" className="max-w-[260px] text-right text-xs text-danger">{a.error}</span>}
+      {a.error && <span role="alert" className="max-w-[300px] whitespace-normal text-right text-xs text-danger">{a.error}</span>}
     </div>
   );
 }
