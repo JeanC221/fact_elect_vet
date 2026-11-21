@@ -6,7 +6,6 @@ import {
   creditNoteStateNote,
   originDateLabel,
   refreshAgeLabel,
-  SIIGO_NUBE_URL,
 } from "@/mappers/creditNoteQueueSummary";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 
@@ -62,6 +61,11 @@ describe("#4 · conteos del encabezado", () => {
     expect(chips.map((c) => c.label)).toEqual(["2 listas para emitir", "3 por revisar"]);
     expect(creditNoteQueueSummary([item({ state: "ready" })])[0].label).toBe("1 lista para emitir");
   });
+  it("las marcadas como hechas en Siigo no cuentan en ningún chip", () => {
+    const chips = creditNoteQueueSummary([item({ state: "outside_app", alert: "overdue", outsideMarked: true }), item({ provetCreditNoteId: "2", state: "ready" })]);
+    expect(chips.map((c) => c.label)).toEqual(["1 lista para emitir"]);
+    expect(creditNoteQueueSummary([item({ state: "outside_app", outsideMarked: true })])).toEqual([]);
+  });
   it("sin filas no hay chips", () => {
     expect(creditNoteQueueSummary([])).toEqual([]);
   });
@@ -97,11 +101,5 @@ describe("#9 · antigüedad de la lista", () => {
   });
   it("un reloj adelantado no da un número negativo", () => {
     expect(refreshAgeLabel(t + 5_000, t)).toBe("Actualizado hace unos segundos");
-  });
-});
-
-describe("#1 · enlace a Siigo Nube", () => {
-  it("es la entrada pública del producto, sin ids de cuenta (EVIDENCIA_APIS §1.21)", () => {
-    expect(SIIGO_NUBE_URL).toBe("https://siigonube.siigo.com/");
   });
 });

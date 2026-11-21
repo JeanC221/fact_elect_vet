@@ -575,7 +575,7 @@ export default function HomePage() {
   const dianRejected = historyPage.rejectedCount;
   // C-UX.1 — the credit-note queue lives in its own tab, so its count must stay visible from the others:
   // red when any is overdue (or the list could not be read), never silent.
-  const cnPending = cnQueue?.items.length ?? 0;
+  const cnPending = cnQueue?.items.filter((i) => !i.outsideMarked).length ?? 0;
   const cnOverdue = cnQueue?.meta.overdue ?? 0;
   const cnBadgeDanger = cnOverdue > 0 || cnLoadError !== null;
   const cnBadge = cnLoadError !== null ? "sin datos" : cnQueue !== null && cnPending > 0 ? String(cnPending) : null;
@@ -612,7 +612,7 @@ export default function HomePage() {
           <ConsultationQueue rows={awaitingVerdict ? [] : queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading || awaitingVerdict} disableActions={disableActions || awaitingVerdict} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={isConnectionNotice(queueFetchError) ? lastOkAt : null} connectionIssue={isConnectionNotice(queueFetchError)} />
         )}
         {tab === "creditNotes" && (
-          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} onMarkOutside={outsideMark.open} loadedAt={cnLoadedAt} />
+          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} onMarkOutside={outsideMark.open} onUnmarkOutside={(item) => void outsideMark.undo(item)} unmarkingId={outsideMark.unmarkingId} loadedAt={cnLoadedAt} />
         )}
         {tab === "history" && (
           <InvoiceHistory onGoToQueue={() => setTab("queue")} entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} />

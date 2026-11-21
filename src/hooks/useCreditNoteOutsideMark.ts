@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { ToastTone } from "@/components/ui/Toast";
-import { requestOutsideMark } from "@/services/creditNoteOutsideMarkClient";
+import { requestOutsideMark, requestOutsideUnmark } from "@/services/creditNoteOutsideMarkClient";
 
 interface Options {
   /** Reads the queue again: the refresh after a confirmed save (the row must leave without F5). */
@@ -15,6 +15,7 @@ export function useCreditNoteOutsideMark({ reload, showToast }: Options) {
   const [siigoNumber, setSiigoNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unmarkingId, setUnmarkingId] = useState<string | null>(null);
 
   const open = useCallback((item: CreditNoteQueueItem) => {
     setSiigoNumber("");
@@ -40,5 +41,19 @@ export function useCreditNoteOutsideMark({ reload, showToast }: Options) {
     reload();
   }, [target, busy, siigoNumber, reload, showToast]);
 
-  return { target, siigoNumber, setSiigoNumber, busy, error, open, close, confirm };
+  /** «Deshacer»: the row is back in the list only after the server confirmed, then the queue is read again. */
+  const undo = useCallback(async (item: CreditNoteQueueItem) => {
+    if (unmarkingId !== null) return;
+    setUnmarkingId(item.provetCreditNoteId);
+    const result = await requestOutsideUnmark(item.provetCreditNoteId);
+    setUnmarkingId(null);
+    if (!result.ok) {
+      showToast("No se pudo deshacer.", "err", result.message);
+      return;
+    }
+    showToast(`Devolución #${item.provetCreditNoteId} volvió a la lista.`, "ok");
+    reload();
+  }, [unmarkingId, reload, showToast]);
+
+  return { unmarkingId, undo, target, siigoNumber, setSiigoNumber, busy, error, open, close, confirm };
 }

@@ -69,7 +69,7 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Ir a la cola");
   });
 
-  it("NC3 + #1/#6 · anterior al inicio: «Hacer en Siigo Nube», nota corta, «Abrir en Siigo Nube» y sin emitir", () => {
+  it("NC3 + #6 · anterior al inicio: «Hacer en Siigo Nube», nota corta, sin emitir y sin enlace a Siigo", () => {
     const msg = "La factura de la consulta #47741 es anterior al inicio de la app (se facturó en Siigo Nube). Haga la nota crédito allí.";
     const out = item("7741", { state: "outside_app", message: msg, siigoInvoiceId: null, alert: "overdue", businessDaysPending: 5 });
     const m = html({ data: data([out]), onGoToQueue: () => {}, onGoToInvoice: () => {} });
@@ -83,7 +83,8 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).not.toContain("Ir a la cola");
     expect(m).not.toContain("Ir a la factura");
     expect(m).not.toContain("Emitir nota crédito");
-    expect(m).toMatch(/<a href="https:\/\/siigonube\.siigo\.com\/" target="_blank" rel="noopener noreferrer"[^>]*>Abrir en Siigo Nube/);
+    expect(m).not.toContain("Abrir en Siigo Nube");
+    expect(m).not.toContain("siigonube.siigo.com");
     expect(m.slice(m.indexOf("<tbody"))).not.toContain("<button"); // sin onMarkOutside no se ofrece «Ya la hice»
   });
 
@@ -93,6 +94,26 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     for (const state of ["ready", "needs_invoice", "invoice_blocked", "full_reversal", "invalid", "unknown"] as const) {
       expect(html({ data: data([item("9", { state })]), onMarkOutside: () => {} })).not.toContain("Ya la hice en Siigo");
     }
+  });
+
+  it("#2 · las marcadas salen de la tabla y del conteo, y se listan aparte con «Deshacer»", () => {
+    const marked = item("7741", { state: "outside_app", siigoInvoiceId: null, outsideMarked: true, alert: "overdue" });
+    const m = html({ data: data([item("1"), marked]), onUnmarkOutside: () => {} });
+    const table = m.slice(m.indexOf("<tbody"), m.indexOf("</tbody>"));
+    expect(table).toContain("Devolución #1");
+    expect(table).not.toContain("Devolución #7741");
+    expect(m).toContain("1 lista para emitir");
+    expect(m).not.toContain("1 vencida");
+    expect(m).toContain("Marcadas como hechas en Siigo (1)");
+    expect(m).toContain("Devolución #7741");
+    expect(m).toContain("Deshacer");
+  });
+
+  it("#2 · si todo está marcado se dice que no hay nada por emitir y las marcadas siguen visibles", () => {
+    const m = html({ data: data([item("7741", { state: "outside_app", siigoInvoiceId: null, outsideMarked: true })]), onUnmarkOutside: () => {} });
+    expect(m).toContain("No hay devoluciones por emitir");
+    expect(m).toContain("Marcadas como hechas en Siigo (1)");
+    expect(m).not.toContain("<table");
   });
 
   it("#4 · el encabezado separa lo que hay que hacer (ya no «N por emitir»)", () => {

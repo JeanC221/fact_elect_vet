@@ -8,9 +8,6 @@ import { formatCOP } from "@/mappers/consultationQueue";
  * lives here: that is `creditNoteQueue.ts`.
  */
 
-/** #1 — public entry of the product, no account ids (`docs/apis/EVIDENCIA_APIS.md` §1.21: there is no field to build a deep link). */
-export const SIIGO_NUBE_URL = "https://siigonube.siigo.com/";
-
 export type SummaryTone = "danger" | "ok" | "warn" | "neutral";
 export interface SummaryChip {
   key: "overdue" | "ready" | "needs_invoice" | "outside_app" | "review";
@@ -23,9 +20,11 @@ const REVIEW_STATES: readonly CreditNoteQueueState[] = ["invoice_blocked", "full
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** #4 — counts by what the person has to do. «Listas» is always shown when there are rows: «0 listas» is information. */
-export function creditNoteQueueSummary(items: readonly Pick<CreditNoteQueueItem, "state" | "alert">[]): SummaryChip[] {
+export function creditNoteQueueSummary(all: readonly Pick<CreditNoteQueueItem, "state" | "alert" | "outsideMarked">[]): SummaryChip[] {
+  // A row marked «Ya la hice en Siigo» is done: it counts in no chip.
+  const items = all.filter((i) => !i.outsideMarked);
   if (items.length === 0) return [];
-  const count = (pred: (i: Pick<CreditNoteQueueItem, "state" | "alert">) => boolean) => items.filter(pred).length;
+  const count = (pred: (i: (typeof items)[number]) => boolean) => items.filter(pred).length;
   const overdue = count((i) => i.alert === "overdue");
   const ready = count((i) => i.state === "ready");
   const needsInvoice = count((i) => i.state === "needs_invoice");

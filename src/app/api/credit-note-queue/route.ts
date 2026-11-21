@@ -115,7 +115,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     });
     return NextResponse.json({
       items,
-      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue").length },
+      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue" && !i.outsideMarked).length },
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";

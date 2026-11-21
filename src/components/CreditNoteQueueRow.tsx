@@ -1,14 +1,14 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Info, OctagonAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, OctagonAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation } from "@/mappers/creditNoteQueueView";
-import { creditNoteAmount, creditNoteDueLabel, creditNoteStateNote, SIIGO_NUBE_URL } from "@/mappers/creditNoteQueueSummary";
+import { creditNoteAmount, creditNoteDueLabel, creditNoteStateNote } from "@/mappers/creditNoteQueueSummary";
 import { CreditNoteOriginCell } from "@/components/CreditNoteOriginCell";
 import type { CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { Button, buttonClasses } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 
 const TD = "px-2.5 py-1.5 align-middle";
 /** T16 (R-07): bajo 1024 px «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan como nota bajo «Devolución». */
@@ -45,14 +45,7 @@ function Action({ item, block, onEmit, onGoToInvoice, onGoToQueue, onMarkOutside
   const p = creditNoteStatePresentation(item.state);
   if (p.actionable) return <Button variant="primary" size="sm" className="max-lg:h-9" disabled={block} onClick={() => onEmit(item)}>Emitir nota crédito</Button>;
   if (item.state === "outside_app") {
-    return (
-      <div className="flex flex-col items-end gap-1">
-        <a href={SIIGO_NUBE_URL} target="_blank" rel="noopener noreferrer" className={`${buttonClasses({ variant: "primary", size: "sm" })} max-lg:h-9`}>
-          Abrir en Siigo Nube <ExternalLink className="h-3 w-3" aria-hidden="true" />
-        </a>
-        {onMarkOutside && <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onMarkOutside(item)}>Ya la hice en Siigo</Button>}
-      </div>
-    );
+    return onMarkOutside ? <Button variant="secondary" size="sm" className="max-lg:h-9" onClick={() => onMarkOutside(item)}>Ya la hice en Siigo</Button> : null;
   }
   if (item.state === "full_reversal" && onGoToInvoice) return <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{invoiceNumber ? `Ir a ${invoiceNumber}` : "Ir a la factura"}</Button>;
   if (item.state === "needs_invoice" && onGoToQueue) return <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={onGoToQueue}>Ir a la cola</Button>;

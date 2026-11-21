@@ -220,13 +220,14 @@ describe("GET /api/credit-note-queue — NC2: fecha de inicio (outside_app)", ()
     expect(json.items[0].message).toContain("Haga la nota crédito allí");
   });
 
-  it("«Ya la hice en Siigo»: una outside_app marcada sale de la cola y de meta.overdue", async () => {
+  it("«Ya la hice en Siigo»: una outside_app marcada viaja con outsideMarked y no cuenta en meta.overdue", async () => {
     noClaims();
     vi.mocked(readBillingStart).mockResolvedValue(saved(START));
     vi.mocked(listOutsideMarkedIds).mockResolvedValue(["60"]);
     fakeTenant([BEFORE, NC]);
     const json = await (await get()).json();
-    expect(json.items).toEqual([]);
+    expect(json.items).toHaveLength(1);
+    expect(json.items[0]).toMatchObject({ provetCreditNoteId: "60", state: "outside_app", outsideMarked: true });
     expect(json.meta.overdue).toBe(0);
   });
 

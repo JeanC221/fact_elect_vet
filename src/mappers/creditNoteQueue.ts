@@ -68,6 +68,8 @@ export interface CreditNoteQueueItem {
   detectedAt: string | null;
   /** #5 — the original invoice's `invoice_date` as an ISO instant; `null` when unresolved or unreadable. Display only. */
   originalDate?: string | null;
+  /** «Ya la hice en Siigo»: a person marked this `outside_app` row. It stays in the response (to undo it) but is no longer pending. */
+  outsideMarked?: boolean;
   /** Business days since `detectedAt`; `null` when the date is unknown. */
   businessDaysPending: number | null;
   alert: CreditNoteAlert;
@@ -103,8 +105,9 @@ export interface CreditNoteQueueInput {
   /** Business days after which a pending credit note turns `overdue`. */
   alertBusinessDays: number;
   /**
-   * #2 — Provet credit-note ids a person marked «Ya la hice en Siigo». It only removes `outside_app` rows (the ones the
-   * app can never emit); on any other state a mark is ignored, so it can never hide something the app should handle.
+   * #2 — Provet credit-note ids a person marked «Ya la hice en Siigo». It only flags `outside_app` rows (the ones the
+   * app can never emit) as `outsideMarked`; on any other state a mark is ignored, so it can never touch something the
+   * app should handle.
    */
   outsideMarkedIds?: readonly string[];
 }
@@ -199,7 +202,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
     }
     if (!invoiceClaim) {
       if (isInvoicedBeforeAppStart([resolved.original], input.billingStart)) {
-        if (!outsideMarked.has(provetCreditNoteId)) push("outside_app", outsideAppMessage(resolved));
+        push("outside_app", outsideAppMessage(resolved), outsideMarked.has(provetCreditNoteId) ? { outsideMarked: true } : {});
       } else push("needs_invoice", `Facture primero ${originLabel(resolved)}.`);
       continue;
     }
@@ -223,6 +226,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
   }
 
   return items.sort((a, b) => {
+    if (Boolean(a.outsideMarked) !== Boolean(b.outsideMarked)) return a.outsideMarked ? 1 : -1;
     if (a.alert !== b.alert) return a.alert === "overdue" ? -1 : 1;
     const ta = a.detectedAt ? Date.parse(a.detectedAt) : -Infinity;
     const tb = b.detectedAt ? Date.parse(b.detectedAt) : -Infinity;

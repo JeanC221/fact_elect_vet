@@ -34,6 +34,7 @@ const itemSchema = z.object({
   suggestedReason: z.number().int().nullable(),
   detectedAt: z.string().nullable(),
   originalDate: z.string().nullable().optional(),
+  outsideMarked: z.boolean().optional(),
   businessDaysPending: z.number().int().nullable(),
   alert: z.enum(["pending", "overdue"]),
 });

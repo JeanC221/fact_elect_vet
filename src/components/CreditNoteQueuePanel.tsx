@@ -7,6 +7,7 @@ import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { creditNoteAmount, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
 import type { CreditModeBlockView } from "@/mappers/creditModeView";
 import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
+import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
 import { useNow } from "@/hooks/useNow";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -52,6 +53,9 @@ interface Props {
   onGoToQueue?: () => void;
   /** #2 — «Ya la hice en Siigo» on a row the app can never emit; absent = the button is not offered. */
   onMarkOutside?: (item: CreditNoteQueueItem) => void;
+  /** #2 — «Deshacer» on a row marked «Ya la hice en Siigo»; `unmarkingId` = the one being undone. */
+  onUnmarkOutside?: (item: CreditNoteQueueItem) => void;
+  unmarkingId?: string | null;
   /** #9 — when the list was last read from the server (ms); drives «Actualizado hace X». */
   loadedAt?: number | null;
 }
@@ -65,8 +69,10 @@ const CHIP_TONE: Record<SummaryTone, BadgeTone> = { danger: "err", ok: "ok", war
 // Re-exported: the tests and the page import them from here.
 export { creditNoteAmount, creditNoteBadgeTone };
 
-export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, loadedAt = null }: Props) {
-  const items = data?.items ?? [];
+export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null }: Props) {
+  const all = data?.items ?? [];
+  const items = all.filter((i) => !i.outsideMarked);
+  const marked = all.filter((i) => i.outsideMarked);
   const now = useNow();
   const threshold = data?.meta.alertBusinessDays ?? 3;
   const initialLoading = isLoading && data === null && !loadError;
@@ -76,7 +82,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex shrink-0 items-center gap-3 border-b border-grid-line px-4 py-2.5">
         <h2 className="text-sm font-semibold text-slate-text">Notas crédito pendientes</h2>
-        {creditNoteQueueSummary(items).map((chip) => <Badge key={chip.key} tone={CHIP_TONE[chip.tone]}>{chip.label}</Badge>)}
+        {creditNoteQueueSummary(all).map((chip) => <Badge key={chip.key} tone={CHIP_TONE[chip.tone]}>{chip.label}</Badge>)}
         <span className="flex-1" />
         {loadedAt !== null && !loadError && <span className="text-xs text-muted">{refreshAgeLabel(loadedAt, now)}</span>}
         <AyudaBoton pantalla="notas" />
@@ -143,6 +149,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
           </table>
         </div>
       )}
+      <CreditNoteMarkedList items={marked} ctx={(i) => context?.(i) ?? {}} onUnmark={onUnmarkOutside} busyId={unmarkingId} />
       {isLoading && data !== null && <span className="sr-only" role="status"><Loader2 aria-hidden="true" /> Actualizando…</span>}
     </section>
   );
