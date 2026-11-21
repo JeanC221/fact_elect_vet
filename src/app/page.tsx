@@ -45,12 +45,11 @@ import {
 } from "@/services/errorTranslator";
 import { saveBlob } from "@/services/browserDownload";
 import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/apiClient";
-import { annulmentToastTone, dianCheckToastTone } from "@/components/toastTones";
+import { annulmentToastTone } from "@/components/toastTones";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
 import { ExternalInvoiceMatchDialog } from "@/components/ExternalInvoiceMatchDialog";
 import { annulmentErrorView, partialCreditNoteErrorView, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
-import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { resolvePollMs, useConsultationQueue } from "@/hooks/useConsultationQueue";
@@ -110,7 +109,6 @@ export default function HomePage() {
   const [annulError, setAnnulError] = useState<CreditNoteErrorView | null>(null);
   const [annulRetryAttempt, setAnnulRetryAttempt] = useState(0);
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
-  const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
   const options = useEmissionOptions();
   // Plan D · D3 — the emission's state and its one send path (`submitEmission`), shared by the drawer and the direct button.
@@ -414,24 +412,6 @@ export default function HomePage() {
     }
   }, [showToast, history]);
 
-  // Task 11.12 — one row's «Consultar DIAN»: the server reads Siigo (≤ 1/min per row) and returns the row as it is now.
-  const handleCheckDian = useCallback(async (invoiceId: string) => {
-    setBusyDianCheck(invoiceId);
-    const label = history.find((e) => e.invoiceId === invoiceId)?.invoiceNumber ?? invoiceId;
-    try {
-      const { ok, data } = await apiRequest<{ error?: { message?: string } }>(`/api/invoices/${encodeURIComponent(invoiceId)}/dian-status`, { method: "POST" });
-      const parsed = ok ? parseDianCheckResponse(data) : null;
-      if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento.", "err"); return; }
-      historyPage.patchEntries((prev) => applyDianCheckToHistory(prev, parsed.entry));
-      showToast(dianCheckToastMessage(label, parsed), dianCheckToastTone(parsed));
-    } catch {
-      showToast("Error de red al consultar el estado DIAN. Reintente en un momento.", "err");
-    } finally {
-      // Another row's check may have started meanwhile: clear only this one's.
-      setBusyDianCheck((current) => (current === invoiceId ? null : current));
-    }
-  }, [history, showToast, historyPage.patchEntries]);
-
   // P4/A2 «Recibo hecho»: only a note in `invoices` (never Siigo). `true` = saved; the row keeps the server's date.
   const handleConfirmReceipt = useCallback(async (invoiceId: string): Promise<boolean> => {
     try {
@@ -628,7 +608,7 @@ export default function HomePage() {
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
         )}
         {tab === "history" && (
-          <InvoiceHistory entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={readOnly ? undefined : handleCheckDian} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} busyDianCheck={busyDianCheck} />
+          <InvoiceHistory onGoToQueue={() => setTab("queue")} entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} />
         )}
         {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={drawerError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={drawerError && showsOutcomeUnknownText(drawerError.code) ? null : drawerError?.detail ?? null} errorCode={drawerError?.code ?? null} errorSeverity={drawerError?.severity} errorQuickAction={drawerError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} initialFocus={drawerFocus} />}
         <ExternalInvoiceMatchDialog

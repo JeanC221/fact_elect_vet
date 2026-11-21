@@ -139,7 +139,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Busque por cliente, documento o número.",
       "Mire **Estado en la DIAN**.",
       "Pulse **Descargar PDF** o **Ver lo que se envió**.",
-      "Si sigue en **Esperando respuesta**, pulse **Preguntar a la DIAN**.",
+      "Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.",
     ],
     fallas: [
       "Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise a administración.",

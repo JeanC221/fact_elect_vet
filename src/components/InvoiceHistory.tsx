@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import {
-  buildInvoiceHistory, canCheckDian, formatDianCheckedAgo,
+  buildInvoiceHistory, formatDianCheckedAgo,
   type HistoryStatusFilter,
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
@@ -86,11 +86,11 @@ interface InvoiceHistoryProps {
   onDownload?: (invoiceId: string, format: "pdf" | "xml") => void;
   onAnnul?: (invoiceId: string) => void;
   onViewSnapshot?: (row: InvoiceHistoryRow) => void;
+  /** H-07: «Ir a Por facturar» in the empty state (absent = no button). */
+  onGoToQueue?: () => void;
   /** Manual DIAN status check (11.12). Without it the «Consultar DIAN» button is not shown. */
-  onCheckDian?: (invoiceId: string) => void;
   /** P4/A2 «Recibo hecho»: `true` when the server saved the mark. Absent = no button (phone, read-only). */
   onConfirmReceipt?: (invoiceId: string) => Promise<boolean>;
-  busyDianCheck?: string | null;
   /** Injectable clock for «hace N min» (tests). */
   now?: Date;
 }
@@ -165,8 +165,9 @@ function ViewAndPdfButtons({ r, busyRow, busyDownload, onViewSnapshot, onDownloa
           <Eye className="h-4 w-4" aria-hidden="true" />
         </Button>
       )}
-      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
+      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9 lg:w-auto lg:px-2" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
         {busyRow && busyDownload?.format === "pdf" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}
+        <span className="hidden text-[13px] lg:inline" aria-hidden="true">PDF</span>
       </Button>
     </>
   );
@@ -175,7 +176,7 @@ function ViewAndPdfButtons({ r, busyRow, busyDownload, onViewSnapshot, onDownloa
 interface MoreItem { key: string; label: string; icon: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
 /**
- * T16 (R-05b): «⋯ Más acciones» para la tablet (< 1024 px), donde cinco botones no caben junto al estado. Solo lista lo que aplica
+ * T16 (R-05b) + H-05: «⋯ Más acciones» en todos los anchos: «Ver» y «PDF» quedan a la vista y lo demás (XML, «Anular») va aquí. Solo lista lo que aplica
  * y llama a los mismos manejadores de la fila; no tiene lógica de descarga ni de anulación propia. Menú con teclado: flechas, Esc,
  * y el foco vuelve a «⋯».
  */
@@ -228,7 +229,7 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
         ref={trigger}
         variant="icon"
         size="sm"
-        className="max-lg:h-9 max-lg:w-9 lg:hidden"
+        className="max-lg:h-9 max-lg:w-9"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
@@ -298,9 +299,8 @@ export function InvoiceHistory({
   onDownload,
   onAnnul,
   onViewSnapshot,
-  onCheckDian,
   onConfirmReceipt,
-  busyDianCheck = null,
+  onGoToQueue,
   now,
 }: InvoiceHistoryProps) {
   const slice = useMemo(() => buildInvoiceHistory(entries, rows), [entries, rows]);
@@ -313,7 +313,7 @@ export function InvoiceHistory({
       return next;
     });
 
-  // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML ni «Preguntar a la DIAN».
+  // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
   const initialLoading = isLoading && slice.length === 0;
@@ -424,13 +424,11 @@ export function InvoiceHistory({
                 const checkedAgo = r.dianCheckedAt ? formatDianCheckedAgo(r.dianCheckedAt, now ?? new Date()) : null;
                 const canXml = r.status === "Accepted" && !creditNote;
                 const canAnnul = r.status === "Accepted" && !creditNote && !!onAnnul;
-                const canDian = !!onCheckDian && canCheckDian(r);
                 // P4/A2 · T9 — a credit (or unknown-mode) invoice is not annulled from the app: the server refuses it (T4), the button says so first.
                 const creditBlock = canAnnul ? creditModeBlockView(r.paymentMode) : null;
                 const receiptOpen = r.paymentMode === "credito" && !creditNote && (r.status === "Accepted" || r.status === "Draft");
                 const more: MoreItem[] = [
                   ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
-                  ...(canDian ? [{ key: "dian", label: "Preguntar a la DIAN", icon: <RefreshCw className="h-4 w-4" aria-hidden="true" />, disabled: busyDianCheck === r.invoiceId, onSelect: () => onCheckDian?.(r.invoiceId) }] : []),
                   ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, disabled: creditBlock !== null, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
                 ];
                 return [
@@ -466,24 +464,6 @@ export function InvoiceHistory({
                       <div className="flex items-center justify-end gap-1">
                         <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
                         <MoreActionsMenu items={more} label="Más acciones" />
-                        <div className="hidden items-center gap-1 lg:flex">
-                          <Button variant="icon" size="sm" disabled={busyRow || r.status !== "Accepted" || creditNote} onClick={() => onDownload?.(r.invoiceId, "xml")} aria-label="Descargar XML" title={creditNote ? "El XML de la nota crédito no está disponible" : r.status === "Accepted" ? "Descargar XML" : "El XML está disponible solo después de que la DIAN acepte el documento"}>
-                            {busyRow && busyDownload?.format === "xml" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Code className="h-4 w-4" aria-hidden="true" />}
-                          </Button>
-                          {canDian && (
-                            <Button variant="icon" size="sm" disabled={busyDianCheck === r.invoiceId} onClick={() => onCheckDian?.(r.invoiceId)} aria-label="Preguntar a la DIAN" title="Preguntar a la DIAN cómo va este documento">
-                              {busyDianCheck === r.invoiceId ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                            </Button>
-                          )}
-                          {canAnnul && (
-                            <>
-                              <span className="mx-1 h-5 w-px bg-grid-line" aria-hidden="true" />
-                              <Button variant="ghost" size="sm" disabled={creditBlock !== null} onClick={() => onAnnul?.(r.invoiceId)} aria-label="Anular factura" title={creditBlock?.annul ?? "Anular factura"} className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
-                                Anular
-                              </Button>
-                            </>
-                          )}
-                        </div>
                       </div>
                       {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
                     </td>
@@ -520,8 +500,13 @@ export function InvoiceHistory({
               {noMatchText(status, search)}
             </EmptyState>
           ) : (
-            <EmptyState icon={<FileText />} title="Todavía no hay documentos">
-              Las facturas y notas crédito que se emitan desde la app aparecen aquí.
+            <EmptyState
+              icon={<FileText />}
+              title="Todavía no hay documentos"
+              action={onGoToQueue && <Button variant="primary" size="sm" onClick={onGoToQueue}>Ir a «Por facturar»</Button>}
+            >
+              <p>Cada factura o nota crédito que emita desde esta app queda aquí, con su estado en la DIAN y su PDF.</p>
+              <p className="mt-0.5">Lo que se facture a mano en Siigo Nube no aparece en este historial.</p>
             </EmptyState>
           )
         )}

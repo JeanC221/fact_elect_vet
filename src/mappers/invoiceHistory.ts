@@ -149,17 +149,6 @@ export interface InvoiceHistoryRow {
   annulledByName?: string;
 }
 
-/**
- * Task 11.11 — rows the manual «Consultar DIAN» applies to: an invoice whose
- * stamp was requested and that the DIAN has not settled (same predicate as the
- * refresh candidates, `dianStatusStore.ts`).
- */
-export function canCheckDian(
-  r: Pick<InvoiceHistoryRow, "status" | "stampRequested" | "documentKind">,
-): boolean {
-  return r.stampRequested === true && r.documentKind === "invoice" && (r.status === "Draft" || r.status === "Rejected");
-}
-
 /** Task 11.11 — «N facturas rechazadas por la DIAN» banner count (from the loaded history, 0 requests). */
 export function countDianRejected(entries: ReadonlyArray<Pick<InvoiceHistoryEntry, "status">>): number {
   return entries.filter((e) => e.status === "Rejected").length;

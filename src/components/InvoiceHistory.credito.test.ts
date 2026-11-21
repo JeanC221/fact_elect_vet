@@ -10,29 +10,25 @@ function entry(id: string, extra: Partial<InvoiceHistoryEntry> = {}): InvoiceHis
 }
 const PAGE = { page: 1, pageSize: 15 as const, status: "All" as const, search: "", sort: null, onPageChange: () => {}, onPageSizeChange: () => {}, onStatusChange: () => {}, onSearchChange: () => {}, onSort: () => {} };
 const html = (entries: InvoiceHistoryEntry[], extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(InvoiceHistory, { ...PAGE, entries, rows: [], total: entries.length, now: NOW, onAnnul: () => {}, ...extra }));
-const annulButton = (m: string) => m.match(/<button[^>]*aria-label="Anular factura"[^>]*>/)?.[0] ?? "";
+// «Anular factura» vive en el menú «⋯» (H-05): su estado apagado se prueba en InvoiceHistory.acciones.test.ts.
 
 describe("InvoiceHistory: crédito (A2 · T9)", () => {
-  it("crédito: «Anular» apagado, motivo escrito y aviso de abono en la fila", () => {
+  it("crédito: motivo escrito y aviso de abono en la fila", () => {
     const m = html([entry("2190", { paymentMode: "credito" })]);
-    expect(annulButton(m)).toMatch(/disabled=""/);
     expect(m).toContain("se emitió a crédito");
     expect(m).toContain("Recibo de abono pendiente · FE-1-2190");
     expect(m).toContain("Copiar número");
     expect(m).toContain("https://siigonube.siigo.com/");
   });
 
-  it("modo desconocido: «Anular» apagado y motivo, sin aviso de abono", () => {
+  it("modo desconocido: motivo escrito, sin aviso de abono", () => {
     const m = html([entry("2141")]);
-    expect(annulButton(m)).toMatch(/disabled=""/);
     expect(m).toContain("No se pudo confirmar cómo se emitió");
     expect(m).not.toContain("Recibo de abono pendiente");
   });
 
-  it("contado: «Anular» activo, sin motivo ni aviso (control)", () => {
+  it("contado: sin motivo ni aviso (control)", () => {
     const m = html([entry("2181", { paymentMode: "contado" })]);
-    expect(annulButton(m)).not.toBe("");
-    expect(annulButton(m)).not.toMatch(/disabled=""/);
     expect(m).not.toContain("se emitió a crédito");
     expect(m).not.toContain("Recibo de abono pendiente");
   });
