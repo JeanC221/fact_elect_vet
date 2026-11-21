@@ -137,6 +137,7 @@ const item: CreditNoteQueueItem = {
   detectedAt: null,
   businessDaysPending: 1,
   alert: "pending",
+  invoicePaymentMode: "contado",
 };
 
 const drawer = (props: Partial<Parameters<typeof PartialCreditNoteDrawer>[0]> = {}) =>

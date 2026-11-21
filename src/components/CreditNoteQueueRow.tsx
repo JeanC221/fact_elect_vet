@@ -4,7 +4,8 @@ import { AlertTriangle, CheckCircle2, Clock, Info, OctagonAlert } from "lucide-r
 import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation } from "@/mappers/creditNoteQueueView";
-import { creditNoteAmount, creditNoteDueLabel, creditNoteStateNote } from "@/mappers/creditNoteQueueSummary";
+import { creditNoteAmount, creditNoteDueLabel } from "@/mappers/creditNoteQueueSummary";
+import { creditNoteRowPolicy, type CreditNoteRowPolicy } from "@/mappers/creditNoteRowPolicy";
 import { CreditNoteOriginCell } from "@/components/CreditNoteOriginCell";
 import type { CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -37,29 +38,27 @@ interface Props {
   onEmit: (item: CreditNoteQueueItem) => void;
   onGoToInvoice?: (item: CreditNoteQueueItem) => void;
   onGoToQueue?: () => void;
-  /** «Ya la hice en Siigo»: only offered on a row the app can never emit (`outside_app`). */
+  /** «Ya la hice en Siigo»: only where `creditNoteRowPolicy` says the row is done outside the app. */
   onMarkOutside?: (item: CreditNoteQueueItem) => void;
 }
 
-function Action({ item, block, onEmit, onGoToInvoice, onGoToQueue, onMarkOutside, invoiceNumber }: Pick<Props, "item" | "onEmit" | "onGoToInvoice" | "onGoToQueue" | "onMarkOutside"> & { block: boolean; invoiceNumber?: string }) {
-  const p = creditNoteStatePresentation(item.state);
-  if (p.actionable) return <Button variant="primary" size="sm" className="max-lg:h-9" disabled={block} onClick={() => onEmit(item)}>Emitir nota crédito</Button>;
-  if (item.state === "outside_app") {
+function Action({ item, policy, onEmit, onGoToInvoice, onGoToQueue, onMarkOutside, invoiceNumber }: Pick<Props, "item" | "onEmit" | "onGoToInvoice" | "onGoToQueue" | "onMarkOutside"> & { policy: CreditNoteRowPolicy; invoiceNumber?: string }) {
+  if (policy.emit) return <Button variant="primary" size="sm" className="max-lg:h-9" onClick={() => onEmit(item)}>Emitir nota crédito</Button>;
+  if (policy.markOutside) {
     return onMarkOutside ? <Button variant="secondary" size="sm" className="max-lg:h-9" onClick={() => onMarkOutside(item)}>Ya la hice en Siigo</Button> : null;
   }
-  if (item.state === "full_reversal" && onGoToInvoice) return <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{invoiceNumber ? `Ir a ${invoiceNumber}` : "Ir a la factura"}</Button>;
+  if (policy.goToInvoice && onGoToInvoice) return <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{invoiceNumber ? `Ir a ${invoiceNumber}` : "Ir a la factura"}</Button>;
   if (item.state === "needs_invoice" && onGoToQueue) return <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={onGoToQueue}>Ir a la cola</Button>;
   return null;
 }
 
 export function CreditNoteQueueRow({ item, threshold, now, ctx, onEmit, onGoToInvoice, onGoToQueue, onMarkOutside }: Props) {
-  const p = creditNoteStatePresentation(item.state);
-  // P4/A2 · T9 — a «ready» credit note whose invoice is on credit / unknown mode is not issued from the app.
-  const block = p.actionable ? ctx.creditBlock ?? null : null;
-  const tone: BadgeTone = block ? "warn" : creditNoteBadgeTone(item);
+  // NP3 — the rule comes from the item (its invoice's stored mode, read by the server), never from the loaded history (H3).
+  const policy = creditNoteRowPolicy(item);
+  const tone: BadgeTone = policy.modeBlock ? "warn" : creditNoteBadgeTone(item);
   const amount = creditNoteAmount(item.totalCents);
   const clientPatient = [ctx.client, ctx.patient].filter(Boolean).join(" · ");
-  const note = block ? block.creditNote : creditNoteStateNote(item);
+  const note = policy.note;
   const due = creditNoteDueLabel(item, threshold, now);
   const late = item.alert === "overdue";
   return (
@@ -77,11 +76,11 @@ export function CreditNoteQueueRow({ item, threshold, now, ctx, onEmit, onGoToIn
         {due && <span className="mt-0.5 block text-xs text-muted">{due}</span>}
       </td>
       <td className={`${TD} min-w-[180px] max-w-[200px] lg:max-w-[22rem]`}>
-        <Badge tone={tone} icon={stateIcon(tone)}>{block ? block.label : p.label}</Badge>
+        <Badge tone={tone} icon={stateIcon(tone)}>{policy.label}</Badge>
         {note && <span className="mt-0.5 block whitespace-normal text-xs text-muted">{note}</span>}
       </td>
       <td className={`${TD} whitespace-nowrap text-right`}>
-        <Action item={item} block={block !== null} onEmit={onEmit} onGoToInvoice={onGoToInvoice} onGoToQueue={onGoToQueue} onMarkOutside={onMarkOutside} invoiceNumber={ctx.invoiceNumber} />
+        <Action item={item} policy={policy} onEmit={onEmit} onGoToInvoice={onGoToInvoice} onGoToQueue={onGoToQueue} onMarkOutside={onMarkOutside} invoiceNumber={ctx.invoiceNumber} />
       </td>
     </tr>
   );

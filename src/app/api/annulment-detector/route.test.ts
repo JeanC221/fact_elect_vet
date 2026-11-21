@@ -84,8 +84,28 @@ describe("GET /api/annulment-detector", () => {
     expect(res.status).toBe(200);
     expect(json.count).toBe(1);
     expect(json.candidates).toEqual([
-      { consultationId: "8", localInvoiceId: "SIIGO-500", provetCreditNoteId: "NC-1", detectedAt: null },
+      { consultationId: "8", localInvoiceId: "SIIGO-500", provetCreditNoteId: "NC-1", detectedAt: null, invoicePaymentMode: "unknown" },
     ]);
+  });
+
+  it("NP6: each candidate carries the payment mode stored on ITS local invoice (same query, never the browser)", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("FROM credit_note_claims")
+        ? { rowCount: 0, rows: [] }
+        : {
+            rows: [
+              { consultation_id: "8", invoice_id: "SIIGO-500", status: "Accepted", payment_mode: "contado" },
+              { consultation_id: "9", invoice_id: "SIIGO-501", status: "Accepted", payment_mode: "credito" },
+              { consultation_id: "10", invoice_id: "SIIGO-502", status: "Accepted", payment_mode: null },
+            ],
+          },
+    );
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
+    vi.mocked(fetchCreditNotesInProvet).mockResolvedValue([creditNote("8", "NC-1"), creditNote("9", "NC-2"), creditNote("10", "NC-3")] as never);
+    const json = await (await GET(authed(adminCookie))).json();
+    const modes = Object.fromEntries(json.candidates.map((c: { consultationId: string; invoicePaymentMode: string }) => [c.consultationId, c.invoicePaymentMode]));
+    expect(modes).toEqual({ "8": "contado", "9": "credito", "10": "unknown" });
+    expect(String(queryMock.mock.calls.find(([sql]) => String(sql).includes("FROM invoices"))?.[0])).toContain("payment_mode");
   });
 
   it("C-19: omits a Provet credit note that already has a credit_note_claims row (partial flow owns it)", async () => {

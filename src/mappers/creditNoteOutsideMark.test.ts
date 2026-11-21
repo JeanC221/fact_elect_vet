@@ -6,6 +6,7 @@ import {
   outsideMarkBodySchema,
   unmarkOutcome,
   outsideMarkFailureMessage,
+  outsideMarkDialogCopy,
 } from "@/mappers/creditNoteOutsideMark";
 
 describe("outsideMarkBodySchema", () => {
@@ -64,5 +65,41 @@ describe("mensajes en español", () => {
   it("ningún mensaje deja pasar un código crudo", () => {
     for (const status of [null, 400, 401, 404, 429, 500, 503]) expect(outsideMarkFailureMessage(status, null, "marcar")).toMatch(/[a-záéíóú]{4}/i);
     expect(outsideMarkFailureMessage(503, { error: { message: "No se pudo marcar: la base de datos no respondió." } }, "marcar")).toContain("base de datos");
+  });
+});
+
+describe("outsideMarkDialogCopy (NP5: el diálogo por motivo)", () => {
+  const row = (state: "outside_app" | "ready" | "full_reversal", invoicePaymentMode: unknown) => ({ state, message: "x", invoicePaymentMode });
+  const OUTSIDE = "Esta devolución dejará de aparecer en la lista. La app no puede comprobar que la nota crédito exista en Siigo: queda guardado quién la marcó y cuándo.";
+
+  it("antes de usar la app: el texto aprobado de siempre y sin pista del número", () => {
+    expect(outsideMarkDialogCopy(row("outside_app", null))).toEqual({ reason: "outside_app", consequence: OUTSIDE, numberHint: null });
+  });
+  it("factura a crédito (lista o total): dice el motivo y pide el número de forma destacada", () => {
+    for (const state of ["ready", "full_reversal"] as const) {
+      const c = outsideMarkDialogCopy(row(state, "credito"));
+      expect(c.reason).toBe("credit");
+      expect(c.consequence).toMatch(/^La factura se emitió a crédito: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube\./);
+      expect(c.consequence).toContain("La app no puede comprobarlo: queda guardado quién la marcó y cuándo.");
+      expect(c.numberHint).toMatch(/Anótelo si lo tiene/);
+    }
+  });
+  it("forma de pago sin confirmar (NULL, sin fila o fuera del enum): su propio motivo", () => {
+    for (const mode of [null, "unknown", "CONTADO"]) {
+      const c = outsideMarkDialogCopy(row("ready", mode));
+      expect(c.reason).toBe("unknown");
+      expect(c.consequence).toMatch(/^No se pudo confirmar cómo se emitió esta factura: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube\./);
+      expect(c.numberHint).not.toBeNull();
+    }
+  });
+  it("ningún motivo afirma nada del recibo ni del abono (decisión 3, K-P4)", () => {
+    for (const r of [row("outside_app", null), row("ready", "credito"), row("full_reversal", "credito"), row("ready", null)]) {
+      const c = outsideMarkDialogCopy(r);
+      expect(`${c.consequence} ${c.numberHint ?? ""}`).not.toMatch(/recibo|abono|pago/i);
+    }
+  });
+  it("una fila que la app sí emite (contado) no abre este diálogo: falla en voz alta", () => {
+    expect(() => outsideMarkDialogCopy(row("ready", "contado"))).toThrow();
+    expect(() => outsideMarkDialogCopy(row("full_reversal", "contado"))).toThrow();
   });
 });

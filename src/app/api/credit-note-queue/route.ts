@@ -6,6 +6,8 @@ import { fetchCreditNotes, fetchInvoicesForConsultations, ProvetApiError, syncWi
 import { readBillingStart } from "@/services/billingStartStore";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { listOutsideMarkedIds } from "@/services/creditNoteOutsideMarks";
+import { InvoicePaymentModesUnavailableError, queueInvoiceIds, readCurrentInvoicePaymentMode, readInvoicePaymentModes } from "@/services/invoicePaymentModes";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import { alertBusinessDays, buildCreditNoteQueue, creditNoteToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { creditNoteInScope, indexInvoicesById, missingOriginalIds, originalInvoiceIdOf } from "@/mappers/creditNoteOriginal";
 import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
@@ -42,6 +44,12 @@ export const dynamic = "force-dynamic";
  * M.13 — the Provet reads go through `creditNoteQueueCache` (30 s per
  * instance, concurrent loads share one read); claims are read on every request.
  *
+ * NP2 — each row carries the payment mode stored on ITS invoice
+ * (`invoices.payment_mode`, one `ANY($1)` read for the queue's invoices) and
+ * `creditNoteRowPolicy.ts` decides with it whether a «Ya la hice en Siigo»
+ * mark closes the row; `meta.currentPaymentMode` is today's selector (framing
+ * only). Both are read here, never taken from the browser. Unreadable ⇒ 503.
+ *
  * Any failure is an error response, never an empty list: "nothing pending"
  * must only ever mean nothing is pending.
  */
@@ -53,6 +61,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   let creditNoteClaims: CreditNoteClaimLookup[];
   let billingStart: Date | null;
   let outsideMarkedIds: string[];
+  let currentPaymentMode: InvoicePaymentMode;
   try {
     const result = await getPool().query<{ consultation_id: string; status: string; invoice_id: string | null }>(
       "SELECT consultation_id, status, invoice_id FROM invoice_claims",
@@ -69,8 +78,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     billingStart = billingStartAt === null ? null : new Date(billingStartAt);
     // «Ya la hice en Siigo»: an unreadable table is a 503 below, never read as «no marks» (that would re-list them).
     outsideMarkedIds = await listOutsideMarkedIds();
+    // NP2 — an unreadable selector is a 503, never «contado».
+    currentPaymentMode = await readCurrentInvoicePaymentMode();
   } catch (err) {
-    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos (notas crédito, devoluciones marcadas como hechas en Siigo o fecha de inicio de la app) para armar la cola de notas crédito. Reintente.");
+    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos (notas crédito, devoluciones marcadas como hechas en Siigo, fecha de inicio de la app o forma de pago de la factura) para armar la cola de notas crédito. Reintente.");
   }
 
   try {
@@ -94,7 +105,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // Corte C — rows only for what the queue can still list: the credit notes
     // that survive the row-free exclusions, every other credit note of the same
     // ORIGINAL (V8.4: `findFullReversalOfInvoice` sums them all, by the NC's link) and their originals.
-    const listed = inScope.filter((i) => creditNoteToAnalyse(i, byId, claimInputs) !== null);
+    const links = inScope.map((i) => creditNoteToAnalyse(i, byId, claimInputs));
+    const listed = inScope.filter((_, n) => links[n] !== null);
+    // NP2 — the stored mode of the invoices the queue can list (by the original's key), one query.
+    const keys = links.flatMap((l) => (l && l.kind !== "unresolved" ? [l.documentKey] : []));
+    const invoicePaymentModes = await readInvoicePaymentModes(queueInvoiceIds(keys, invoiceClaims));
     const listedOriginals = new Set(listed.map(originalInvoiceIdOf).filter((id): id is string => id !== null));
     const creditNotes = allCreditNotes.filter((i) => listed.includes(i) || listedOriginals.has(originalInvoiceIdOf(i) ?? ""));
     const originalIds = new Set(creditNotes.map(originalInvoiceIdOf));
@@ -112,12 +127,16 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       billingStart,
       alertBusinessDays: threshold,
       outsideMarkedIds,
+      invoicePaymentModes,
     });
     return NextResponse.json({
       items,
-      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue" && !i.outsideMarked).length },
+      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue" && !i.outsideMarked).length, currentPaymentMode },
     });
   } catch (err) {
+    if (err instanceof InvoicePaymentModesUnavailableError) {
+      return opaqueError("credit-note-queue", err.detail, 503, "storage_unavailable", err.message);
+    }
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
     return NextResponse.json({ error: { code, message: provetFailureMessage("credit-note-queue", err) } }, { status: 502 });
   }

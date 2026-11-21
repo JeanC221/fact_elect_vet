@@ -1,8 +1,11 @@
 # Encargo: la pestaña «Notas crédito» según la forma de pago (contado / crédito)
 
-Para una sesión nueva. Redactado el 2026-11-21 tras la revisión de la pestaña. **Este documento no parte el trabajo en
-tareas, no asigna modelos y no elige skill: eso lo decide la sesión que lo reciba** (`docs/proyecto/AGENT_WORKFLOW_RULES.md` §4
-y `.claude/CLAUDE.md`). Aquí van el problema, la regla que se quiere, la configuración de cada modo y lo que hay que decidir.
+- **Fecha:** 2026-11-21. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-21** («sí a todo
+  lo recomendado»: decisiones 1–8 en §10; aún sin código). Prefijo **NP** (NC según forma de Pago). Ejecución: `/subtarea NP<n>`.
+
+Redactado el 2026-11-21 tras la revisión de la pestaña. §1–§8 son el encargo original (problema, regla, configuración,
+decisiones). La sesión de planificación del 2026-11-21 añadió §9–§14: hallazgos verificados en el código, decisiones de
+Jean, evidence gate, tamaños, tabla de microtareas con modelo y skill, y estado de ejecución.
 
 ---
 
@@ -112,7 +115,7 @@ discreta, qué filas son de contado y cuáles de crédito, y en qué modo está 
 
 ---
 
-## 4. Decisiones abiertas (la sesión debe preguntarlas a Jean antes de implementar)
+## 4. Decisiones abiertas (respondidas por Jean el 2026-11-21: ver §10)
 
 1. **Ocultar o apagar** «Emitir nota crédito» y «Anular» en filas a crédito. Hoy se apagan con el motivo escrito.
 2. **«Forma de pago sin confirmar»**: ¿se permite «Ya la hice en Siigo»? Sin él, esas filas tampoco salen.
@@ -169,3 +172,105 @@ cualquier escritura en Provet o Siigo.
 `src/components/PaymentModeSetting.tsx` · `src/app/api/credit-note-queue/route.ts` ·
 `src/app/api/credit-note-outside-marks/route.ts` · `src/services/creditNoteOutsideMarks.ts` ·
 `docs/PLAN_A2_FACTURA_CREDITO.md` (§2 configuración, §5 bloqueo) · `docs/ayuda/GUIA_CREDITO.md`.
+
+---
+
+## 9. Hallazgos verificados en el código (2026-11-21)
+
+Lectura del código en `0906082`. No se observó producción.
+
+| # | ¿Se confirma? | Evidencia |
+| :--- | :--- | :--- |
+| H1 | Sí | `creditNoteQueue.ts:227` devuelve `ready` sin mirar el modo; la pantalla solo apaga el botón (`CreditNoteQueueRow.tsx:402`); el servidor rechaza en `creditNoteClaims.ts:234` e `invoiceClaims.ts:330` (`assertCreditNoteAllowedByPaymentMode`) |
+| H2 | Sí | `creditNoteQueue.ts:211`: `outsideMarked` solo dentro de `outside_app`; `Action` (`CreditNoteQueueRow.tsx:391`) solo lo ofrece ahí. La marca sobre otra fila se guarda y no hace nada |
+| H3 | Sí | `page.tsx:189`: `creditBlock: inv ? … : undefined`. Del mismo origen sale `invoiceNumber`, que también falta fuera de la página |
+| H4 | Sí | El bloqueo solo se aplica si la fila es `actionable` (`Row:402`): `full_reversal` nunca lo recibe y sigue diciendo «Anule la factura desde el historial», mientras `InvoiceHistory.tsx:445` apaga «Anular factura» |
+| H5 | Sí | El panel no recibe el modo; `ayuda.ts:185-186` dice «En las demás, pulse **Emitir nota crédito**» |
+| H6 | Sí | Comentarios de `creditNoteQueue.ts:113-117` y de `credit-note-outside-marks/route.ts`; bloque en `PROJECT_STATE.md` «propuestas 1, 2, 4, 5, 6, 7 y 9» |
+| H7 (nuevo) | Sí | El chip «N listas para emitir» (`creditNoteQueueSummary.ts:280`) y el aviso «Hay que emitir la nota crédito antes de N días» (`CreditNoteQueuePanel.tsx:553`) cuentan como emitibles las filas `ready` a crédito |
+| H8 (nuevo) | Sí | `AnnulmentDetectorPanel.tsx:148` dice «anúlela desde el historial (botón «Anular»)» sin mirar el modo: es la misma contradicción que H4 en otro panel |
+| H9 (nuevo) | — | Cerrar la fila de forma automática leyendo `GET /v1/credit-notes` (campo `invoice`) no es fiable: el cruce Provet ↔ Siigo medido salió **no concluyente** (`EVIDENCIA_APIS.md` §1.24) y una factura puede tener varias parciales |
+
+Precisiones al encargo:
+
+- La autoridad de la emisión **sigue siendo** `assertCreditNoteAllowedByPaymentMode`, dentro de la transacción del claim. La
+  función de NP1 decide la cola y la pantalla, no la sustituye; un test de contrato obliga a que coincidan (solo `contado`
+  emite).
+- §2.2, fila contado/lista, «Anular: Sí» no aplica: una fila `ready` es parcial. «Anular» solo tiene sentido en `full_reversal`.
+- El `POST` de la marca no se valida contra el modo: solo recibe `provetCreditNoteId` y no conoce la factura. La marca se
+  guarda y se aplica **al leer** la cola con el modo que lee el servidor (`invoices.payment_mode`), como hoy en `outside_app`.
+
+## 10. Decisiones de Jean (2026-11-21: «sí a todo lo recomendado»)
+
+| # | Decisión |
+| :--- | :--- |
+| 1 | **Ocultar** «Emitir nota crédito» y «Anular» en las filas a crédito o sin confirmar; la insignia dice «Factura a crédito» / «Forma de pago sin confirmar» |
+| 2 | «Forma de pago sin confirmar» **sí** permite «Ya la hice en Siigo» |
+| 3 | La marca **no afirma nada del recibo** (K-P4 sin respuesta). El diálogo dice solo que la nota crédito ya está hecha en Siigo Nube. No se guarda dato del recibo |
+| 4 | Número de la nota en Siigo: **opcional** también en crédito, pedido de forma destacada en el diálogo. Sin guarda en el servidor |
+| 5 | Aviso de modo en el `Alert` informativo que ya hay sobre la tabla: «Modo actual: crédito. Las notas de facturas a crédito se hacen en Siigo Nube con el área que corresponde; márquelas con «Ya la hice en Siigo».» El modo llega en `meta` de la cola (mismo refresco) |
+| 6 | Devolución total de una factura a crédito: insignia «Factura a crédito», nota «A crédito: anúlela en Siigo Nube con el área que corresponde.» (el `annulShort` ya aprobado) y solo el botón «Ya la hice en Siigo» |
+| 7 | Textos nuevos solo dos (aviso de 5 y diálogo por motivo de 3); entran como `porRevisar` hasta el «sí» de Jean. El resto reutiliza términos aprobados |
+| 8 | H8 entra en el alcance como NP6 |
+
+## 11. Evidence gate — «Ya la hice en Siigo» en filas a crédito o sin confirmar
+
+1. **¿Documentado?** Plan A2 §5: las notas crédito de una factura a crédito se hacen en Siigo Nube; `creditModeBlock.ts` lo
+   implementa (default de K-P4). No hay vínculo nativo fiable Siigo ↔ devolución de Provet (H9): la marca manual es la salida.
+2. **¿Endpoint o campo nativo?** Provet no tiene campo «nota hecha en Siigo» y escribir en Provet está fuera de alcance (§7).
+   Se reutiliza `credit_note_outside_marks` (`docs/sql/SQL_NC_hechas_en_siigo.sql`); no hay tabla nueva.
+3. **¿Posible en los datos de la clínica?** Sí. El selector de producción está en crédito (§1): toda factura nueva queda
+   `payment_mode = 'credito'`. Medido: ≈ 3 parciales y ≈ 2 totales al mes (`EVIDENCIA_APIS.md` §1.23). `PROTOCOLO_HALLAZGOS.md`
+   §3 clasifica la NC de Provet como **Real**, no como artefacto del demo.
+4. **Radio de daño.** Una marca falsa oculta una devolución que sigue pendiente ante la DIAN (sobredeclaración). Mitigación:
+   lista de marcadas con «Deshacer», auditoría `credit_note.mark_outside` con la persona y número de Siigo opcional. Si la
+   política ve contado donde hay crédito, la marca se ignora y la fila sigue visible (fallo seguro; el servidor sigue dando
+   409 al emitir). Si no se puede leer el modo: 503, nunca «contado». No toca la emisión ni `stamp.send`.
+
+## 12. Tamaños (`wc -l` el 2026-11-21)
+
+| Archivo | Líneas | Regla |
+| :--- | ---: | :--- |
+| `src/mappers/creditNoteQueue.ts` | 244 | No crece (Δ ≤ 0) |
+| `src/components/CreditNoteQueuePanel.tsx` | 156 | No crece (Δ ≤ 0) |
+| `src/mappers/paymentMode.ts` | 158 | No se toca |
+| `src/mappers/creditNoteQueueView.ts` | 137 | Hasta 150 |
+| `src/mappers/creditNoteQueueSummary.ts` | 92 | Hasta 150 |
+| `src/components/CreditNoteQueueRow.tsx` | 88 | Hasta 150 |
+| `src/mappers/creditNoteOutsideMark.ts` | 82 | Hasta 150 |
+| `src/components/CreditNoteOutsideDialog.tsx` | 46 | Hasta 150 |
+| Archivos nuevos (`creditNoteRowPolicy.ts`, `invoicePaymentModes.ts`) | — | < 150 |
+| `src/app/**` | — | Fuera del límite |
+
+## 13. Tabla final de microtareas
+
+Sin SQL a mano en ninguna: `invoices.payment_mode` existe desde `SQL_P4_modo_pago.sql` (2.ª corrida 2026-11-12) y la tabla de
+marcas no cambia (decisión 3: no se guarda nada nuevo).
+
+| Tarea | Qué | Archivos | Tests primero (RED) | Depende de | Modelo | Skill | `/code-review high` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| NP0 | Registrar el plan (estado, decisiones, tabla) y el prefijo NP en la skill | este plan, `.claude/skills/subtarea/SKILL.md`, `docs/PROJECT_STATE.md` | — | — | Haiku | — | No |
+| NP1 | Mapper puro `creditNoteRowPolicy.ts`: (estado, modo de la factura, marca) → emitir / anular / «Ya la hice en Siigo» / etiqueta / nota. Toda la tabla §2.2 con las decisiones de §10 | `src/mappers/creditNoteRowPolicy.ts` (nuevo) | `src/test/creditNoteRowPolicy.test.ts`: tabla §2.2 completa; contrato con `creditModeBlock` (solo `contado` emite) | NP0 | Opus | `/subtarea NP1` | Sí |
+| NP2 | Servidor: la cola lee `invoices.payment_mode` en una consulta (`invoice_id = ANY($1)`); si falla, 503 en español. Cada fila lleva `invoicePaymentMode`; la marca se aplica según NP1; `meta` lleva el modo actual del selector; el esquema Zod estricto suma los campos | `src/services/invoicePaymentModes.ts` (nuevo), `src/app/api/credit-note-queue/route.ts`, `creditNoteQueue.ts` (Δ ≤ 0), `creditNoteQueueView.ts` | Marca en crédito/`ready` y crédito/`full_reversal` cierra la fila; marca en contado/`ready` se ignora; modo `NULL` o sin fila permite cerrar (decisión 2); lectura caída ⇒ 503, nunca «contado»; esquema de la respuesta | NP1 | Opus | `/subtarea NP2` | Sí |
+| NP3 | Fila: la política sale de `item`, no de `ctx.creditBlock` (se quita de `CreditNoteRowContext` y de `page.tsx`: cierra H3). Ocultar «Emitir»/«Ir a la factura» en crédito o sin confirmar (decisión 1, 6); «Ya la hice en Siigo» en esas filas | `CreditNoteQueueRow.tsx`, `CreditNoteQueuePanel.tsx` (Δ ≤ 0), `src/app/page.tsx` | Presentación sobre el mapper (sin jsdom): acciones y textos por fila | NP2 | Sonnet | `/subtarea NP3` | No |
+| NP4 | Chips y aviso de modo (H5, H7): chip «N a crédito: hacer en Siigo Nube», «listas» sin las de crédito, aviso de la decisión 5 desde `meta`. Refresco: el de la cola (al abrir, tras escribir, «Actualizar») | `creditNoteQueueSummary.ts`, `CreditNoteQueuePanel.tsx` (Δ ≤ 0) | `creditNoteQueueSummary`: las filas a crédito no cuentan como «listas»; texto del aviso por modo | NP2 | Sonnet | `/subtarea NP4` | No |
+| NP5 | Diálogo «Ya la hice en Siigo» por motivo (`outside_app` / crédito / sin confirmar); nada sobre el recibo (decisión 3); número opcional y destacado (decisión 4) | `CreditNoteOutsideDialog.tsx`, `creditNoteOutsideMark.ts` | Texto por motivo; ninguno menciona el recibo | NP3 | Sonnet | `/subtarea NP5` + `ux-copy` | No |
+| NP6 | `AnnulmentDetectorPanel` coherente con el modo (H8) | `AnnulmentDetectorPanel.tsx` (+ el mapper que use) | En crédito o sin confirmar el texto no dice «desde el historial» | NP2 | Sonnet | `/subtarea NP6` | No |
+| NP7 | Documentos y ayuda coherentes; textos nuevos como `porRevisar` | `src/content/ayuda.ts`, `docs/ayuda/TEXTOS.md`, `docs/ayuda/GUIA_NOTAS_CREDITO.html`, `docs/ayuda/GUIA_CREDITO.md` | Tests existentes de `ayuda` | NP3, NP4, NP5, NP6 | Sonnet | `/subtarea NP7` | No |
+
+Por qué cada modelo (`AGENT_WORKFLOW_RULES.md` §4): NP1 y NP2 deciden qué devolución puede salir de la alerta ante la DIAN
+(autorización) y NP2 cambia el contrato de la API: **Opus**. NP3–NP6 son UI y textos sobre una lógica ya probada: **Sonnet**.
+NP7 son más de 1–3 líneas en cuatro documentos con términos aprobados: **Sonnet**, no Haiku. NP0 es solo documentación: **Haiku**.
+
+## 14. Estado de ejecución
+
+| Tarea | Estado | Fecha | Commit |
+| :--- | :--- | :--- | :--- |
+| NP0 | ✅ | 2026-11-21 | `caff5a2` |
+| NP1 | ✅ | 2026-11-21 | `b0850ef` |
+| NP2 | ✅ | 2026-11-21 | `7a79a4a` |
+| NP3 | ✅ | 2026-11-21 | `4cbd943` |
+| NP4 | ✅ | 2026-11-21 | `16b6a7d` |
+| NP5 | ✅ (textos aprobados por Jean el 2026-11-21) | 2026-11-21 | `6404f52` |
+| NP6 | ✅ | 2026-11-21 | `3d0b82a` |
+| NP7 | ✅ (textos aprobados por Jean el 2026-11-21) | 2026-11-21 | `6fec377` |

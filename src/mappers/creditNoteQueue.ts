@@ -15,6 +15,7 @@ import {
 import { analyzeProvetCreditNote, type PartialCreditLine } from "@/mappers/partialCreditNote";
 import { findFullReversalOfInvoice } from "@/mappers/creditNoteReversal";
 import { parseFinalizedAt } from "@/mappers/billingCutoff";
+import { applyRowPolicy, type RowPaymentMode } from "@/mappers/creditNoteRowPolicy";
 
 /**
  * C-19 — the credit-note queue: every Provet credit note that still needs a
@@ -68,8 +69,10 @@ export interface CreditNoteQueueItem {
   detectedAt: string | null;
   /** #5 — the original invoice's `invoice_date` as an ISO instant; `null` when unresolved or unreadable. Display only. */
   originalDate?: string | null;
-  /** «Ya la hice en Siigo»: a person marked this `outside_app` row. It stays in the response (to undo it) but is no longer pending. */
+  /** «Ya la hice en Siigo» closed this row (`applyRowPolicy`). It stays in the response (to undo it) but is no longer pending. */
   outsideMarked?: boolean;
+  /** NP2 — `invoices.payment_mode` of its invoice as the server read it; `null` where the mode does not apply. */
+  invoicePaymentMode: RowPaymentMode | null;
   /** Business days since `detectedAt`; `null` when the date is unknown. */
   businessDaysPending: number | null;
   alert: CreditNoteAlert;
@@ -104,12 +107,10 @@ export interface CreditNoteQueueInput {
   billingStart?: Date | null;
   /** Business days after which a pending credit note turns `overdue`. */
   alertBusinessDays: number;
-  /**
-   * #2 — Provet credit-note ids a person marked «Ya la hice en Siigo». It only flags `outside_app` rows (the ones the
-   * app can never emit) as `outsideMarked`; on any other state a mark is ignored, so it can never touch something the
-   * app should handle.
-   */
+  /** #2 — ids marked «Ya la hice en Siigo»; `applyRowPolicy` (NP1) decides if a mark closes a row (never one the app emits). */
   outsideMarkedIds?: readonly string[];
+  /** NP2 — raw `invoices.payment_mode` by Siigo invoice id, as the server read it. A missing id is `unknown`. */
+  invoicePaymentModes: ReadonlyMap<string, unknown>;
 }
 
 export { businessDaysElapsed };
@@ -177,7 +178,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       alert: (businessDaysPending === null || businessDaysPending >= input.alertBusinessDays ? "overdue" : "pending") as CreditNoteAlert,
     };
     const push = (state: CreditNoteQueueState, message: string, extra: Partial<CreditNoteQueueItem> = {}) =>
-      items.push({ ...base, state, message, ...extra });
+      items.push(applyRowPolicy({ ...base, state, message, ...extra }, outsideMarked, input.invoicePaymentModes));
 
     if (claim?.status === "pending") {
       push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise al área que corresponde (Ajustes → Emisiones bloqueadas).");
@@ -202,7 +203,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
     }
     if (!invoiceClaim) {
       if (isInvoicedBeforeAppStart([resolved.original], input.billingStart)) {
-        push("outside_app", outsideAppMessage(resolved), outsideMarked.has(provetCreditNoteId) ? { outsideMarked: true } : {});
+        push("outside_app", outsideAppMessage(resolved));
       } else push("needs_invoice", `Facture primero ${originLabel(resolved)}.`);
       continue;
     }
@@ -211,11 +212,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (analysis.kind === "full") {
-      push(
-        "full_reversal",
-        "Anule la factura desde el historial.",
-        { siigoInvoiceId: invoiceClaim.invoiceId },
-      );
+      push("full_reversal", "Anule la factura desde el historial.", { siigoInvoiceId: invoiceClaim.invoiceId });
       continue;
     }
     push("ready", "Lista para emitir.", {

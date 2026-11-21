@@ -3,7 +3,7 @@
 import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, RefreshCw } from "lucide-react";
-import { parseAnnulmentDetectorResponse, formatDetectedAge, type AnnulmentCandidateWire } from "@/mappers/annulmentDetectorAdmin";
+import { parseAnnulmentDetectorResponse, formatDetectedAge, annulmentCandidateView, type AnnulmentCandidateWire } from "@/mappers/annulmentDetectorAdmin";
 import { apiRequest } from "@/services/apiClient";
 import { documentRefTitle } from "@/mappers/documentNumberView";
 import { Alert } from "@/components/ui/Alert";
@@ -137,16 +137,14 @@ export function AnnulmentDetectorPanel() {
                 detail="· la factura sigue vigente aquí"
                 end={
                   <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>
-                    Falta anular
+                    {annulmentCandidateView(c).badge}
                   </Badge>
                 }
               />
               <PanelMeta>
                 Provet registró la devolución #{c.provetCreditNoteId} · detectada {formatDetectedAge(c.detectedAt)}
               </PanelMeta>
-              <WhatToDo>
-                anúlela desde el historial (botón «Anular»). Si ya la anuló en Siigo Nube, el aviso se va solo en la próxima revisión.
-              </WhatToDo>
+              <WhatToDo>{annulmentCandidateView(c).whatToDo}</WhatToDo>
             </PanelItem>
           ))}
         </PanelList>

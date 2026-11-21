@@ -34,6 +34,7 @@ function input(over: Partial<CreditNoteQueueInput> = {}): CreditNoteQueueInput {
     now: new Date("2026-09-22T17:00:00Z"), // Tuesday
     windowStart: new Date("2026-08-23T00:00:00Z"),
     alertBusinessDays: 3,
+    invoicePaymentModes: new Map([["GUID-50", "contado"]]),
     ...over,
   };
 }
@@ -141,6 +142,39 @@ describe("buildCreditNoteQueue — states", () => {
       const nc2 = inv({ ...nc(-100), id: 61, url: `${B}/invoice/61/`, invoice_date: "2026-09-21T15:00:00Z" });
       const q = buildCreditNoteQueue(input({ ...base, invoices: [before, nc(-100), nc2], rows: [...PARTIAL_ROWS, row({ url: `${B}/invoicerow/611/`, invoice: `${B}/invoice/61/`, item: `${B}/item/99/`, quantity: -1, sum_total: -100, credited_invoicerow: `${B}/invoicerow/501/` })], outsideMarkedIds: ["60"], billingStart: new Date("2026-09-10T00:00:00Z") }));
       expect(q.map((i) => [i.provetCreditNoteId, Boolean(i.outsideMarked)])).toEqual([["61", false], ["60", true]]);
+    });
+  });
+
+  describe("NP2 — el modo guardado de la factura decide si la marca cierra la fila", () => {
+    const marked = { outsideMarkedIds: ["60"] };
+    const credito = { invoicePaymentModes: new Map<string, unknown>([["GUID-50", "credito"]]) };
+    const full = { invoices: [ORIGINAL, nc(-300)], rows: FULL_ROWS };
+    it("crédito/ready y crédito/full_reversal marcadas → outsideMarked, con el modo en la fila", () => {
+      expect(only(input({ ...credito, ...marked }))).toMatchObject({ state: "ready", invoicePaymentMode: "credito", outsideMarked: true });
+      expect(only(input({ ...credito, ...marked, ...full }))).toMatchObject({ state: "full_reversal", invoicePaymentMode: "credito", outsideMarked: true });
+    });
+    it("crédito sin marca → sigue pendiente", () => {
+      expect(only(input(credito)).outsideMarked).toBeUndefined();
+    });
+    it("contado/ready y contado/full_reversal marcadas → la marca se ignora", () => {
+      expect(only(input(marked))).toMatchObject({ state: "ready", invoicePaymentMode: "contado" });
+      expect(only(input(marked)).outsideMarked).toBeUndefined();
+      expect(only(input({ ...marked, ...full })).outsideMarked).toBeUndefined();
+    });
+    it("modo NULL, fuera del enum o sin fila en invoices → «unknown» y la marca cierra (decisión 2)", () => {
+      for (const modes of [new Map([["GUID-50", null]]), new Map([["GUID-50", "CONTADO"]]), new Map<string, unknown>()]) {
+        expect(only(input({ invoicePaymentModes: modes, ...marked }))).toMatchObject({ invoicePaymentMode: "unknown", outsideMarked: true });
+      }
+    });
+    it("una reclamación emitida sin invoice_id → «unknown», nunca contado", () => {
+      const claim = { invoiceClaims: [{ consultationId: KEY, status: "emitted", invoiceId: null }] };
+      expect(only(input(claim)).invoicePaymentMode).toBe("unknown");
+    });
+    it("estados donde el modo no aplica → invoicePaymentMode null y la marca se ignora", () => {
+      const pending = only(input({ ...credito, ...marked, creditNoteClaims: [{ provetCreditNoteId: "60", status: "pending", lastError: null }] }));
+      expect(pending).toMatchObject({ state: "in_progress", invoicePaymentMode: null });
+      expect(pending.outsideMarked).toBeUndefined();
+      expect(only(input({ ...credito, ...marked, invoiceClaims: [] }))).toMatchObject({ state: "needs_invoice", invoicePaymentMode: null });
     });
   });
 
