@@ -1877,6 +1877,13 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V5.2 ✅ (2026-11-21) — vistas de «Otras»: sin Finalizada, sin Estado, sin botones; solo el ojo
+- `QueueTable.tsx` (nuevo, 122): la tabla de escritorio sale de `ConsultationQueue.tsx`. `compact` = vista de «Otras» (Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas): sin columnas Finalizada y Estado, sin botones, solo el ojo. En «Todas» la fila que no es de «Listas por facturar» (`isListRow`) lleva solo el ojo y deja Finalizada y Estado vacíos; las de «Listas» conservan botones y no llevan ojo. `queueDates.ts` (nuevo, 18) recibe `formatQueueDate`, `finalizedDate` y `effectiveDate`; `ConsultationQueue.tsx` los reexporta (importadores y tests sin cambios). La lista móvil (solo consulta) no cambia.
+- **Refresco:** sin dato nuevo en pantalla; lo mismo que la cola (sondeo de 20 s y `queue-state`).
+- Tests: `QueueTable.otras.test.ts` (6; RED confirmado: módulo inexistente). El motivo y la fecha de finalización en el ojo: V5.2b.
+- Gates: `tsc` ✔, `vitest` 6802 ✔ (236 `.pg` omitidos), `next build` ✔. `wc -l`: `ConsultationQueue.tsx` 401→298 (delta −103); nuevos `QueueTable.tsx` 122, `queueDates.ts` 18. Sin guard nuevo; la emisión, `src/app/api/**` y el payload no cambian. Playwright no corrido (no es criterio de V5.2).
+- Pendiente: V5.2b (motivo, fecha y «Volver a la lista» en el ojo; hoy el motivo de una fila de «Otras» solo se ve ahí tras V5.2b, así que **no mergear V5.2 sin V5.2b**), V5.3 (ayuda).
+
 #### V5.1 ✅ (2026-11-21) — barra de la cola: fijos y menú «Otras»
 - `queueFilters.ts`: filtro nuevo `discarded` («Descartadas», estado `DESCARTADA`); una descartada sale de Listas, Sin finalizar, Sin cobro, Falta mapear y Ya facturadas en Siigo y solo cuenta en «Descartadas» (conteos disjuntos; «Todas» no oculta nada). «Listas para facturar» → **«Listas por facturar»** (M-1). `queueFilterGroups.ts`: fijos = Listas · Falta mapear (solo con filas) · Todas; menú «Otras» = Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas (cada una solo con filas o si es la elegida), con su línea explicativa. Vacío de «Descartadas» y subtítulo en `QueueEmptyState.tsx` / `ConsultationQueue.tsx`.
 - Tests: `queueFilterGroups.test.ts`, `QueueFilterBar.test.ts`, `ConsultationQueue.test.ts` (bloque V5.1: disjunción de conteos, pendiente descartada), `QueueEmptyState.test.ts`. RED confirmado (20 fallos) antes del código.
@@ -2161,6 +2168,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V5.2 ✅ (2026-11-21)
+- Las vistas de «Otras» sin Finalizada, Estado ni botones (solo el ojo); la tabla sale a `QueueTable.tsx` (`ConsultationQueue.tsx` 401→298). Gates: `tsc`, `vitest` 6802 ✔, `next build`. Siguiente: **V5.2b (Sonnet)**; no mergear V5.2 sin V5.2b (el motivo pasa al ojo).
 ### Plan V · V5.1 ✅ (2026-11-21)
 - Fijos Listas por facturar · Falta mapear · Todas; «Otras» = Sin finalizar, Ya facturadas en Siigo, Anterior al inicio, Sin cobro, Descartadas (nuevo filtro `discarded`). Gates: `tsc`, `vitest` 6796 ✔, `next build`. Siguiente: V5.2 (Sonnet, requiere mockup 24 ya aprobado).
 ### Plan V · V4.3 ✅ (2026-11-21)

@@ -1,22 +1,20 @@
 "use client";
 
 import { formatListTime } from "@/hooks/queueConnectionNotice";
-import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { externalPairNotes } from "@/mappers/externalMatchView";
-import { QueueViewButton } from "./QueueViewButton";
-import { QueueDocLabel, QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
-import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
+import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
+import { DateCell, QueueTable, type QueueSortColumn } from "./QueueTable";
+import { effectiveDate, finalizedDate, formatQueueDate } from "@/mappers/queueDates";
+import { MENU_FILTERS } from "@/mappers/queueFilterGroups";
+import { directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
-import { AyudaGlobo } from "@/components/AyudaGlobo";
 import { QueueFilterBar } from "@/components/QueueFilterBar";
 import { QueueEmpty } from "@/components/QueueEmptyState";
-import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
@@ -24,7 +22,7 @@ import { displayName } from "@/mappers/displayName";
 import { documentNumberLabel, matchesDocumentSearch } from "@/mappers/documentNumberView";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, rowHasActions, type QueueFilter } from "@/mappers/queueFilters";
+import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -62,24 +60,10 @@ export { QUEUE_FILTER_OPTIONS, countByQueueFilter, filterByQueueFilter, isOutsid
 
 export { UNVERIFIED_ROW_TITLE } from "./QueueRowActions";
 
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"] as const;
+type SortColumn = QueueSortColumn;
 
-/** «18 oct 2026» y «10:12» (24 h) en hora de Colombia (UTC-5): día con el mes en letras y el año siempre, para que ninguna fecha se preste a dudas; la hora va aparte. */
-export function formatQueueDate(value: Date): { day: string; time: string } {
-  const parts = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Bogota" }).formatToParts(new Date(value));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return { day: `${Number(get("day"))} ${MONTHS[Number(get("month")) - 1] ?? ""} ${get("year")}`, time: `${get("hour")}:${get("minute")}` };
-}
-
-type SortColumn = "id" | "clientName" | "clientDoc" | "patientName" | "total" | "paymentMethod" | "createdAt" | "finalizedAt";
-
-/** Cuándo Provet finalizó la factura (la fecha que usa la regla del corte), o `null` si la consulta sigue abierta o Provet no dio un instante legible. */
-export function finalizedDate(row: ConsultationQueueRow): Date | null {
-  const ms = row.provetStatus === "closed" && row.finalizedAt ? Date.parse(row.finalizedAt) : NaN;
-  return Number.isFinite(ms) ? new Date(ms) : null;
-}
-/** Fecha con la que se ordena y se resume una fila: la finalización y, si no la tiene, la creación. */
-export const effectiveDate = (row: ConsultationQueueRow): Date => finalizedDate(row) ?? new Date(row.createdAt);
+export { effectiveDate, finalizedDate, formatQueueDate };
+export { DateCell };
 
 /** Orden por defecto: lo finalizado más recientemente arriba. Antes dependía del orden en que Provet entrega las filas. */
 export const DEFAULT_QUEUE_SORT: SortState<SortColumn> = { column: "finalizedAt", direction: "desc" };
@@ -112,27 +96,6 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
   createdAt: (r) => new Date(r.createdAt),
   finalizedAt: effectiveDate,
 };
-
-const COLUMNS = 9;
-/** Un mismo hueco (12 px a cada lado) entre columnas; la primera y la última columnas quedan a 16 px del borde, como el título de la tarjeta. */
-const TD = "px-3 py-2.5 align-middle";
-/** 13 px, y 14 px desde 1500 px de pantalla. */
-const TEXT_SIZE = "text-[13px] min-[1500px]:text-[14px]";
-const W = { id: "pl-4", total: "pr-5", action: "pr-4" } as const;
-const TH = TH_CLASS.replace("text-[13px]", TEXT_SIZE);
-/** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
-const LG_ONLY = "hidden lg:table-cell";
-const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
-/** Documento en su propia columna desde 1280 px; antes va bajo el nombre. Creada solo desde 1500 px (la finalización es la que importa para facturar). */
-const XL_ONLY = "hidden xl:table-cell";
-const WIDE_ONLY = "hidden min-[1500px]:table-cell";
-
-/** «21 oct 2026 · 16:20» en una sola línea, o «—» cuando no hay fecha. */
-export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet" }: { date: Date | null; missingTitle?: string }) {
-  if (!date) return <span className="text-muted" title={missingTitle}>—</span>;
-  const d = formatQueueDate(date);
-  return <>{d.day}<span className="text-muted"> · {d.time}</span></>;
-}
 
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
@@ -313,76 +276,10 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             })}
           </ul>
         ) : (
-        <table className={`w-full border-collapse ${TEXT_SIZE}`}>
-          <thead className={THEAD_CLASS}>
-            <tr className={THEAD_ROW_CLASS}>
-              <SortableHeader label="Factura" column="id" sort={sort} onSort={handleSort} className={`${TH} ${W.id}`} />
-              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={handleSort} align="center" className={`${TH} ${XL_ONLY} text-center`} />
-              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
-              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right ${W.total}`} align="right" />
-              {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />}
-              <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={handleSort} align="center" className={`${TH} ${WIDE_ONLY} text-center`} />
-              <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={handleSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />
-              <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>
-              <th className={`${TH} ${W.action}`}><span className="sr-only">Acción</span></th>
-            </tr>
-          </thead>
-          {loadingEmpty ? (
-            <TableSkeleton rows={10} columns={COLUMNS} label="Cargando consultas desde Provet…" />
-          ) : (
-          <tbody>
-            {pagedRows.map((row) => {
-              const date = formatQueueDate(effectiveDate(row));
-              const reading = direct?.readings.get(row.id);
-              const busy = direct && direct.state.phase !== "idle" && direct.state.id === row.id;
-              return (
-                <Fragment key={row.id}>
-                <tr className={`group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover${busy ? " bg-row-hover" : ""}`}>
-                  <td className={`${TD} ${W.id} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
-                    <QueueDocLabel row={row} />
-                    <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
-                  </td>
-                  <td className={TD}>
-                    <div className="line-clamp-2 break-words text-slate-text" title={row.clientName}>
-                      {displayName(row.clientName)}
-                    </div>
-                    <div className="max-w-[220px] truncate text-xs text-muted xl:hidden" title={row.clientDoc}>
-                      {row.clientDoc}
-                    </div>
-                    <div className={`${BELOW_LG_NOTE} line-clamp-2 break-words`} title={row.patientName}>{displayName(row.patientName)}</div>
-                  </td>
-                  <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-center tabular-nums text-slate-text`}>{row.clientDoc}</td>
-                  <td className={`${TD} ${LG_ONLY} text-slate-text`}>
-                    <div className="line-clamp-2 break-words" title={row.patientName}>{displayName(row.patientName)}</div>
-                  </td>
-                  <td className={`${TD} ${W.total} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
-                    <QueueTotalContent row={row} />
-                    {showPayment && <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>}
-                  </td>
-                  {showPayment && (
-                    <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}>
-                      {row.paymentMethod}
-                    </td>
-                  )}
-                  <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
-                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>
-                  <td className={TD}>
-                    <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
-                  </td>
-                  <td className={`${TD} ${W.action} text-center`}>
-                    {rowHasActions(row)
-                      ? <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} dismiss />
-                      : <QueueViewButton id={row.id} onView={setViewId} />}
-                  </td>
-                </tr>
-                {busy && direct.state.phase === "confirming" && reading && <DirectConfirmStrip summary={reading.summary} colSpan={COLUMNS} />}
-                </Fragment>
-              );
-            })}
-          </tbody>
-          )}
-        </table>
+        <QueueTable
+          rows={pagedRows} compact={(MENU_FILTERS as readonly string[]).includes(queueFilter)} sort={sort} onSort={handleSort} showPayment={showPayment}
+          pairNotes={pairNotes} unmappedByRow={unmappedByRow} isAdmin={isAdmin} onReview={openDrawer} onView={setViewId} direct={direct} disableActions={disableActions} loading={loadingEmpty}
+        />
         )}
         {showEmpty && <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
       </div>
