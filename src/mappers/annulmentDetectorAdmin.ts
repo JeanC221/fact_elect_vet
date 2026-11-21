@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { formatClaimAge } from "@/mappers/invoiceClaimsAdmin";
+import { creditModeBlockView } from "@/mappers/creditModeView";
 
 /**
  * Pure layer behind the admin "Anulaciones sin reconciliar" panel (H-14) —
@@ -20,6 +21,8 @@ export const annulmentCandidateWireSchema = z.object({
   localInvoiceId: z.string().min(1),
   provetCreditNoteId: z.string().min(1),
   detectedAt: z.string().nullable(),
+  /** NP6 — stored mode of the local invoice (`invoices.payment_mode`, normalized by the server). Required: absent ⇒ unreadable. */
+  invoicePaymentMode: z.enum(["contado", "credito", "unknown"]),
 });
 
 export const annulmentDetectorResponseSchema = z.object({
@@ -60,4 +63,20 @@ export function parseAnnulmentDetectorResponse(raw: unknown): ParsedAnnulmentDet
 export function formatDetectedAge(detectedAt: string | null, now: Date = new Date()): string {
   if (detectedAt === null) return "fecha desconocida";
   return formatClaimAge(detectedAt, now);
+}
+
+/**
+ * Plan NP · NP6 (H8) — badge and «Qué hacer» of one candidate, from ITS invoice's stored mode. Only `contado` is annulled
+ * from the Historial; `credito` and `unknown` are annulled in Siigo Nube (the server answers 409 `credit_mode_invoice`),
+ * so their text never sends anyone to the «Anular» button. Reuses the approved texts of `creditModeView.ts`.
+ */
+export function annulmentCandidateView(c: Pick<AnnulmentCandidateWire, "invoicePaymentMode">): { badge: string; whatToDo: string } {
+  const block = creditModeBlockView(c.invoicePaymentMode === "unknown" ? null : c.invoicePaymentMode);
+  if (!block) {
+    return {
+      badge: "Falta anular",
+      whatToDo: "anúlela desde el historial (botón «Anular»). Si ya la anuló en Siigo Nube, el aviso se va solo en la próxima revisión.",
+    };
+  }
+  return { badge: block.label, whatToDo: block.annulShort };
 }

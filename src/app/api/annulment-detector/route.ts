@@ -7,6 +7,7 @@ import { detectUnreconciledAnnulments, type LocalInvoiceStatusLookup } from "@/m
 import { requireAdmin } from "@/services/routeGuard";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
+import { normalizeInvoicePaymentMode } from "@/mappers/creditNoteRowPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -28,13 +29,16 @@ export const dynamic = "force-dynamic";
  * The local-invoices read is intentionally minimal — three columns, not the
  * full `InvoiceHistoryEntry` shape `/api/invoice-history` returns — because
  * `detectUnreconciledAnnulments` only ever looks at `consultationId`,
- * `invoiceId` and `status`.
+ * `invoiceId` and `status`; `payment_mode` (Plan NP · NP6) only tells the
+ * panel whether the annulment is done in the app or in Siigo Nube.
  */
 
 interface LocalInvoiceRow {
   consultation_id: string;
   invoice_id: string;
   status: string;
+  /** NP6 — read in the same query; a failure is already the 503 below, never «contado». */
+  payment_mode: unknown;
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -43,16 +47,18 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   let localInvoices: LocalInvoiceStatusLookup[];
   let handledByPartialFlow: Set<string>;
+  let paymentModes: Map<string, unknown>;
   try {
     const pool = getPool();
     const result = await pool.query<LocalInvoiceRow>(
-      "SELECT consultation_id, invoice_id, status FROM invoices",
+      "SELECT consultation_id, invoice_id, status, payment_mode FROM invoices",
     );
     localInvoices = result.rows.map((r) => ({
       consultationId: r.consultation_id,
       invoiceId: r.invoice_id,
       status: r.status,
     }));
+    paymentModes = new Map(result.rows.map((r) => [r.invoice_id, r.payment_mode]));
     // C-19 — any claim (resolved or in flight) means the partial flow owns it.
     handledByPartialFlow = new Set((await listCreditNoteClaims()).map((c) => c.provetCreditNoteId));
   } catch (err) {
@@ -62,7 +68,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const token = await getProvetAccessToken();
     const creditNotes = await fetchCreditNotesInProvet(token);
-    const candidates = detectUnreconciledAnnulments(creditNotes, localInvoices, handledByPartialFlow);
+    const candidates = detectUnreconciledAnnulments(creditNotes, localInvoices, handledByPartialFlow).map((c) => ({
+      ...c,
+      invoicePaymentMode: normalizeInvoicePaymentMode(paymentModes.get(c.localInvoiceId)),
+    }));
     return NextResponse.json({
       candidates,
       count: candidates.length,
