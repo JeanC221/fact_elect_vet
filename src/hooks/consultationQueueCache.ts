@@ -265,7 +265,7 @@ export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined
       severity: "warning",
       message:
         `Provet no devolvió consultas de los últimos ${meta.syncWindowDays} días. ` +
-        "Si esperaba ver consultas, avise a administración.",
+        "Si esperaba ver consultas, avise al área que corresponde.",
     };
   }
   return {

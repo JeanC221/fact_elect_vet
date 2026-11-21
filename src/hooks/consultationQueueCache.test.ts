@@ -208,7 +208,7 @@ describe("empty-queue diagnosis", () => {
 
   it("M-21: sin jerga (ventana de sincronización / credenciales) y manda a administración", () => {
     const n = diagnoseEmptyQueue(0, { provetConsultations: 0, syncWindowDays: 7 });
-    expect(n!.message).toBe("Provet no devolvió consultas de los últimos 7 días. Si esperaba ver consultas, avise a administración.");
+    expect(n!.message).toBe("Provet no devolvió consultas de los últimos 7 días. Si esperaba ver consultas, avise al área que corresponde.");
   });
 
   it("distinguishes 'Provet returned consultations but none are billable' from 'Provet returned nothing'", () => {

@@ -44,7 +44,7 @@ export function AyudaNoDisponible({ pendienteMotivo }: { pendienteMotivo?: strin
     <div className="rounded-md border border-dashed border-input-border px-3 py-2.5 text-[13px] text-slate-text">
       <p className="font-semibold">{pendienteMotivo ? AYUDA_PENDIENTE : TEXTO_EN_REVISION}</p>
       <p className="mt-0.5 text-muted">
-        {pendienteMotivo ?? "Este texto todavía no está aprobado. Si tiene dudas, pregunte a administración."}
+        {pendienteMotivo ?? "Este texto todavía no está aprobado. Si tiene dudas, pregunte al área que corresponde."}
       </p>
     </div>
   );

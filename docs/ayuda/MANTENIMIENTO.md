@@ -20,7 +20,7 @@ Regla: la ayuda se edita **en el mismo PR** que el cambio de la app que la desac
 | Catálogo: botones, «Código de respaldo», «Guardar» | Pantalla «catalogo» y glosario | Parcial |
 | Un panel de administración nuevo o renombrado (`settings/tools/page.tsx`; el menú: `mappers/settingsNav.ts`) | Pantalla «paneles» | Parcial |
 | Duración de sesión (8 h, `sessionCookies.ts`), 10 caracteres de contraseña, pausa de login | Pantalla «entrar» | No |
-| Quién ve qué (`proxy.ts`, `routeAuthz.ts`) | Cualquier texto que diga «avise a administración» | No |
+| Quién ve qué (`proxy.ts`, `routeAuthz.ts`) | Cualquier texto que diga «avise al área que corresponde» | No |
 | Se decide pagos/formas de pago (C1/C2) | Escribir la pantalla «pagos» y pasarla a `"aprobado"` | `pendientesDeRevision()` la lista |
 | Pantalla nueva | Entrada en `PANTALLAS`, `<AyudaBoton pantalla="id" />` en su cabecera y fila en esta tabla | Sí (cada pantalla debe tener su botón montado) |
 

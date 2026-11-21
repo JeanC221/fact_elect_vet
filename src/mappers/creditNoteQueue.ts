@@ -180,7 +180,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       items.push({ ...base, state, message, ...extra });
 
     if (claim?.status === "pending") {
-      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise a administración (Ajustes → Emisiones bloqueadas).");
+      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise al área que corresponde (Ajustes → Emisiones bloqueadas).");
       continue;
     }
     if (claim?.status === "unknown" && claim.siigoCreditNoteId) {
@@ -189,7 +189,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (claim?.status === "unknown") {
-      push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y avise a administración (Ajustes → Emisiones bloqueadas).`);
+      push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y avise al área que corresponde (Ajustes → Emisiones bloqueadas).`);
       continue;
     }
     if (claim?.status === "rejected") {

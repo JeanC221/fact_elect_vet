@@ -91,7 +91,7 @@ describe("InvoiceHistory — estado de la DIAN (H-04)", () => {
   });
   it("más de 72 h: dice que la app dejó de preguntar y qué hacer", () => {
     render([entry("W", { status: "Draft", stampRequested: true, documentKind: "invoice", emittedAt: new Date("2026-10-01T10:00:00Z") })], { now: new Date("2026-10-06T10:00:00Z") });
-    expect(stateOf("W")).toContain("La app dejó de preguntar: revise la factura en Siigo Nube con contaduría");
+    expect(stateOf("W")).toContain("La app dejó de preguntar: revise la factura en Siigo Nube con el área que corresponde");
   });
   it("«Rechazada»: abierta no repite el mensaje en la línea; al ocultarla queda el principio del mensaje", () => {
     render([rejected("R")]);
@@ -178,12 +178,12 @@ describe("InvoiceHistory — «Anular» apagado: una línea y el detalle al pasa
   it("a crédito: texto corto visible y el texto completo en el título", () => {
     render([entry("F", { documentKind: "invoice", paymentMode: "credito" })]);
     const note = host.querySelector('[data-testid="annul-blocked-note"]')!;
-    expect(note.textContent).toBe("A crédito: anúlela en Siigo Nube con contaduría.");
+    expect(note.textContent).toBe("A crédito: anúlela en Siigo Nube con el área que corresponde.");
     expect(note.getAttribute("title")).toContain("tiene (o tendrá) un recibo de abono en Siigo");
   });
   it("forma de pago sin confirmar: texto corto propio", () => {
     render([entry("F", { documentKind: "invoice" })]);
-    expect(host.querySelector('[data-testid="annul-blocked-note"]')!.textContent).toBe("Forma de pago sin confirmar: anúlela en Siigo Nube con contaduría.");
+    expect(host.querySelector('[data-testid="annul-blocked-note"]')!.textContent).toBe("Forma de pago sin confirmar: anúlela en Siigo Nube con el área que corresponde.");
   });
 });
 

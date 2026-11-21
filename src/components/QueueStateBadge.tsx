@@ -42,7 +42,7 @@ function sinceNote(queueState: QueueStateWire): string | null {
   return at ? `desde las ${at}` : null;
 }
 
-const ASK_ADMIN = "Avise a administración";
+const ASK_ADMIN = "Avise al área que corresponde";
 
 /**
  * The words reception reads for a row's billing state. Pure presentation over the server's `state`/`reason`;

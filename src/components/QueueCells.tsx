@@ -78,7 +78,7 @@ export function QueueStatusContent({ row, isAdmin, unmappedCount, pairNote }: { 
   const mark = openInProvet ? null : externalMarkView(row, pairNote);
   const creditNote = !openInProvet && showsCreditNote(row);
   const unmapped = unmappedCount !== undefined && (
-    <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise a administración para mapearlo antes de facturar.`}>Falta mapear</Badge>
+    <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise al área que corresponde para mapearlo antes de facturar.`}>Falta mapear</Badge>
   );
   const creditBadge = creditNote && (
     <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria.">Nota crédito</Badge>

@@ -294,7 +294,7 @@ describe("Task 6.11 — reconciliation status", () => {
     it("14.20d (AD-03): the stale notice has no «cron», «workflow» or «GitHub»; the scheduled task name is a last line for support", () => {
       const stale = heartbeatNotice(ok(ago(HEARTBEAT_STALE_MS + 60_000)), NOW)?.text ?? "";
       expect(stale).toContain("Revisar ahora en Siigo");
-      expect(stale).toContain("soporte técnico");
+      expect(stale).toContain("área que corresponde");
       for (const t of [stale, heartbeatNotice({ status: "none" }, NOW)?.text, heartbeatNotice({ status: "unreadable" }, NOW)?.text, heartbeatNotice(ok("not a date"), NOW)?.text]) {
         expect(t).not.toMatch(/\bcron\b|workflow|GitHub|reconciliaci/i);
       }

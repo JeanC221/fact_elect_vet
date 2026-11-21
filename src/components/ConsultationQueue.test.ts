@@ -281,7 +281,7 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("Q-05: «Todas» and «Sin finalizar» empty states never claim «Sin consultas pendientes»", () => {
     expect(html([])).not.toContain("Sin consultas pendientes");
     expect(html([], { refreshSeconds: 20 })).toContain("La lista se actualiza sola cada 20 segundos.");
-    expect(html([], { refreshSeconds: 20 })).toContain("avise a administración");
+    expect(html([], { refreshSeconds: 20 })).toContain("avise al área que corresponde");
   });
 
   it("14.6: con aviso de conexión y sin filas, el vacío no dice «todo facturado»", () => {

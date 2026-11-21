@@ -77,7 +77,7 @@ export function classifyQueueFailure(f: QueueFailure): QueueConnectionNotice {
       code: "queue_server_down",
       kind: "server_down",
       message: "El servidor de facturación no responde",
-      detail: "No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise a administración.",
+      detail: "No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise al área que corresponde.",
       severity: "error",
       quickAction: "none",
       retryable: true,

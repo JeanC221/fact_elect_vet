@@ -18,7 +18,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 3. Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.
 4. Una vez al día, mire la pestaña **Notas crédito**.
 
-**Regla de oro:** si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise a administración.
+**Regla de oro:** si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise al área que corresponde.
 
 ---
 
@@ -33,7 +33,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 **Si algo sale mal**
 - Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.
 - En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.
-- Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.
+- Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise al área que corresponde.
 
 *Celular: solo se puede mirar. Para facturar, use un computador.*
 
@@ -51,8 +51,8 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 **Si algo sale mal**
 - El botón está apagado: lea **Para emitir falta:** y pulse lo que indica.
-- Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise a administración.
-- Ve **Sin producto en Siigo**: avise a administración. Recepción no puede arreglarlo.
+- Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise al área que corresponde.
+- Ve **Sin producto en Siigo**: avise al área que corresponde. Recepción no puede arreglarlo.
 
 ---
 
@@ -66,9 +66,9 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 4. Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.
 
 **Si algo sale mal**
-- Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise a administración.
-- Lleva más de 1 hora en **Esperando respuesta**: avise a administración.
-- Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise a administración.
+- Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise al área que corresponde.
+- Lleva más de 1 hora en **Esperando respuesta**: avise al área que corresponde.
+- Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise al área que corresponde.
 
 ---
 
@@ -82,9 +82,9 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 4. Pulse **Anular factura**.
 
 **Si algo sale mal**
-- Dice «No sabemos si la nota crédito se creó»: cierre y espere 1 minuto. A los 5 minutos, avise a administración.
+- Dice «No sabemos si la nota crédito se creó»: cierre y espere 1 minuto. A los 5 minutos, avise al área que corresponde.
 - Mientras la DIAN no acepte la nota crédito, la factura **sigue vigente**.
-- Si la DIAN la rechaza, la factura **no** quedó anulada. Avise a administración.
+- Si la DIAN la rechaza, la factura **no** quedó anulada. Avise al área que corresponde.
 
 *Para devolver solo una parte, no use Anular: use la pestaña **Notas crédito**.*
 
@@ -97,13 +97,13 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 1. Pulse **Actualizar**. La lista no se actualiza sola.
 2. Empiece por las que dicen **Vencida**.
 3. Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.
-4. Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con contaduría. No la emita aquí.
+4. Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el área que corresponde. No la emita aquí.
 5. En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.
 
 **Si algo sale mal**
 - Dice **Es devolución total**: anule la factura desde el **Historial**.
-- Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise a administración.
-- Dice **Rechazada por la DIAN**: avise a administración.
+- Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise al área que corresponde.
+- Dice **Rechazada por la DIAN**: avise al área que corresponde.
 
 ---
 
@@ -116,7 +116,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 3. Al terminar, pulse **Cerrar sesión**.
 
 **Si algo sale mal**
-- No recuerda la contraseña: pida una temporal a administración. No existe «olvidé mi contraseña».
+- No recuerda la contraseña: pida una temporal al área que corresponde. No existe «olvidé mi contraseña».
 - Dice **Entrada en pausa por seguridad**: espere el tiempo indicado. No siga probando.
 - La sesión dura 8 horas. Si termina, pulse **Iniciar sesión**. Las facturas ya emitidas no se pierden.
 
@@ -144,7 +144,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 3. «Todo funciona» quiere decir que ambos responden.
 
 **Si algo sale mal**
-- Provet o Siigo dicen «No responde»: avise a soporte técnico.
+- Provet o Siigo dicen «No responde»: avise al área que corresponde.
 - «DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.
 
 ---
@@ -162,7 +162,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 **Si algo sale mal**
 - Sin fecha, en **Producción** nadie puede facturar.
 - Mover la fecha hacia adelante deja ventas sin emitir fuera de la cola.
-- Para fijarla más de 1 día atrás, avise a soporte técnico.
+- Para fijarla más de 1 día atrás, avise al área que corresponde.
 
 ---
 
@@ -258,7 +258,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Facturada** | La consulta ya tiene factura. No hay nada más que hacer. |
 | **Resultado sin confirmar** | No sabemos si la factura quedó creada. No la repita; la app lo revisa sola. |
 | **Sin verificar** | La app no pudo revisar esta fila. Espere o recargue la página. |
-| **Rechazada por la DIAN** ⚑ | La DIAN no aceptó el documento. No lo emita de nuevo aquí; avise a administración. |
+| **Rechazada por la DIAN** ⚑ | La DIAN no aceptó el documento. No lo emita de nuevo aquí; avise al área que corresponde. |
 | **Estado en la DIAN** ⚑ | Dice si la DIAN ya aceptó el documento. Solo una factura **Aceptada** vale. |
 | **Aceptada** ⚑ | La DIAN la aceptó. Es válida. |
 | **Esperando respuesta** ⚑ | La DIAN aún no contesta. La app vuelve a preguntar sola. |
@@ -274,7 +274,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Sincronizar catálogos** | Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**. |
 | **Emisiones bloqueadas** ⚑ | Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura. |
 | **Puesto** | Cada computador que usa la app a la vez. |
-| **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con contaduría; no la emita aquí. |
+| **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el área que corresponde; no la emita aquí. |
 | **Recargar** ⚑ *(PC3, aprobado)* | Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre. |
 | **Usted la tiene abierta** *(PC7, por revisar)* | Es su propia sesión, abierta en otro computador. Ciérrela allá o siga aquí: si emite desde los dos, solo vale la primera. |
 
@@ -282,7 +282,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 # NO LO SÉ (no se escribió)
 - Cuánto tarda una emisión: el código no fija un máximo, por eso la guía solo dice «Espere a que termine».
-- Por qué umbral de tiempo conviene avisar a soporte técnico cuando Provet o Siigo «No responde»: no hay regla en el código.
+- Por qué umbral de tiempo conviene avisar al área que corresponde cuando Provet o Siigo «No responde»: no hay regla en el código.
 - Si conviene volver a **Pruebas** tras un cambio de modo: no hay regla en el código.
 - Si el trabajo horario de revisión de bloqueos corre en producción.
 - Base legal del plazo de 3 días hábiles (por eso se llama alerta interna).

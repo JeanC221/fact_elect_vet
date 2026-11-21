@@ -9,6 +9,6 @@ describe("F.2 — queueStatusView for FUERA_DE_CORTE", () => {
 
   it("no finalization date: its own label, asks for administration", () => {
     const v = queueStatusView({ state: "FUERA_DE_CORTE", reason: "finalized_at_unknown", message: "x" });
-    expect(v).toMatchObject({ label: "Sin fecha de finalización en Provet", tone: "warn", note: "Avise a administración" });
+    expect(v).toMatchObject({ label: "Sin fecha de finalización en Provet", tone: "warn", note: "Avise al área que corresponde" });
   });
 });

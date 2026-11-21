@@ -89,7 +89,7 @@ export async function submitEmission(
   if (refused) return refused;
   try {
     const payload = buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, settings, target.detail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
-    if (!payload) return notSent("payload_not_built", "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise a administración.", "error", false);
+    if (!payload) return notSent("payload_not_built", "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise al área que corresponde.", "error", false);
     const body = emissionBody(target, values, payload, opts.confirmedExternalMatches);
     const idempotencyKey = deps.newKey();
     const { response, server } = await retryWithBackoff(async () => {

@@ -528,7 +528,7 @@ const EXTERNAL_CHECK_UNAVAILABLE_MESSAGE =
 function externalMatchTooManyMessage(subject: string, count: number): string {
   return (
     `Siigo tiene ${count} facturas del mismo cliente, por el mismo total y de esos días, para ${subject}: ` +
-    "son demasiadas para confirmarlas desde aquí. Revise en Siigo Nube y avise a administración. " +
+    "son demasiadas para confirmarlas desde aquí. Revise en Siigo Nube y avise al área que corresponde. " +
     `No se envió nada a Siigo y la ${heldNoun(subject)} no quedó bloqueada.`
   );
 }
@@ -781,7 +781,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           error: {
             code: "payment_mode_unavailable",
             message:
-              "La forma de pago configurada en Ajustes no es válida o no se pudo leer. Avise a administración. " +
+              "La forma de pago configurada en Ajustes no es válida o no se pudo leer. Avise al área que corresponde. " +
               "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
           },
         },
@@ -1039,7 +1039,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
             ? {
                 code: "settings_missing",
                 message:
-                  "Falta la configuración de la fecha de corte en la base de datos (docs/sql/SQL_F_fecha_corte.sql). Avise a administración. " +
+                  "Falta la configuración de la fecha de corte en la base de datos (docs/sql/SQL_F_fecha_corte.sql). Avise al área que corresponde. " +
                   "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
               }
             : {

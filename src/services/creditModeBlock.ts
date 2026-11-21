@@ -17,9 +17,9 @@ export type CreditModeBlockReason = "credit" | "unknown";
 
 const MESSAGES: Record<CreditModeBlockReason, string> = {
   credit:
-    "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con contaduría. No se envió nada.",
+    "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con el área que corresponde. No se envió nada.",
   unknown:
-    "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con contaduría, o pida a administración reparar el historial. No se envió nada.",
+    "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con el área que corresponde, o pida al área que corresponde reparar el historial. No se envió nada.",
 };
 
 /** The credit note was refused because of the invoice's payment mode (HTTP 409, `code`). */
