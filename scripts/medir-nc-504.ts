@@ -19,7 +19,7 @@
  * PRIVACIDAD: imprime conteos, formas, signos y fechas. Nunca nombres, documentos, correos, teléfonos ni importes.
  * Los ids de factura/NC son internos de Provet (no son el número fiscal) y se imprimen para poder revisar a mano.
  *
- * PRESUPUESTO: tope de 90 llamadas a Provet; /invoice/ admite 60/min, la medición espacia cada llamada ~1,1 s.
+ * PRESUPUESTO: tope de 130 llamadas a Provet; /invoice/ admite 60/min, la medición espacia cada llamada ~1,1 s.
  *
  * Uso (desde la raíz, con credenciales de PRODUCCIÓN de Provet en `.env.local`):
  *   npx tsx --env-file=.env.local scripts/medir-nc-504.ts --nc-dias=365 | Out-File -Encoding utf8 medicion-nc-504.txt
@@ -29,7 +29,7 @@
 export {}; // módulo: sin esto sus constantes chocan con las de otros scripts (tsconfig incluye scripts/)
 
 const TIMEOUT_MS = 30_000;
-const BUDGET = 90;
+const BUDGET = 130;
 const PAGE = 50;
 const NC_PAGES = 8;
 const ROW_PAGES = 6;
@@ -121,20 +121,40 @@ async function getAll(url: string, token: string, maxPages: number): Promise<{ r
   return { rows, truncated: next !== null, status };
 }
 
-/** Filas de varias facturas por `/invoicerow/?invoice__in=`, agrupadas por factura. Cuenta lotes truncados o con error. */
-async function rowsByInvoice(base: string, token: string, ids: string[]): Promise<{ map: Map<string, Rec[]>; bad: number }> {
+/**
+ * Filas de varias facturas por `/invoicerow/?invoice__in=`, agrupadas por factura. Un lote truncado o con error
+ * se relee factura por factura (una factura grande, p. ej. hospitalización, satura el lote). `unread` = ids que
+ * siguen sin lectura completa: el veredicto NO los cubre y el resumen los cuenta.
+ */
+async function rowsByInvoice(base: string, token: string, ids: string[]): Promise<{ map: Map<string, Rec[]>; unread: string[]; retried: number }> {
   const map = new Map<string, Rec[]>();
-  let bad = 0;
-  for (let i = 0; i < ids.length; i += BATCH) {
-    const chunk = ids.slice(i, i + BATCH);
-    const r = await getAll(`${base}/invoicerow/?invoice__in=${chunk.join(",")}&page_size=${PAGE}`, token, ROW_PAGES);
-    if (r.status !== 200 || r.truncated) bad++;
-    for (const row of r.rows) {
+  const unread: string[] = [];
+  let retried = 0;
+  const add = (rows: Rec[]) => {
+    for (const row of rows) {
       const inv = relId(row.invoice);
       if (inv) map.set(inv, [...(map.get(inv) ?? []), row]);
     }
+  };
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const chunk = ids.slice(i, i + BATCH);
+    const r = await getAll(`${base}/invoicerow/?invoice__in=${chunk.join(",")}&page_size=${PAGE}`, token, ROW_PAGES);
+    if (r.status === 200 && !r.truncated) {
+      add(r.rows);
+      continue;
+    }
+    retried++;
+    for (const id of chunk) {
+      if (calls >= BUDGET) {
+        unread.push(id);
+        continue;
+      }
+      const one = await getAll(`${base}/invoicerow/?invoice__in=${id}&page_size=${PAGE}`, token, ROW_PAGES * 2);
+      if (one.status === 200 && !one.truncated) add(one.rows);
+      else unread.push(id);
+    }
   }
-  return { map, bad };
+  return { map, unread, retried };
 }
 
 function arg(name: string): string | undefined {
@@ -167,18 +187,19 @@ async function main() {
   const origIds = [...new Set(pairs.map((p) => p.origId))];
   const orig = await rowsByInvoice(base, token, origIds);
   const withPoints = pairs.filter((p) => (orig.map.get(p.origId) ?? []).some(isPointsName));
-  L(`Originales distintas: ${origIds.length} · lotes de filas truncados o con error: ${orig.bad}`);
+  L(`Originales distintas: ${origIds.length} · lotes releídos factura por factura: ${orig.retried} · originales SIN lectura completa: ${orig.unread.length}${orig.unread.length ? ` (ids ${orig.unread.join(", ")})` : ""}`);
+  if (orig.unread.length) L(`  AVISO: el resultado NO cubre esas ${orig.unread.length} originales (no se sabe si traen el 504).`);
   L(`NC cuya original trae la fila 504: ${withPoints.length}`);
   L("");
   if (withPoints.length === 0) {
-    L("RESULTADO: sin evidencia. Ninguna NC de la ventana acredita una factura con la fila 504.");
+    L(`RESULTADO: sin evidencia. Ninguna de las ${origIds.length - orig.unread.length} originales leídas completas trae la fila 504${orig.unread.length ? `; faltan ${orig.unread.length} sin leer` : ""}.`);
     L("Qué hacer: ampliar --nc-dias; si sigue vacío, la forma sigue sin medir (no se escribe guarda).");
     return;
   }
 
   // 3. Filas de esas NC.
   const ncRows = await rowsByInvoice(base, token, [...new Set(withPoints.map((p) => p.ncId))]);
-  L(`Filas de las NC: lotes truncados o con error: ${ncRows.bad}`);
+  L(`Filas de las NC: lotes releídos ${ncRows.retried} · NC sin lectura completa: ${ncRows.unread.length}${ncRows.unread.length ? ` (ids ${ncRows.unread.join(", ")})` : ""}`);
   L("");
 
   const verdicts: string[] = [];
