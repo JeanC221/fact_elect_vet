@@ -1,9 +1,9 @@
 import { z } from "zod";
+import { documentRefText, normalizeDocumentFilter } from "@/mappers/documentNumberView";
 
 /**
- * Task 3.11 — pure layer behind the admin «Auditoría» panel (same split as
- * `stalePendingAdmin.ts`): parsing, query building and wording live here; the
- * `.tsx` only renders and calls fetch. Mirrors `GET /api/audit-events` (3.10).
+ * Task 3.11 — pure layer behind the admin «Auditoría» panel (same split as `stalePendingAdmin.ts`):
+ * parsing, query building and wording live here; the `.tsx` only renders. Mirrors `GET /api/audit-events` (3.10).
  */
 
 const nullableText = z.string().nullable();
@@ -58,7 +58,7 @@ export function buildAuditQuery(
 ): string {
   const params = new URLSearchParams();
   if (filters.event) params.set("event", filters.event);
-  const consultationId = filters.consultationId?.trim();
+  const consultationId = normalizeDocumentFilter(filters.consultationId ?? "");
   if (consultationId) params.set("consultationId", consultationId);
   if (cursor) params.set("before", cursor);
   const qs = params.toString();
@@ -114,7 +114,7 @@ export function auditOutcomeTone(outcome: string): "accepted" | "rejected" | "dr
 /** One line of context: consultation, document, amount, status, code. */
 export function describeAuditContext(e: AuditEventWire): string {
   return [
-    e.consultationId ? `consulta #${e.consultationId}` : null,
+    e.consultationId ? documentRefText(e.consultationId) : null,
     e.documentId ? `documento ${e.documentId}` : null,
     e.relatedId ? `relacionado ${e.relatedId}` : null,
     e.amountCents !== null ? `$${(e.amountCents / 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })}` : null,
@@ -172,7 +172,7 @@ export function auditActorLabel(role: string): string {
 /** «consulta #48230 · documento … · $ 310.000»: lo que el personal reconoce, sin HTTP ni claves internas. */
 export function describeAuditSubject(e: AuditEventWire): string {
   return [
-    e.consultationId ? `consulta #${e.consultationId}` : null,
+    e.consultationId ? documentRefText(e.consultationId) : null,
     e.documentId ? `documento ${e.documentId}` : null,
     e.relatedId ? `relacionado ${e.relatedId}` : null,
     e.amountCents !== null ? `$ ${(e.amountCents / 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })}` : null,

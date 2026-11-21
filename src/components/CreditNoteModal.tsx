@@ -17,6 +17,8 @@ interface CreditNoteModalProps {
   /** Reintento automático en curso (0 = primer intento). */
   retryAttempt?: number;
   maxRetries?: number;
+  /** V8.6 — tipo de la factura (de la cola en vivo); sin dato no se afirma ninguno. */
+  kind?: "Consulta" | "Venta de mostrador" | null;
   onClose: () => void;
   onConfirm: (reason: AnnulmentReason) => void;
 }
@@ -42,7 +44,7 @@ const KV = "grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[13px]";
  * elegirlo, botón rojo con el verbo exacto, sin atajo de teclado para confirmar (ConfirmDialog). Tras una respuesta
  * perdida o un conflicto solo queda «Entendido, cerrar» (la protección real sigue en el servidor).
  */
-export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, maxRetries = 5, onClose, onConfirm }: CreditNoteModalProps) {
+export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, maxRetries = 5, kind = null, onClose, onConfirm }: CreditNoteModalProps) {
   const [reason, setReason] = useState<AnnulmentReason | "">("");
 
   useEffect(() => {
@@ -104,7 +106,7 @@ export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, ma
       consequence={
         <>
           <b>Esto no se puede deshacer.</b> Se crea una nota crédito por {total} que va a la DIAN y anula esta factura. La
-          consulta vuelve a la cola para facturarla otra vez si hace falta.
+          {kind === "Venta de mostrador" ? "venta" : "consulta"} vuelve a la cola para facturarla otra vez si hace falta.
         </>
       }
       notice={error ? <CreditNoteErrorNotice view={error} /> : undefined}

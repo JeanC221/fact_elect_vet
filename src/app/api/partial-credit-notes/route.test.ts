@@ -12,6 +12,10 @@ vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
   return { ...actual, fetchCreditNotes: vi.fn(), fetchInvoicesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
 });
+vi.mock("@/services/provetInvoiceDetail", async () => {
+  const actual = await vi.importActual<typeof import("@/services/provetInvoiceDetail")>("@/services/provetInvoiceDetail");
+  return { ...actual, fetchInvoicesByIdOneByOne: vi.fn() };
+});
 vi.mock("@/services/siigoAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoAuth")>("@/services/siigoAuth");
   return { ...actual, getSiigoAccessToken: vi.fn() };
@@ -135,6 +139,7 @@ import { POST } from "./route";
 import { CreditModeInvoiceError } from "@/services/creditModeBlock";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError, SiigoResponseUnreadableError, submitCreditNote } from "@/services/siigoApi";
 import {
@@ -151,8 +156,10 @@ import { STAFF_ID, staffRow, staffSessionToken } from "@/test/staffSession";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const B = "https://provet.example/api/0.1";
-const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
-const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true });
+/** V8.4 — the original's invoice number: the key of its `invoice_claims` row (D-1) and of the NC claim. */
+const KEY = "11200000050";
+const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, invoice_number: KEY, total_with_vat: 300, credit_note: false, countersale: false });
+const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true, credit_note_original_invoice: `${B}/invoice/50/`, countersale: false });
 const r = (o: Record<string, unknown>) => provetInvoiceRowRawSchema.parse({ name: "Consulta", quantity: 1, ...o });
 const ROWS = [
   r({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, sum_total: 100 }),
@@ -196,7 +203,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getProvetAccessToken).mockResolvedValue("prov-tok");
   vi.mocked(fetchCreditNotes).mockResolvedValue([NC(-100)]);
-  vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ORIGINAL]);
+  vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([ORIGINAL]);
   vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(PARTIAL_ROWS);
   vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "siigo-tok", partnerId: "P" });
   vi.mocked(acquireCreditNoteClaim).mockResolvedValue(CN_ATTEMPT);
@@ -207,7 +214,7 @@ beforeEach(() => {
   invoicesTable.clear();
   // The original invoice's row, as the emission (task 4.3) stored it.
   invoicesTable.set("GUID-50", {
-    invoice_id: "GUID-50", invoice_number: "FV-2-50", cufe: "CUFE-50", status: "Accepted", consultation_id: "7",
+    invoice_id: "GUID-50", invoice_number: "FV-2-50", cufe: "CUFE-50", status: "Accepted", consultation_id: KEY,
     payment_method: "Tarjeta débito", observations: null, emitted_at: new Date("2026-10-01T15:00:00Z"), patient_name: "Toby",
     form_snapshot: null, created_at: new Date("2026-10-01T15:00:00Z"),
   });
@@ -233,7 +240,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect((await res.json()).id).toBe("NC-S-1");
       expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
-        provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
+        provetCreditNoteId: "60", consultationId: KEY, siigoInvoiceId: "GUID-50", dianReason: 1,
         idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000, actorUserId: FIXTURE_STAFF_IDS.employee,
       });
       expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
@@ -255,6 +262,53 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("fetches rows for the credit note AND the consultation's ordinary invoice", async () => {
       await POST(post(body()));
       expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok", expect.objectContaining({ remainingMs: expect.any(Function) }));
+    });
+
+    /**
+     * V8.4 — the original is the invoice the NC's `credit_note_original_invoice`
+     * names (read by id), and the claim is keyed by ITS number (D-1), the key of
+     * its `invoice_claims` row since V2.3 — never by a consultation id.
+     */
+    it("V8.4 — reads the original by the NC's link and claims by its invoice number, not by consultation", async () => {
+      await POST(post(body()));
+      expect(fetchInvoicesByIdOneByOne).toHaveBeenCalledWith(["50"], "prov-tok", expect.objectContaining({ remainingMs: expect.any(Function) }));
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+      expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: KEY }));
+    });
+
+    it("V8.4 — a counter-sale NC (no original_consultation, H-14) emits: claim and history carry the sale's number", async () => {
+      const SALE_KEY = "11200000051";
+      const sale = provetInvoiceRawSchema.parse({ ...ORIGINAL, consultation: null, countersale: true, invoice_number: SALE_KEY });
+      vi.mocked(fetchCreditNotes).mockResolvedValue([provetInvoiceRawSchema.parse({ ...NC(-100), original_consultation: null })]);
+      vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale]);
+      const res = await POST(post(body()));
+      expect(res.status).toBe(200);
+      expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: SALE_KEY, amountCents: 10000, invoiceTotalCents: 30000 }));
+      // The audit's consultation_id is this history entry's (`describePartialCreditNoteEmit`).
+      expect((await res.json()).history.entry.consultationId).toBe(SALE_KEY);
+    });
+
+    it("V8.4 — a link with a non-numeric id → 409 credit_note_invalid (the NC's defect, not a Provet outage)", async () => {
+      vi.mocked(fetchInvoicesByIdOneByOne).mockRejectedValue(new ProvetApiError("invalid_invoice_id", "El id de factura de Provet «X» no es numérico; no se consultó."));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatchObject({ code: "credit_note_invalid", message: expect.stringMatching(/^NC Provet #60: .*Revísela en Provet\.$/) });
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("V8.4 — an NC whose original is another NC (Q7) or was not found → 409 credit_note_invalid, nothing claimed", async () => {
+      for (const originals of [[provetInvoiceRawSchema.parse({ ...NC(-100), id: 50, url: `${B}/invoice/50/` })], []]) {
+        vi.clearAllMocks();
+        vi.mocked(getProvetAccessToken).mockResolvedValue("prov-tok");
+        vi.mocked(fetchCreditNotes).mockResolvedValue([NC(-100)]);
+        vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(PARTIAL_ROWS);
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue(originals);
+        const res = await POST(post(body()));
+        expect(res.status).toBe(409);
+        expect((await res.json()).error.code).toBe("credit_note_invalid");
+        expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+        expect(submitCreditNote).not.toHaveBeenCalled();
+      }
     });
   });
 
@@ -541,10 +595,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.provetCreditNoteId).toBe("60");
       expect(json.history.persisted).toBe(true);
       expect(json.history.entry).toMatchObject({
-        invoiceId: "NC-S-1", status: "Draft", consultationId: "7", paymentMethod: "Tarjeta débito", patientName: "Toby",
+        invoiceId: "NC-S-1", status: "Draft", consultationId: KEY, paymentMethod: "Tarjeta débito", patientName: "Toby",
         observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50",
       });
-      expect(invoicesTable.get("NC-S-1")).toMatchObject({ consultation_id: "7", payment_method: "Tarjeta débito", status: "Draft" });
+      expect(invoicesTable.get("NC-S-1")).toMatchObject({ consultation_id: KEY, payment_method: "Tarjeta débito", status: "Draft" });
       // The original row is never modified by a partial credit note.
       expect(invoicesTable.get("GUID-50")?.status).toBe("Accepted");
       // The claim moves on the transaction's client, between BEGIN and COMMIT.
@@ -560,7 +614,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
       invoicesTable.set("GUID-50", { ...invoicesTable.get("GUID-50")!, consultation_id: "999" });
       const json = await (await POST(post(body()))).json();
-      expect(json.history.entry.consultationId).toBe("7");
+      expect(json.history.entry.consultationId).toBe(KEY);
       expect(json.history.entry.paymentMethod).toBe("Tarjeta débito"); // the row WAS read
       expect(json.history.entry.observations).toBe("Nota crédito parcial (NC Provet #60) sobre GUID-50");
     });
@@ -860,7 +914,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
       expect(deadline?.remainingMs()).toBe(180_000);
       expect(vi.mocked(fetchCreditNotes).mock.calls[0][1]).toBe(deadline);
-      expect(vi.mocked(fetchInvoicesForConsultation).mock.calls[0][2]).toBe(deadline);
+      expect(vi.mocked(fetchInvoicesByIdOneByOne).mock.calls[0][2]).toBe(deadline);
       expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(deadline);
       expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
     });
@@ -916,7 +970,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
   describe("POST /api/partial-credit-notes — task 2.9: Provet load does not grow with the invoice history", () => {
     const savedBaseUrl = process.env.PROVET_BASE_URL;
     const inv = (id: string, over: Record<string, unknown>) =>
-      provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+      provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, countersale: false, ...over });
 
     /**
      * `history` ordinaries of other consultations (1 in 10 with its own credit
@@ -928,7 +982,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const invoices: ReturnType<typeof inv>[] = [];
       for (let i = 0; i < history; i++) {
         invoices.push(inv(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
-        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
       }
       invoices.push(ORIGINAL);
       if (withCreditNote) invoices.push(NC(-100));
@@ -940,6 +994,11 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         if (status !== 200) return new Response("{}", { status });
         const q = url.searchParams;
         let results: unknown[];
+        const detail = /\/invoice\/([^/]+)\/$/.exec(url.pathname);
+        if (detail) {
+          const found = invoices.find((i) => i.id === detail[1]);
+          return new Response(found ? JSON.stringify(found) : "{}", { status: found ? 200 : 404, headers: { "Content-Type": "application/json" } });
+        }
         if (url.pathname.endsWith("/invoicerow/")) {
           const ids = (q.get("invoice__in") ?? "").split(",");
           results = honorFilters ? PARTIAL_ROWS.filter((row) => ids.includes(row.invoice?.split("/").filter(Boolean).pop() ?? "")) : PARTIAL_ROWS;
@@ -966,7 +1025,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     async function emit(history: number, opts: Parameters<typeof fakeTenant>[1] = {}) {
       const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
       vi.mocked(fetchCreditNotes).mockImplementation(actual.fetchCreditNotes);
-      vi.mocked(fetchInvoicesForConsultation).mockImplementation(actual.fetchInvoicesForConsultation);
+      const detail = await vi.importActual<typeof import("@/services/provetInvoiceDetail")>("@/services/provetInvoiceDetail");
+      vi.mocked(fetchInvoicesByIdOneByOne).mockImplementation(detail.fetchInvoicesByIdOneByOne);
       vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
       const calls = fakeTenant(history, opts);
       const res = await POST(post(body()));
@@ -985,12 +1045,14 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("never sends an unfiltered /invoice/ request, and still emits", async () => {
       const { calls, status } = await emit(50);
       expect(status).toBe(200);
-      expect(invoiceCalls(calls)).toHaveLength(2);
+      // V8.4 — the credit-note list + ONE detail read of the original named by the NC's link.
+      expect(invoiceCalls(calls)).toHaveLength(1);
       for (const u of invoiceCalls(calls)) {
         expect(u.searchParams.has("modified__gte")).toBe(false);
-        expect(u.searchParams.get("consultation__is") === "7" || u.searchParams.get("credit_note__is") === "true").toBe(true);
+        expect(u.searchParams.get("credit_note__is")).toBe("true");
       }
-      expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: "7", amountCents: 10000, invoiceTotalCents: 30000 }));
+      expect(calls.filter((u) => u.pathname.endsWith("/invoice/50/"))).toHaveLength(1);
+      expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: KEY, amountCents: 10000, invoiceTotalCents: 30000 }));
     });
 
     it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same claim", async () => {
@@ -1050,7 +1112,7 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     expect(res.status).toBe(200);
     expect(await auditedEvents()).toEqual([{
       event: "partial_credit_note.emit", outcome: "ok", actor_role: "employee", http_status: 200, code: "Draft",
-      consultation_id: "7", related_id: "60", document_id: "NC-S-1", amount_cents: 10000,
+      consultation_id: KEY, related_id: "60", document_id: "NC-S-1", amount_cents: 10000,
       detail: { persisted: true }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.employee,
     }]);
     expect(audit.events[0].inTransaction).toBe(false);
@@ -1198,7 +1260,7 @@ describe("POST /api/partial-credit-notes — M.2b: post-Siigo claim writes fence
     expect(await fenceMisses()).toEqual([
       expect.objectContaining({
         event: "credit_note_claim.fence_miss", outcome: "uncertain", actor_role: "employee", code: "closed",
-        consultation_id: "7", document_id: "NC-S-1", related_id: "60", actor_user_id: FIXTURE_STAFF_IDS.employee,
+        consultation_id: KEY, document_id: "NC-S-1", related_id: "60", actor_user_id: FIXTURE_STAFF_IDS.employee,
       }),
     ]);
   });

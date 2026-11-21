@@ -12,7 +12,7 @@ export const QUEUE_STATE_POLL_MAX_IDS = 200;
 export const OPEN_ROW_POLL_MS = 5_000;
 export const PAGE_POLL_MS = 10_000;
 
-const STATES: ReadonlySet<string> = new Set(["PENDIENTE", "EN_EDICION", "EN_PROCESO", "FACTURADO", "ERROR", "FUERA_DE_CORTE"]);
+const STATES: ReadonlySet<string> = new Set(["PENDIENTE", "EN_EDICION", "EN_PROCESO", "FACTURADO", "ERROR", "FUERA_DE_CORTE", "DESCARTADA"]);
 
 /** Open row first (it is the one that must never be missing), duplicates dropped, at most one server page. */
 export function pollIds(openId: string | null, pageIds: readonly string[]): string[] {

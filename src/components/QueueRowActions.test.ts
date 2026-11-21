@@ -168,7 +168,7 @@ describe("directAnnouncement — el único aria-live de la cola", () => {
   const r = new Map([["a", reading()]]);
   it("confirmando anuncia el resumen; emitiendo, la emisión; cancelar, el motivo", () => {
     expect(directAnnouncement({ phase: "confirming", id: "a", signature: "s" }, r)).toContain("$ 62.000");
-    expect(directAnnouncement({ phase: "emitting", id: "a", signature: "s" }, r)).toBe("Emitiendo la factura de #a");
+    expect(directAnnouncement({ phase: "emitting", id: "a", signature: "s" }, r)).toBe("Emitiendo la factura de a");
     expect(directAnnouncement({ phase: "idle", last: { id: "a", reason: "gone" } }, r)).toBe("Se canceló la confirmación de #a");
     expect(directAnnouncement(IDLE, r)).toBe("");
   });

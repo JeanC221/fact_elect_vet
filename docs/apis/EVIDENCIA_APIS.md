@@ -464,6 +464,10 @@ alguno se rechaza).
 - Pegar la salida cruda de `probar-t9-sandbox.ts` (la de `medir-t9.ts` está arriba; la primera ejecución, con
   `CC1`/`CC2` y el sandbox de Provet, no se conserva).
 - Caso A: ¿falla o crea un tercero incompleto sin dirección? Sin dato.
+- **ABIERTO, marcado el 2026-11-20 — caso B nunca visto en bruto.** Jean no tiene sandbox de Siigo y la app **aún no ha facturado
+  nada en producción**: que una factura con un tercero **nuevo** (con `address.city` + `fiscal_responsibilities`) lo cree está solo
+  **deducido** (ver arriba), no medido ni en sandbox ni en producción. Volver a esto si la primera factura a un cliente nuevo falla,
+  o antes si se consigue sandbox: `scripts/probar-t9-sandbox.ts` (`.env.sandbox`, usuario `@siigoapi.com`, `SIIGO_SANDBOX_MODE=true`).
 - Ciudad de la clínica: Barranquilla = DIVIPOLA del DANE **`08001`** (departamento Atlántico `08`), verificado contra
   el DANE. Que Siigo acepte `{Co, 08, 08001}` **no está observado** (solo es coherente con los ejemplos `11/11001` y
   `05/05001` de la doc). Se sube a OBSERVADO con la primera factura a un tercero nuevo con esa ciudad.

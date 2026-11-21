@@ -426,3 +426,33 @@ describe("PC6 — sameUser (the person, compared in SQL; an id never leaves)", (
     expect(snap.rows.get("5")?.claim?.attemptSameUser).toBe(false);
   });
 });
+
+describe("readQueueState — Plan V · V3.2: the active dismissal, in the same SELECT", () => {
+  const AT = new Date("2026-11-20T15:30:00.000Z");
+
+  it("joins queue_dismissals ONLY while not restored, and the dismisser's name from staff_users", () => {
+    expect(QUEUE_STATE_SQL).toContain("LEFT JOIN queue_dismissals d ON d.document_key = q.id AND d.restored_at IS NULL");
+    expect(QUEUE_STATE_SQL).toContain("LEFT JOIN staff_users dn ON dn.id = d.dismissed_by");
+    expect(QUEUE_STATE_SQL).toContain("d.dismissed_at, dn.display_name AS dismissed_name");
+    // The dismisser's id never leaves the server, as with the lock holder's.
+    expect(QUEUE_STATE_SQL.split("FROM unnest")[0]).not.toMatch(/d\.dismissed_by/);
+    expect(QUEUE_STATE_SQL).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
+  });
+
+  it("maps dismissed_at + name; no dismissal ⇒ no field; a non-string name is null", async () => {
+    answer({
+      "11260000001": { dismissed_at: AT, dismissed_name: "Andrea" },
+      "11260000002": { dismissed_at: AT.toISOString(), dismissed_name: 7 },
+      "11260000003": {},
+    });
+    const { rows } = await readQueueState(["11260000001", "11260000002", "11260000003"], DEVICE, createDeadline(60_000));
+    expect(rows.get("11260000001")?.dismissal).toEqual({ at: AT, name: "Andrea" });
+    expect(rows.get("11260000002")?.dismissal).toEqual({ at: AT, name: null });
+    expect(rows.get("11260000003")).not.toHaveProperty("dismissal");
+  });
+
+  it("an unreadable dismissed_at is invalid_row, never «not dismissed»", async () => {
+    answer({ "11260000001": { dismissed_at: "no-es-fecha", dismissed_name: "Andrea" } });
+    await expect(readQueueState(["11260000001"], DEVICE, createDeadline(60_000))).rejects.toMatchObject({ code: "invalid_row" });
+  });
+});

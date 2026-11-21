@@ -1,12 +1,19 @@
 import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
 import { businessDaysElapsed } from "@/mappers/creditNoteBusinessDays";
-import { isInvoicedBeforeAppStart, OUTSIDE_APP_MESSAGE } from "@/mappers/creditNoteOutsideApp";
+import { isInvoicedBeforeAppStart } from "@/mappers/creditNoteOutsideApp";
 import {
-  analyzeProvetCreditNote,
-  findFullReversal,
-  type PartialCreditLine,
-} from "@/mappers/partialCreditNote";
+  creditNoteDate,
+  creditNoteInScope,
+  indexInvoicesById,
+  originLabel,
+  outsideAppMessage,
+  resolveCreditNoteOriginal,
+  type CreditNoteOriginal,
+  type CreditNoteOriginKind,
+} from "@/mappers/creditNoteOriginal";
+import { analyzeProvetCreditNote, type PartialCreditLine } from "@/mappers/partialCreditNote";
+import { findFullReversalOfInvoice } from "@/mappers/creditNoteReversal";
 
 /**
  * C-19 — the credit-note queue: every Provet credit note that still needs a
@@ -43,7 +50,11 @@ export type CreditNoteAlert = "pending" | "overdue";
 
 export interface CreditNoteQueueItem {
   provetCreditNoteId: string;
-  consultationId: string;
+  /** V8.3 — the original's consultation; `null` for a counter sale or an unresolved original. */
+  consultationId: string | null;
+  /** V8.3 — the original's invoice number (D-1), the key of its `invoice_claims` row; `null` if unresolved. */
+  documentKey: string | null;
+  originKind: CreditNoteOriginKind | null;
   state: CreditNoteQueueState;
   message: string;
   /** Siigo GUID of the invoice this credit note will reference (only when the app emitted it). */
@@ -60,6 +71,7 @@ export interface CreditNoteQueueItem {
 }
 
 export interface InvoiceClaimLookup {
+  /** `invoice_claims.consultation_id`: since V2.3 the invoice number (D-1). */
   consultationId: string;
   status: string;
   invoiceId: string | null;
@@ -74,7 +86,7 @@ export interface CreditNoteClaimLookup {
 }
 
 export interface CreditNoteQueueInput {
-  /** All Provet invoices (ordinary and credit notes). */
+  /** Credit notes plus their originals (V8.3: joined by `credit_note_original_invoice`). */
   invoices: readonly ProvetInvoiceRaw[];
   /** Rows of those invoices (at least of every credit note and its original invoice). */
   rows: readonly ProvetInvoiceRowRaw[];
@@ -91,78 +103,58 @@ export interface CreditNoteQueueInput {
 
 export { businessDaysElapsed };
 
-/**
- * The credit note's date. `invoice_date` is Provet's accounting date
- * (`PROTOCOLO_HALLAZGOS §5.2/5`); `created`/`modified` are fallbacks.
- * None of them is declared in `provetInvoiceRawSchema`, so they are read
- * defensively from the passthrough object — same stance as H-14's
- * `readModified`: an unusable value degrades to `null`, never to a made-up date.
- */
-function readCreditNoteDate(raw: ProvetInvoiceRaw): string | null {
-  const obj = raw as unknown as Record<string, unknown>;
-  for (const key of ["invoice_date", "created", "modified"]) {
-    const v = obj[key];
-    if (typeof v === "string" && v.trim() && !Number.isNaN(Date.parse(v))) return v;
-  }
-  return null;
-}
-
-type ClaimInputs = Pick<CreditNoteQueueInput, "invoiceClaims" | "creditNoteClaims" | "windowStart">;
+type ClaimInputs = Pick<CreditNoteQueueInput, "invoiceClaims" | "creditNoteClaims" | "windowStart" | "billingStart">;
+type Linked = Extract<CreditNoteOriginal, { kind: "consultation" | "counter_sale" | "unresolved" }>;
 
 /**
- * Corte C (2026-10-14) — the exclusions of the list above that need NO rows:
- * not a credit note / no `original_consultation`, claim `resolved`, invoice
- * `annulled`, pre-app history. `buildCreditNoteQueue` applies exactly this, and
- * the route applies it BEFORE reading `/invoicerow/`: on production 5904 the
- * 208 historical credit notes and their invoices were ~100 row calls per page
- * load, over the endpoint's 100/min limit. Returns the consultation id when the
- * credit note still needs its rows analysed, `null` when it is excluded.
+ * Corte C + V8.3 — the exclusions that need NO rows: out of scope
+ * (`creditNoteInScope`), original is another NC (Q7: manual, outside the app),
+ * invoice `annulled`, pre-app history (no claim on the original's number and
+ * older than the window). `buildCreditNoteQueue` applies exactly this and the
+ * route applies it BEFORE reading `/invoicerow/`. An unresolved original is
+ * KEPT (shown as invalid, never dropped).
  */
-export function creditNoteConsultationToAnalyse(
-  creditNote: ProvetInvoiceRaw,
-  input: ClaimInputs,
-): string | null {
-  if (!creditNote.credit_note) return null;
-  const consultationId = extractId(creditNote.original_consultation);
-  if (!consultationId) return null;
-  const provetCreditNoteId = extractId(creditNote.url) ?? creditNote.id;
-  if (input.creditNoteClaims.find((c) => c.provetCreditNoteId === provetCreditNoteId)?.status === "resolved") return null;
-  const invoiceClaim = input.invoiceClaims.find((c) => c.consultationId === consultationId);
+export function creditNoteToAnalyse(creditNote: ProvetInvoiceRaw, byId: ReadonlyMap<string, ProvetInvoiceRaw>, input: ClaimInputs): Linked | null {
+  if (!creditNoteInScope(creditNote, input)) return null;
+  const link = resolveCreditNoteOriginal(creditNote, byId);
+  if (link.kind === "credit_note" || link.kind === "unresolved") return link.kind === "unresolved" ? link : null;
+  const invoiceClaim = input.invoiceClaims.find((c) => c.consultationId === link.documentKey);
   if (invoiceClaim?.status === "annulled") return null;
-  const detectedAt = readCreditNoteDate(creditNote);
+  const detectedAt = creditNoteDate(creditNote);
   if (!invoiceClaim && detectedAt && Date.parse(detectedAt) < input.windowStart.getTime()) return null;
-  return consultationId;
+  return link;
 }
 
 export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQueueItem[] {
   const claimByNc = new Map(input.creditNoteClaims.map((c) => [c.provetCreditNoteId, c]));
-  const invoiceClaimByConsultation = new Map(input.invoiceClaims.map((c) => [c.consultationId, c]));
+  const invoiceClaimByKey = new Map(input.invoiceClaims.map((c) => [c.consultationId, c]));
+  const byId = indexInvoicesById(input.invoices);
   const items: CreditNoteQueueItem[] = [];
 
   for (const creditNote of input.invoices) {
-    const consultationId = creditNoteConsultationToAnalyse(creditNote, input);
-    if (!consultationId) continue;
+    const link = creditNoteToAnalyse(creditNote, byId, input);
+    if (!link) continue;
     const provetCreditNoteId = extractId(creditNote.url) ?? creditNote.id;
     const claim = claimByNc.get(provetCreditNoteId);
-    const invoiceClaim = invoiceClaimByConsultation.get(consultationId);
-    const detectedAt = readCreditNoteDate(creditNote);
+    const resolved = link.kind === "unresolved" ? null : link;
+    const consultationId = resolved?.consultationId ?? null;
+    const invoiceClaim = resolved ? invoiceClaimByKey.get(resolved.documentKey) : undefined;
+    const detectedAt = creditNoteDate(creditNote);
 
-    const ordinary = input.invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId);
-    const analysis = analyzeProvetCreditNote({
-      creditNote,
-      creditNoteRows: input.rows,
-      originalInvoice: ordinary.length === 1 ? ordinary[0] : null,
-      originalRows: input.rows,
-    });
+    const analysis = resolved
+      ? analyzeProvetCreditNote({ creditNote, creditNoteRows: input.rows, originalInvoice: resolved.original, originalRows: input.rows })
+      : ({ kind: "invalid", message: link.kind === "unresolved" ? link.message : "" } as const);
 
     // §8.2 — before any invoice exists, a full reversal (single note or the
-    // sum of several) is "no sale": not a queue item.
-    if (!invoiceClaim && (analysis.kind === "full" || findFullReversal(consultationId, input.invoices, input.rows))) continue;
+    // sum of several) is "no sale": not a queue item. V8.4: per invoice, by the NC's link.
+    if (resolved && !invoiceClaim && (analysis.kind === "full" || findFullReversalOfInvoice(resolved.original, input.invoices, input.rows))) continue;
 
     const businessDaysPending = detectedAt ? businessDaysElapsed(new Date(detectedAt), input.now) : null;
     const base = {
       provetCreditNoteId,
       consultationId,
+      documentKey: resolved?.documentKey ?? null,
+      originKind: resolved?.kind ?? null,
       siigoInvoiceId: null as string | null,
       totalCents: analysis.kind === "invalid" ? null : analysis.totalCents,
       lines: [] as PartialCreditLine[],
@@ -191,17 +183,17 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       push("rejected", claim.lastError ?? "La DIAN rechazó la nota crédito. Corríjala y reenvíela en Siigo Nube; no se emite otra desde la app.");
       continue;
     }
-    if (analysis.kind === "invalid") {
-      push("invalid", `${analysis.message} Corríjala en Provet; no se emite nada mientras tanto.`);
+    if (analysis.kind === "invalid" || !resolved) {
+      push("invalid", `${analysis.kind === "invalid" ? analysis.message : ""} Corríjala en Provet; no se emite nada mientras tanto.`);
       continue;
     }
     if (!invoiceClaim) {
-      if (isInvoicedBeforeAppStart(ordinary, input.billingStart)) push("outside_app", OUTSIDE_APP_MESSAGE(consultationId));
-      else push("needs_invoice", `Facture primero la consulta #${consultationId}.`);
+      if (isInvoicedBeforeAppStart([resolved.original], input.billingStart)) push("outside_app", outsideAppMessage(resolved));
+      else push("needs_invoice", `Facture primero ${originLabel(resolved)}.`);
       continue;
     }
     if (invoiceClaim.status !== "emitted") {
-      push("invoice_blocked", `La factura de la consulta #${consultationId} está en estado «${invoiceClaim.status}». Resuélvalo antes de emitir la nota crédito.`);
+      push("invoice_blocked", `La factura de ${originLabel(resolved)} está en estado «${invoiceClaim.status}». Resuélvalo antes de emitir la nota crédito.`);
       continue;
     }
     if (analysis.kind === "full") {

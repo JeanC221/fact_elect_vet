@@ -6,6 +6,7 @@ import { resolveInvoicePayment } from "@/mappers/paymentMode";
 export { PaymentTypeRequiresDueDateError } from "@/mappers/paymentMode";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { buildSiigoCustomer } from "@/mappers/customerNormalizer";
+import { OnlyNonBillableItemsError, withoutOmittableLines } from "@/mappers/nonBillableItems";
 
 /** Round strictly to 2 decimals (DIAN cent precision). N24 — wrapper over the shared primitive in `schemas/provet.ts` (was its own local trick, now also behind `toCents`). */
 const round2 = (n: number): number => roundTo(n, 2);
@@ -296,8 +297,8 @@ function resolveLineProducts<T extends { code: string; name: string }>(
  * for the one synthetic line; no lines and no fallback is
  * `EmptyConsultationError`'s case, not this one, so it resolves to nothing.
  */
-export function findUnmappedItems(items: readonly { code: string; name: string }[], options: ProductOptions): UnmappedItem[] {
-  if (items.length > 0) return resolveLineProducts(items, options, false).unmapped;
+export function findUnmappedItems(items: readonly { code: string; name: string; lineTotal?: number }[], options: ProductOptions): UnmappedItem[] {
+  if (items.length > 0) return resolveLineProducts(withoutOmittableLines(items, (i) => i.lineTotal), options, false).unmapped; // V6.2
   if (!options.fallbackItemCode) return [];
   return resolveLineProducts([{ code: options.fallbackItemCode, name: FALLBACK_ITEM_NAME }], options, true).unmapped;
 }
@@ -385,10 +386,10 @@ export function provetToSiigoInvoice(
   if (!payment.ok) throw new MissingEmissionSettingError("creditPaymentTypeId", payment.reason === "stale");
 
   const stampSend = stampSendFor(mode);
-  // No lines: fall back ONLY to an explicitly configured product code and a
-  // real consultation total. Anything else stops emission — see
-  // EmptyConsultationError for why each branch used to be a silent fabrication.
-  let sourceItems = consultation.items;
+  // V6.2 (D-5): a $0 non-billable line (item 504) is left out; if nothing else is left, nothing is invoiced.
+  let sourceItems = withoutOmittableLines(consultation.items, (it) => (it.discount === 0 ? it.unit_price : NaN)); // verbatim 0 only
+  if (sourceItems.length === 0 && consultation.items.length > 0) throw new OnlyNonBillableItemsError();
+  // No lines: fall back ONLY to a configured code and a real total (EmptyConsultationError: no silent fabrication).
   if (sourceItems.length === 0) {
     if (!fallbackItemCode) throw new EmptyConsultationError("no_fallback_configured");
     if (!(consultation.total > 0)) throw new EmptyConsultationError("no_amount");
@@ -401,8 +402,7 @@ export function provetToSiigoInvoice(
       discount: 0,
     }];
   }
-  // 10.10: every line bills under a Siigo product of the loaded catalog, or
-  // nothing is emitted — see UnmappedItemError for what `?? item.code` did.
+  // 10.10: every line bills under a loaded Siigo product, or nothing is emitted (UnmappedItemError: `?? item.code`).
   const usesFallback = consultation.items.length === 0;
   const { lines, unmapped } = resolveLineProducts(sourceItems, { mapping, siigoProducts }, usesFallback);
   if (unmapped.length > 0) throw new UnmappedItemError(unmapped);

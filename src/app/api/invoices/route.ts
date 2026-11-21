@@ -5,7 +5,7 @@ import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
-import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
+import { findFullReversal, invoiceIdOf } from "@/mappers/creditNoteReversal";
 import { extractId } from "@/mappers/provetToQueue";
 import {
   generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
@@ -48,6 +48,8 @@ import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
+import { assertEmissionDocument, EmissionDocumentMismatchError, emissionSubject, heldNoun } from "@/mappers/emissionDocument";
+import { CounterSaleEmissionError, readCounterSaleAmounts, readCounterSaleInvoice } from "@/services/counterSaleEmission";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema, externalInvoiceMatchError, MAX_EXTERNAL_MATCHES, unconfirmedExternalMatches } from "@/schemas/invoiceRequest";
@@ -67,6 +69,7 @@ import { checkPayloadDocumentSeller, type SavedEmissionSettings } from "@/mapper
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
+import { assertNotDismissed, DismissalGateError, QUEUE_DISMISSAL_TIMEOUT_MS } from "@/services/queueDismissals";
 import { classifyFinalizedAt } from "@/mappers/billingCutoff";
 import { ExternalCheckUnavailableError, findExternalMatches, siigoGet } from "@/services/siigoLiveMatch";
 import { identificationTypeBySiigoCode } from "@/mappers/identificationTypes";
@@ -169,14 +172,14 @@ class EmissionModeUnavailableError extends Error {
  * text for each.
  */
 class BeforeBillingStartError extends Error {
-  constructor(consultationId: string, cutoff: "before" | "unknown") {
+  constructor(subject: string, cutoff: "before" | "unknown") {
     super(
       cutoff === "before"
-        ? `La factura de Provet de la consulta #${consultationId} se finalizó antes de la fecha de inicio de la app: ` +
-            "se factura en Siigo Nube, no aquí. No se envió nada a Siigo y la consulta no quedó bloqueada."
-        : `La factura de Provet de la consulta #${consultationId} no trae fecha de finalización legible, así que no se ` +
+        ? `La factura de Provet de ${subject} se finalizó antes de la fecha de inicio de la app: ` +
+            `se factura en Siigo Nube, no aquí. No se envió nada a Siigo y la ${heldNoun(subject)} no quedó bloqueada.`
+        : `La factura de Provet de ${subject} no trae fecha de finalización legible, así que no se ` +
             "puede saber si es anterior a la fecha de inicio de la app. No se emite: revísela en Provet Cloud. " +
-            "No se envió nada a Siigo y la consulta no quedó bloqueada.",
+            `No se envió nada a Siigo y la ${heldNoun(subject)} no quedó bloqueada.`,
     );
     this.name = "BeforeBillingStartError";
   }
@@ -522,11 +525,11 @@ const EXTERNAL_CHECK_UNAVAILABLE_MESSAGE =
   "No se envió nada a Siigo y la consulta no quedó bloqueada.";
 
 /** F.8 — 409 when the live search finds more FVs than one confirmation may carry (`MAX_EXTERNAL_MATCHES`). */
-function externalMatchTooManyMessage(consultationId: string, count: number): string {
+function externalMatchTooManyMessage(subject: string, count: number): string {
   return (
-    `Siigo tiene ${count} facturas del mismo cliente, por el mismo total y de esos días, para la consulta #${consultationId}: ` +
+    `Siigo tiene ${count} facturas del mismo cliente, por el mismo total y de esos días, para ${subject}: ` +
     "son demasiadas para confirmarlas desde aquí. Revise en Siigo Nube y avise al administrador. " +
-    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+    `No se envió nada a Siigo y la ${heldNoun(subject)} no quedó bloqueada.`
   );
 }
 
@@ -570,7 +573,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   try {
     // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
     const body: unknown = await req.json().catch(() => undefined);
-    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
+    const { documentKey, invoiceId, consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // E.2 (§22.1-D12, §22.2) — the direct button's own refusals, first of all:
@@ -606,22 +609,27 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (mode === "production" && billingStartAt === null) {
       return NextResponse.json({ error: { code: "billing_start_missing", message: BILLING_START_MISSING_MESSAGE } }, { status: 409 });
     }
+    await assertNotDismissed(documentKey); // V3.3 — «Ya está en Siigo» ⇒ 409 before Provet, Siigo and the claim (re-checked after it)
 
-    // C-12 (session 4). Independently re-derive Provet's header total for
-    // this consultation BEFORE the claim is acquired and before Siigo is
-    // touched — same ordering rule as the check below, and for the same
-    // reason: a request refused here must not leave the consultation holding
-    // a claim in `unknown`. This is what makes the check non-evadable: the
-    // number compared against `payload` no longer comes from the client.
-    //
-    // Task 2.5 — every call before the claim consumes the request deadline,
-    // so this phase can no longer outlive the function (§H 1.9).
+    // C-12 (session 4). Independently re-derive Provet's header total BEFORE the claim and before Siigo: a
+    // request refused here holds nothing, and the number compared against `payload` no longer comes from the
+    // client. Task 2.5 — every call here consumes the request deadline. V2.3 (D-3) — a consultation is read by
+    // consultation; V1.5 — a counter sale (`consultationId: null`, no consultation) by its invoice id
+    // (`readCounterSaleInvoice`). Either way the claim, history, audit and marker take `documentKey`, once
+    // this fresh read proves it is that invoice's number.
     const provetToken = await getProvetAccessToken(deadline);
-    const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
-    const ordinaryInvoice = resolveConsultationInvoice(consultationId, consultationInvoices);
+    const subject = emissionSubject(documentKey, consultationId);
+    const consultationInvoices = consultationId === null ? [] : await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
+    const ordinaryInvoice =
+      consultationId === null
+        ? await readCounterSaleInvoice({ documentKey, invoiceId }, provetToken, deadline)
+        : resolveConsultationInvoice(consultationId, consultationInvoices);
     // Corte C — only a Finalized Provet invoice is a closed sale. Checked before its rows are read: an open
-    // running account can carry thousands of them (production 5904: up to 3,030).
-    if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
+    // running account can carry thousands of them (production 5904: up to 3,030). The sale path checks both.
+    if (consultationId !== null) {
+      if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
+      assertEmissionDocument(ordinaryInvoice, { documentKey, invoiceId, consultationId });
+    }
     // F.3 — the queue's cutoff rule (`rowCutoffClass`), repeated here on this
     // fresh read: only `after` (finalized at or after the cutoff) is the app's.
     // Before the credit-note and row reads, and before the claim.
@@ -632,72 +640,58 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         // a cutoff moved later must never tell staff to bill by hand a sale the
         // app emitted (`emitted`) or may have (`unknown`, `pending`). Read
         // only; an `annulled` claim was voided and does not count.
-        const held = await getInvoiceClaim(consultationId).catch((dbErr: unknown) => {
+        const held = await getInvoiceClaim(documentKey).catch((dbErr: unknown) => {
           throw new BillingStartStoreError("query_failed", "No se pudo leer el claim de la consulta.", { cause: dbErr });
         });
-        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, consultationId);
-        throw new BeforeBillingStartError(consultationId, cutoff);
+        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, documentKey);
+        throw new BeforeBillingStartError(subject, cutoff);
       }
     }
-    // F-05 — `null` throws by name (409); never 0, never the VAT-exclusive `total`.
-    const provetTotal = provetInvoiceTotal(ordinaryInvoice, consultationId);
-    const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
-    // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
-    // request now — not only when `netConfirmed` is true. Before
-    // C-18(a) (provetToQueue.ts), skipping this fetch when `netConfirmed` was
-    // false was safe: a payload that mixed a credit note's rows with the
-    // ordinaria's never agreed with `provetTotal` anyway, so
-    // `assertPayloadMatchesProvetTotal` below caught it regardless. After
-    // C-18(a), a payload built from the ordinaria's rows alone DOES agree
-    // with `provetTotal` (both exclude credit notes) — so for a consultation
-    // with a real credit note, that check no longer catches anything, and
-    // skipping this fetch would let a direct POST to this route (bypassing
-    // the drawer's `ConsultationHasCreditNoteError`, which is UX, not
-    // security) emit the ordinaria at its gross amount with no confirmation
-    // at all. `fetchInvoicesForConsultation` above cannot answer this either:
-    // it filters by `consultation__is`, and a Provet credit note always
-    // carries `consultation: null` (C-1) — the link back is
-    // `original_consultation`, which that filter never sees.
-    //
-    // Task 2.8 — no longer the whole of `/invoice/`: the credit notes come
-    // from `credit_note__is=true` filtered client-side by
-    // `original_consultation` (no server filter exists for that link,
-    // docs/apis/EVIDENCIA_APIS.md §2.14). Union with the consultation's own invoices,
-    // deduped by id: if Provet ignored `consultation__is`, the first set
-    // already holds these credit notes, and a duplicate would be counted
-    // twice by `findFullReversal`'s partial sum.
-    //
-    // Task 10.25 — the ordinary invoice's rows (`checkPayloadLinesAgainstRows`
-    // below) are read alongside, on every request: one filtered `/invoicerow/`
-    // call, kept to that invoice's rows as `provetToQueue.ts` builds `items`
-    // (C-18) — a Provet that ignores `invoice__in` returns more.
-    const [creditNotes, ordinaryRows] = await Promise.all([
-      fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
-      fetchInvoiceRowsForInvoices([ordinaryInvoiceId], provetToken, deadline).then((rows) =>
-        rows.filter((r) => extractId(r.invoice) === ordinaryInvoiceId),
-      ),
-    ]);
-    const allProvetInvoices = unionById(consultationInvoices, creditNotes);
-    const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
+    // V1.5 — a counter sale: its total, its own rows, and V8.5 (an NC of the sale in Provet, by
+    // `credit_note_original_invoice`, refuses it outright: no `netConfirmed` path, no reversal path).
+    let provetTotal: number;
+    let ordinaryRows: Awaited<ReturnType<typeof fetchInvoiceRowsForInvoices>>;
+    let consultationHasCreditNote = false;
+    if (consultationId === null) {
+      ({ provetTotal, rows: ordinaryRows } = await readCounterSaleAmounts(ordinaryInvoice, provetToken, deadline));
+    } else {
+      // F-05 — `null` throws by name (409); never 0, never the VAT-exclusive `total`.
+      provetTotal = provetInvoiceTotal(ordinaryInvoice, consultationId);
+      const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
+      // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY request, not only when
+      // `netConfirmed` is true: after C-18(a) a payload built from the ordinaria's rows alone agrees with
+      // `provetTotal`, so skipping this fetch would let a direct POST (bypassing the drawer's
+      // `ConsultationHasCreditNoteError`, which is UX) emit the ordinaria at its gross amount unconfirmed.
+      // `fetchInvoicesForConsultation` cannot answer it: a Provet credit note carries `consultation: null`
+      // (C-1); the link back is `original_consultation`. Task 2.8 — the credit notes come from
+      // `credit_note__is=true` filtered client-side (EVIDENCIA §2.14), united by id with the consultation's
+      // invoices so a duplicate is never counted twice by `findFullReversal`. Task 10.25 — the ordinary
+      // invoice's rows (`checkPayloadLinesAgainstRows` below) are read alongside, kept to that invoice's rows.
+      let creditNotes: ProvetInvoiceRaw[];
+      [creditNotes, ordinaryRows] = await Promise.all([
+        fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
+        fetchInvoiceRowsForInvoices([ordinaryInvoiceId], provetToken, deadline).then((rows) =>
+          rows.filter((r) => extractId(r.invoice) === ordinaryInvoiceId),
+        ),
+      ]);
+      const allProvetInvoices = unionById(consultationInvoices, creditNotes);
+      consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
-    // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
-    // Provet credit note that reverses this consultation ENTIRELY, before its
-    // invoice exists, means there was no sale. Emitting the gross invoice (the
-    // checkbox path) and then its full credit note would document before the
-    // DIAN an operation that never happened. C-16 cannot see this case after
-    // C-18(a) — see `findFullReversal`. The credit notes' rows are only paid
-    // for when one exists: one extra, filtered `/invoicerow/` call (the
-    // ordinary invoice's rows were read above, 10.25).
-    if (consultationHasCreditNote) {
-      const creditNoteIds = new Set(
-        allProvetInvoices.filter((i) => i.credit_note && extractId(i.original_consultation) === consultationId).map(invoiceIdOf),
-      );
-      const creditNoteRows = (await fetchInvoiceRowsForInvoices([...creditNoteIds], provetToken, deadline)).filter((r) =>
-        creditNoteIds.has(extractId(r.invoice) ?? ""),
-      );
-      const reversal = findFullReversal(consultationId, allProvetInvoices, [...ordinaryRows, ...creditNoteRows]);
-      if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
+      // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native Provet credit note that
+      // reverses this consultation ENTIRELY, before its invoice exists, means there was no sale (emitting
+      // the gross invoice and then its full credit note would document an operation that never happened).
+      // The credit notes' rows cost one extra, filtered `/invoicerow/` call, only when one exists.
+      if (consultationHasCreditNote) {
+        const creditNoteIds = new Set(
+          allProvetInvoices.filter((i) => i.credit_note && extractId(i.original_consultation) === consultationId).map(invoiceIdOf),
+        );
+        const creditNoteRows = (await fetchInvoiceRowsForInvoices([...creditNoteIds], provetToken, deadline)).filter((r) =>
+          creditNoteIds.has(extractId(r.invoice) ?? ""),
+        );
+        const reversal = findFullReversal(consultationId, allProvetInvoices, [...ordinaryRows, ...creditNoteRows]);
+        if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
+      }
     }
 
     // C-18. Checked BEFORE `netConfirmed` decides anything: a real credit
@@ -706,7 +700,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // just because the ordinaria's own numbers happen to agree with
     // themselves. Same ordering rule as everything else here: before the
     // claim is acquired and before Siigo is touched.
-    if (consultationHasCreditNote && !netConfirmed) {
+    if (consultationId !== null && consultationHasCreditNote && !netConfirmed) {
       throw new EmissionCreditNoteConfirmationRequiredError(consultationId);
     }
 
@@ -748,7 +742,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       );
     }
     const marker = buildEmissionMarker(emissionKey);
-    const markedPayload = { ...payload, observations: buildObservations(consultationId, emissionKey) };
+    const markedPayload = { ...payload, observations: buildObservations(documentKey, emissionKey) }; // V2.3: the claim's key (reconciler)
 
     // Task 4.3 — the history row's payment label, resolved before the claim:
     // without the database there would be no claim either, so a failure here
@@ -820,7 +814,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       ? CREDIT_PAYMENT_LABEL
       : historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
     if (!paymentMethod) {
-      console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
+      console.error(`[history] el pago ${payload.payments[0].id} de ${subject} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
     }
     // The stored snapshot records the confirmation this request actually
     // carried, like `paidAmount`/`identificationNumber` (overwritten from
@@ -876,24 +870,27 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     );
     if (found.length > MAX_EXTERNAL_MATCHES) {
       // F.8a: a set the dialog cannot echo whole could never be confirmed; never cut it.
-      return NextResponse.json({ error: { code: "external_invoice_match_too_many", message: externalMatchTooManyMessage(consultationId, found.length) } }, { status: 409 });
+      return NextResponse.json({ error: { code: "external_invoice_match_too_many", message: externalMatchTooManyMessage(subject, found.length) } }, { status: 409 });
     }
     if (unconfirmedExternalMatches(found.map((m) => m.name), confirmedExternalMatches) !== null) {
-      return NextResponse.json(externalInvoiceMatchError(consultationId, found), { status: 409 });
+      return NextResponse.json(externalInvoiceMatchError(subject, found), { status: 409 });
     }
     // Recorded once this attempt holds the claim (below): a request refused after this point emitted nothing.
     const confirmedMatches = found.map((m) => m.name);
 
     // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
-    // reconciliation still fits after it. Checked BEFORE the claim: if not
-    // even a short POST fits, nothing is sent and nothing is claimed.
-    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
+    // reconciliation (and V3.3's post-claim dismissal re-check) still fit. Checked BEFORE the claim:
+    // if not even a short POST fits, nothing is sent and nothing is claimed.
+    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs() - QUEUE_DISMISSAL_TIMEOUT_MS);
     if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) return emissionNotStartedTimeBudget();
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    attempt = await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
+    attempt = await acquireInvoiceClaim(documentKey, emissionKey, actorUserId);
     const claimed = attempt;
+    // V3.3 — re-read under the key's lock now the claim is committed: a dismissal from another PC lands first (refused
+    // here; nothing was sent, so the claim is released) or sees this claim and is refused (`dismissQueueRow`).
+    await assertNotDismissed(documentKey).catch((gateErr: unknown) => { postRefused = true; throw gateErr; });
     if (confirmedMatches.length > 0) {
       // F.8 — the person checked Siigo Nube and chose to emit anyway; one event per attempt that holds the claim.
       schedule(() =>
@@ -924,7 +921,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       // returns HTTP 500 on ~1 request in 10 with an identical payload. Do not
       // guess: ask Siigo whether the document exists.
       await sleep(reconcileDelayMs());
-      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
+      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, documentKey, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
         return await emitted(claimed, existing);
@@ -953,7 +950,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           throw second;
         }
         await sleep(reconcileDelayMs());
-        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
+        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, documentKey, second);
         if (afterRetry) return await emitted(claimed, afterRetry);
         if (second instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(second);
         throw second;
@@ -982,6 +979,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
     }
+    if (err instanceof EmissionDocumentMismatchError || err instanceof CounterSaleEmissionError) return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: 409 });
     if (err instanceof ProvetTotalMissingError) {
       return NextResponse.json({ error: { code: "provet_total_missing", message: err.message } }, { status: 409 });
     }
@@ -993,7 +991,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // nothing held. Out of request time it is the usual pre-claim 503.
     if (err instanceof ExternalCheckUnavailableError) {
       if (deadline.expired()) return emissionNotStartedTimeBudget();
-      console.error(`[invoices] búsqueda en vivo en Siigo no verificable (${err.reason}) para la consulta ${consultationId}:`, err.cause ?? "");
+      console.error(`[invoices] búsqueda en vivo en Siigo no verificable (${err.reason}) para ${consultationId ?? "una venta de mostrador"}:`, err.cause ?? "");
       return NextResponse.json({ error: { code: "external_check_unavailable", message: EXTERNAL_CHECK_UNAVAILABLE_MESSAGE } }, { status: 503 });
     }
     if (err instanceof EmissionFullyReversedError) {
@@ -1082,6 +1080,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         console.error("[claims] no se pudo actualizar el claim de la consulta", attempt.consultationId, claimErr);
       }
     }
+    // V3.3 — after the release above: thrown before the claim, or after it with the claim released (never sent).
+    if (err instanceof DismissalGateError) return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status });
 
     if (err instanceof AmbiguousReconciliationError) {
       return NextResponse.json(
@@ -1103,30 +1103,15 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: "emission_unverified", message: err.message } }, { status: 502 });
     }
     if (err instanceof EmissionCreatedUnreadableError) {
-      console.error("[claims] factura creada (2xx) con respuesta ilegible y aún no listada:", consultationId, err.postError);
+      console.error("[claims] factura creada (2xx) con respuesta ilegible y aún no listada:", consultationId ?? "venta de mostrador", err.postError);
       return NextResponse.json({ error: { code: "emission_created_unreadable", message: err.message } }, { status: 502 });
     }
-    if (err instanceof ReconciliationTruncatedError) {
-      // C-7. Not the same as "no lo encontré, no existe": the search gave up
-      // after MAX_RECONCILE_PAGES without reaching the end of the listing, so
-      // absence is unconfirmed. Surfaced with its own code/message rather than
-      // folded into the generic 500 so staff know NOT to just retry.
-      return NextResponse.json(
-        {
-          error: {
-            code: "reconciliation_truncated",
-            message: err.message,
-          },
-        },
-        { status: 409 },
-      );
-    }
-    if (err instanceof SiigoAuthError) {
-      return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
-        { status: 502 },
-      );
-    }
+    // C-7. Not the same as "no lo encontré, no existe": the search gave up
+    // after MAX_RECONCILE_PAGES without reaching the end of the listing, so
+    // absence is unconfirmed. Surfaced with its own code/message rather than
+    // folded into the generic 500 so staff know NOT to just retry.
+    if (err instanceof ReconciliationTruncatedError) return NextResponse.json({ error: { code: "reconciliation_truncated", message: err.message } }, { status: 409 });
+    if (err instanceof SiigoAuthError) return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Siigo." } }, { status: 502 });
     if (err instanceof SiigoApiError) {
       const status = err.status ?? 502;
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status });

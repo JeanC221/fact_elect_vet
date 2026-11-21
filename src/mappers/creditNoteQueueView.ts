@@ -23,7 +23,9 @@ const lineSchema = z.object({
 
 const itemSchema = z.object({
   provetCreditNoteId: z.string().min(1),
-  consultationId: z.string().min(1),
+  consultationId: z.string().min(1).nullable(),
+  documentKey: z.string().min(1).nullable(),
+  originKind: z.enum(["consultation", "counter_sale"]).nullable(),
   state: z.enum(["ready", "needs_invoice", "outside_app", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown", "rejected"]),
   message: z.string(),
   siigoInvoiceId: z.string().nullable(),

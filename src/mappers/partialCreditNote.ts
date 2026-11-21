@@ -2,6 +2,7 @@ import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi"
 import { CREDIT_NOTE_CUSTOMER_HAS_CONTACT, mailSendFor, type SiigoProduct } from "@/schemas/siigo";
 import { roundTo, sanitizeText, toCents } from "@/schemas/provet";
 import { extractId } from "@/mappers/provetToQueue";
+import { invoiceIdOf } from "@/mappers/creditNoteOriginal";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { todayInColombia } from "@/mappers/provetToSiigo";
 import {
@@ -30,6 +31,10 @@ import {
  *      rules to the same data.
  *   2. `toPartialCreditNotePayload` — turns a `partial` analysis into the Siigo
  *      `POST /v1/credit-notes` body.
+ *
+ * V8.4 — per INVOICE: the caller pairs the NC with the original its
+ * `credit_note_original_invoice` names (V8.3); `original_consultation` is not
+ * read (a counter sale's NC never has one, H-14). §8.2's reversal: `creditNoteReversal.ts`.
  */
 
 /**
@@ -91,7 +96,6 @@ export interface PartialCreditLine {
 
 export type InvalidCreditNoteCode =
   | "not_a_credit_note"
-  | "no_consultation"
   | "no_original_invoice"
   | "empty"
   | "missing_credited_row"
@@ -108,7 +112,8 @@ export type InvalidCreditNoteCode =
   | "missing_quantity";
 
 interface AnalysisIds {
-  consultationId: string;
+  /** V8.4 — the ORIGINAL's consultation; `null` for a counter sale. Never the claim key (that is the original's number). */
+  consultationId: string | null;
   provetCreditNoteId: string;
   originalInvoiceId: string;
 }
@@ -134,18 +139,18 @@ export interface CreditNoteAnalysisInput {
   creditNote: ProvetInvoiceRaw;
   /** May contain rows of other invoices; only the credit note's own rows are read. */
   creditNoteRows: readonly ProvetInvoiceRowRaw[];
-  /** The consultation's ordinary invoice in Provet (`consultation` = the credit note's `original_consultation`). */
+  /** The invoice the credit note credits (V8.4: the one its `credit_note_original_invoice` names). */
   originalInvoice: ProvetInvoiceRaw | null;
   originalRows: readonly ProvetInvoiceRowRaw[];
 }
 
-export const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
+export { invoiceIdOf };
 const fmt = (cents: number) => (cents / 100).toFixed(2);
 
 export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): PartialCreditNoteAnalysis {
   const { creditNote, originalInvoice } = input;
   const provetCreditNoteId = invoiceIdOf(creditNote);
-  const consultationId = extractId(creditNote.original_consultation);
+  const consultationId = originalInvoice ? extractId(originalInvoice.consultation) : null;
   const invalid = (code: InvalidCreditNoteCode, message: string): PartialCreditNoteAnalysis => ({
     kind: "invalid",
     code,
@@ -155,10 +160,7 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
   });
 
   if (!creditNote.credit_note) return invalid("not_a_credit_note", "el documento no es una nota crédito (credit_note ≠ true).");
-  if (!consultationId) return invalid("no_consultation", "no trae original_consultation; no se sabe qué consulta acredita.");
-  if (!originalInvoice) {
-    return invalid("no_original_invoice", `no se encontró en Provet la factura ordinaria de la consulta #${consultationId}.`);
-  }
+  if (!originalInvoice) return invalid("no_original_invoice", "no se encontró en Provet la factura que acredita.");
   const originalInvoiceId = invoiceIdOf(originalInvoice);
 
   const rows = input.creditNoteRows.filter((r) => extractId(r.invoice) === provetCreditNoteId);
@@ -203,7 +205,7 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
     const creditedRowId = extractId(r.credited_invoicerow)!;
     const credited = originalRowsById.get(creditedRowId);
     if (!credited) {
-      return invalid("credits_other_document", `la línea ${extractId(r.url) ?? "(sin id)"} acredita la fila ${creditedRowId}, que no está en la factura #${originalInvoiceId} de la consulta.`);
+      return invalid("credits_other_document", `la línea ${extractId(r.url) ?? "(sin id)"} acredita la fila ${creditedRowId}, que no está en la factura #${originalInvoiceId}.`);
     }
     const lineTotal = Math.abs(r.sum_total);
     creditedCentsByRow.set(creditedRowId, (creditedCentsByRow.get(creditedRowId) ?? 0) + toCents(lineTotal));
@@ -319,49 +321,4 @@ export function toPartialCreditNotePayload(
     // 10.13: mailed exactly when stamped; the contact is the invoice's (see CREDIT_NOTE_CUSTOMER_HAS_CONTACT).
     mail: { send: mailSendFor(true, CREDIT_NOTE_CUSTOMER_HAS_CONTACT) },
   });
-}
-
-/**
- * §8.2 (decided by Jean 2026-09-22, pending the owner's confirmation): a
- * consultation reversed ENTIRELY before its invoice is emitted was a typing
- * error, not a sale — nothing is emitted, no invoice and no credit note.
- *
- * C-16 (`detectFullReversal`, Σ items == 0) only sees a reversal whose
- * negative lines sit INSIDE the ordinary invoice. After C-18(a) a NATIVE
- * Provet credit note's rows never reach `items`, so C-16 is blind to it —
- * measured 2026-09-22: consulta #10 (24.11 + NC −24.11) gave
- * `fullyReversed: false, hasCreditNote: true`, and the confirmation checkbox
- * would have emitted the gross 24.11. This closes that.
- *
- * Reversed = one valid credit note classified `full`, OR valid partial credit
- * notes whose sum reaches the invoice total. Invalid credit notes never count
- * (they are shown as invalid, never guessed into a reversal). Returns `null`
- * when it cannot decide: no ordinary invoice, or more than one (the C-12
- * ambiguity guard already owns that case).
- */
-export function findFullReversal(
-  consultationId: string,
-  invoices: readonly ProvetInvoiceRaw[],
-  rows: readonly ProvetInvoiceRowRaw[],
-): { provetCreditNoteIds: string[] } | null {
-  const ordinary = invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId);
-  if (ordinary.length !== 1) return null;
-  const originalInvoice = ordinary[0];
-  const creditNotes = invoices.filter((i) => i.credit_note && extractId(i.original_consultation) === consultationId);
-  if (creditNotes.length === 0) return null;
-
-  const partialIds: string[] = [];
-  let partialCents = 0;
-  for (const creditNote of creditNotes) {
-    const a = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
-    if (a.kind === "full") return { provetCreditNoteIds: [a.provetCreditNoteId] };
-    if (a.kind === "partial") {
-      partialIds.push(a.provetCreditNoteId);
-      partialCents += a.totalCents;
-    }
-  }
-  // F-05 — no total, no full reversal: `analyzeProvetCreditNote` already refused every note of it.
-  if (originalInvoice.total_with_vat === null) return null;
-  const invoiceCents = toCents(originalInvoice.total_with_vat);
-  return invoiceCents > 0 && partialCents >= invoiceCents ? { provetCreditNoteIds: partialIds } : null;
 }

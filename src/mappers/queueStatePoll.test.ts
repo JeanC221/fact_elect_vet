@@ -49,6 +49,14 @@ describe("parseQueueStateResponse", () => {
     expect(out?.states.get("1")?.state).toBe("FUERA_DE_CORTE");
   });
 
+  it("V3.2 — keeps DESCARTADA (dropping it would leave the row looking billable until the 20 s poll)", () => {
+    const out = parseQueueStateResponse({
+      rows: [{ id: "11260000001", queueState: st("DESCARTADA", { message: "Descartada por Andrea", since: "2026-11-20T15:30:00.000Z" }) }],
+      meta: { queueState: "ok", serverNow: "2026-11-20T15:31:00Z" },
+    });
+    expect(out?.states.get("11260000001")).toMatchObject({ state: "DESCARTADA", since: "2026-11-20T15:30:00.000Z" });
+  });
+
   it("unavailable carries no states", () => {
     expect(parseQueueStateResponse({ rows: [{ id: "1", queueState: null }], meta: { queueState: "unavailable", serverNow: null } })).toEqual({ status: "unavailable", states: new Map() });
   });

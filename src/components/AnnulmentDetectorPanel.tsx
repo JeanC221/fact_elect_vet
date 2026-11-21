@@ -3,12 +3,9 @@
 import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, RefreshCw } from "lucide-react";
-import {
-  parseAnnulmentDetectorResponse,
-  formatDetectedAge,
-  type AnnulmentCandidateWire,
-} from "@/mappers/annulmentDetectorAdmin";
+import { parseAnnulmentDetectorResponse, formatDetectedAge, type AnnulmentCandidateWire } from "@/mappers/annulmentDetectorAdmin";
 import { apiRequest } from "@/services/apiClient";
+import { documentRefTitle } from "@/mappers/documentNumberView";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -136,7 +133,7 @@ export function AnnulmentDetectorPanel() {
           {candidates.map((c) => (
             <PanelItem key={`${c.consultationId}-${c.provetCreditNoteId}`} tone="warn">
               <PanelItemHead
-                who={`Consulta #${c.consultationId}`}
+                who={documentRefTitle(c.consultationId)}
                 detail="· la factura sigue vigente aquí"
                 end={
                   <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>

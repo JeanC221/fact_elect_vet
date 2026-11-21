@@ -103,6 +103,14 @@ export const provetInvoiceRawSchema = z
      */
     credit_note: z.boolean().catch(false),
     /**
+     * V1.1 — `true` on a counter sale (venta de mostrador: `consultation: null`
+     * and no patient). Measured 2026-11-20 on production: a plain boolean,
+     * `countersale__is=true` filters it (47/47). REQUIRED, with no `.catch`:
+     * an absent or non-boolean value must not read as `false`, or a sale would
+     * pass for a consultation-less invoice and vanish from the queue.
+     */
+    countersale: z.boolean(),
+    /**
      * C-1 — the consultation this document reverses. A Provet credit note
      * always carries `consultation: null`, which is why the whole document
      * used to fall out of the queue; the link lives here instead.
@@ -125,8 +133,24 @@ export const provetInvoiceRawSchema = z
      * instant. Anything that is not a string reads as absent (`unknown`).
      */
     invoice_date: z.string().nullish().catch(null),
+    /**
+     * V8.2 — URL of the invoice this credit note reverses (measured: present on
+     * 70/70 NC, H-14). V8.3/V8.5 join on it to tell a consultation from a counter
+     * sale. Like `invoice_date`, absent reads `undefined` and a malformed value `null`; the refinement below then fails
+     * loudly when the document is a credit note. Optional on ordinary invoices.
+     */
+    credit_note_original_invoice: z.string().trim().nullish().catch(null),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((invoice, ctx) => {
+    if (invoice.credit_note && !invoice.credit_note_original_invoice) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["credit_note_original_invoice"],
+        message: "Una nota crédito de Provet debe traer credit_note_original_invoice (enlace a la factura original).",
+      });
+    }
+  });
 
 export const provetConsultationItemRawSchema = z
   .object({

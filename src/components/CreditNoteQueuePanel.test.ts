@@ -7,7 +7,7 @@ import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 
 function item(id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem {
   return {
-    provetCreditNoteId: id, consultationId: `4${id}`, state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
+    provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
     lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", ...extra,
   };
 }
@@ -22,7 +22,7 @@ function html(props: Record<string, unknown>): string {
 describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   it("lista como tabla con las columnas de la cola y el valor con signo", () => {
     const m = html({ data: data([item("7731")]), context: () => ({ client: "Carlos Gómez Ficticio", patient: "Luna", invoiceNumber: "FE-1-2160" }) });
-    for (const h of ["Devolución en Provet", "Consulta", "Cliente · paciente", "Valor", "Plazo", "Estado"]) expect(m).toContain(h);
+    for (const h of ["Devolución en Provet", "Factura original", "Cliente · paciente", "Valor", "Plazo", "Estado"]) expect(m).toContain(h);
     expect(m).toContain("Devolución #7731");
     expect(m).toContain("− $ 35.000");
     expect(m).toContain("Carlos Gómez Ficticio · Luna");
@@ -30,6 +30,21 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("FE-1-2160");
     expect(m).toContain("1 por emitir");
     expect(m).toContain("Emitir nota crédito");
+  });
+
+  it("V8.6 · venta de mostrador: número de factura y «Venta de mostrador», sin «consulta #» ni «null»", () => {
+    const sale = item("8801", { consultationId: null, documentKey: "11260004513", originKind: "counter_sale" });
+    const m = html({ data: data([sale]), context: () => ({ client: "Carlos Mejía Soto", patient: undefined }) });
+    expect(m).toContain("11260004513");
+    expect(m).toContain("Venta de mostrador");
+    expect(m).not.toMatch(/consulta #|null|undefined/i);
+  });
+
+  it("V8.6 · consulta con factura: el número y debajo «Consulta»", () => {
+    const m = html({ data: data([item("8802", { documentKey: "11260004512", originKind: "consultation" })]) });
+    expect(m).toContain("11260004512");
+    expect(m).toMatch(/Consulta/);
+    expect(m).not.toContain("#48802");
   });
 
   it("vencida: cuenta en el encabezado y la insignia del plazo es roja con ícono", () => {

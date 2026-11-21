@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Drawer } from "@/components/ui/Drawer";
 import { StaffName } from "@/components/StaffBadge";
 import { formatCOP } from "@/mappers/consultationQueue";
+import { documentNumberLabel } from "@/mappers/documentNumberView";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { documentKindLabel, formatHistoryDate } from "./InvoiceHistory";
 
@@ -39,7 +40,7 @@ export function InvoiceSnapshotDrawer({ row, onClose }: InvoiceSnapshotDrawerPro
     <>
       {documentKindLabel(row.documentKind)} {row.invoiceNumber ?? row.invoiceId} · lo que se envió
       <span className="mt-0.5 block text-[13px] font-normal text-muted">
-        Emitida el {formatHistoryDate(row.emittedAt)} a las {timeOf(row.emittedAt)}{row.emittedByName && <> por <span className="align-middle"><StaffName name={row.emittedByName} size="sm" /></span></>}
+        {row.consultationId && <>Provet {documentNumberLabel(row.consultationId)} · </>}Emitida el {formatHistoryDate(row.emittedAt)} a las {timeOf(row.emittedAt)}{row.emittedByName && <> por <span className="align-middle"><StaffName name={row.emittedByName} size="sm" /></span></>}
       </span>
     </>
   ) : null;

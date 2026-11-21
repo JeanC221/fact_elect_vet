@@ -217,8 +217,7 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   [DIRECT_NOT_ELIGIBLE_CODE]: { status: 400, outcome: "blocked" },
   [DIRECT_EMISSION_DISABLED_CODE]: { status: 409, outcome: "blocked" },
   config_corrupt: { status: 503, outcome: "blocked" },
-  // F.3 — the billing cutoff: Producción without one, a sale finalized before it
-  // (or without a readable date), `app_settings` without its row.
+  // F.3 — the billing cutoff: Producción without one, a sale finalized before it (or without a readable date), `app_settings` without its row.
   billing_start_missing: { status: 409, outcome: "blocked" },
   before_billing_start: { status: 409, outcome: "blocked" },
   settings_missing: { status: 503, outcome: "blocked" },
@@ -228,6 +227,7 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   external_invoice_match_too_many: { status: 409, outcome: "blocked" },
   external_check_unavailable: { status: 503, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
+  queue_row_dismissed: { status: 409, outcome: "blocked" }, // Plan V · V3.3 — «Ya está en Siigo»; before the claim, or after it with the claim released
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },
   consultation_fully_reversed: { status: 409, outcome: "blocked" },
@@ -306,7 +306,7 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
   const base = {
     event: "invoice.emit",
     http_status: status,
-    consultation_id: parsed.success ? parsed.data.consultationId : null,
+    consultation_id: parsed.success ? parsed.data.documentKey : null, // V2.3 — the claim's key, not the Provet consultation
     amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
   };
   // E.2 (§22.6) — on every answer to a valid request, `blocked` included; absent in the request = `drawer`.

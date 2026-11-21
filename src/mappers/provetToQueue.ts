@@ -3,9 +3,10 @@ import type { ProvetConsultationRaw, ProvetClientRaw, ProvetPatientRaw, ProvetIn
 import type { ConsultationQueueRow, ProvetStatus, QueueCustomer, QuickEditItem } from "@/mappers/consultationQueue";
 import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
-import { findFullReversal } from "@/mappers/partialCreditNote";
+import { findFullReversal } from "@/mappers/creditNoteReversal";
 import { isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
 import { parseFinalizedAt } from "@/mappers/billingCutoff";
+import { consultationRowRef, invoicesByConsultation } from "@/mappers/queueRowKey";
 
 export function extractId(rel: string | null | undefined): string | null {
   if (!rel) return null;
@@ -28,19 +29,19 @@ export function invoiceRowItemCode(r: Pick<ProvetInvoiceRowRaw, "item" | "url">,
   return extractId(r.item) || `ROW-${extractId(r.url) ?? index}`;
 }
 
-const clientName = (c: ProvetClientRaw | undefined): string => {
+export const clientName = (c: ProvetClientRaw | undefined): string => {
   if (!c) return "Cliente desconocido";
   const org = c.organization_name.trim();
   if (org) return org;
   return `${c.firstname} ${c.lastname}`.trim() || "Cliente sin nombre";
 };
 
-const clientDoc = (c: ProvetClientRaw | undefined): string => {
+export const clientDoc = (c: ProvetClientRaw | undefined): string => {
   if (!c) return "—";
   return c.vat_number?.trim() || c.id_number?.trim() || "—";
 };
 
-function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string {
+export function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string {
   if (!candidates || candidates.length === 0) return "";
   const best = [...candidates].sort((a, b) => {
     if (a.is_secondary_owners_phone_number !== b.is_secondary_owners_phone_number) {
@@ -54,7 +55,7 @@ function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string
 type IdType = (typeof identificationTypes)[number];
 
 /** Task 9.6 — Provet's client fields, kept apart instead of collapsed into `clientName`. */
-function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefined {
+export function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefined {
   if (!c) return undefined;
   return {
     firstName: c.firstname,
@@ -71,7 +72,7 @@ function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefine
  * decides (§11.2-D). Person/Company is NOT derived from it — that comes from
  * `customer_type` / `organization_name` (`isQueueCustomerCompany`).
  */
-function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCustomer | undefined): { type: IdType; number: string } {
+export function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCustomer | undefined): { type: IdType; number: string } {
   if (!c || !customer) return { type: "CC", number: "" };
   if (isQueueCustomerCompany(customer)) {
     const nit = c.vat_number?.trim() || c.id_number?.trim() || "";
@@ -107,11 +108,7 @@ export function buildQueueFromProvet(
     const urlId = extractId(p.url);
     if (urlId) patientById.set(urlId, p);
   }
-  const invoiceByConsultation = new Map<string, ProvetInvoiceRaw>();
-  for (const inv of invoices) {
-    const cid = extractId(inv.consultation);
-    if (cid) invoiceByConsultation.set(cid, inv);
-  }
+  const invoicesOf = invoicesByConsultation(invoices); // header: last one wins, as before; key: V2.2
   const phonesByClient = new Map<string, ProvetPhoneNumberRaw[]>();
   for (const ph of phoneNumbers) {
     const cid = extractId(ph.client);
@@ -138,7 +135,7 @@ export function buildQueueFromProvet(
   // the other 2 are null by both routes because they credit documents with no
   // consultation. Hence one hop and no fallback chain.
   //
-  // Deliberately NOT applied to `invoiceByConsultation` above: that map feeds
+  // Deliberately NOT applied to `invoicesOf` above: that map feeds
   // the queue row's `total`, and a credit note's header is not the
   // consultation's invoice. Letting it in would overwrite 1699.04 with 125.00.
   const consultationByInvoiceId = new Map<string, string>();
@@ -147,7 +144,7 @@ export function buildQueueFromProvet(
     const invId = extractId(inv.url) ?? inv.id;
     if (cid && invId) consultationByInvoiceId.set(invId, cid);
   }
-  // C-18 — the header (`invoiceByConsultation` above) already excludes credit
+  // C-18 — the header (`invoicesOf` above) already excludes credit
   // notes; `items` below must too, or the two disagree by construction (a
   // credit note IS its own document, not a correction inside the ordinary
   // one). Tracked separately from `consultationByInvoiceId` because that map
@@ -231,7 +228,7 @@ export function buildQueueFromProvet(
     const client = clientKey ? clientById.get(clientKey) ?? undefined : undefined;
     const patientKey = extractId(con.patients[0]);
     const patient = patientKey ? patientById.get(patientKey) : undefined;
-    const invoice = invoiceByConsultation.get(con.id);
+    const invoice = invoicesOf.get(con.id)?.at(-1);
     // Corte C — billable only once Provet's invoice is Finalized (status 3): a Draft/Open invoice is a sale
     // still in progress (a running hospitalisation account), whatever `finished` says about the consultation.
     const provetStatus: ProvetStatus = invoice && isFinalizedProvetInvoice(invoice) ? "closed" : "pending";
@@ -243,7 +240,7 @@ export function buildQueueFromProvet(
     const total = invoice?.total_with_vat ?? 0;
     const hasCreditNote = creditNoteConsultationIds.has(con.id);
     return {
-      id: con.id,
+      ...consultationRowRef(con.id, invoicesOf.get(con.id)), // V2.2 — `id` = invoice number (D-1), ids apart (D-2)
       clientId: con.client ?? "",
       clientName: clientName(client),
       clientDoc: clientDoc(client),

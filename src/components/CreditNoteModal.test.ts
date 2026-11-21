@@ -126,6 +126,8 @@ describe("partialCreditNoteErrorView (M-26)", () => {
 const item: CreditNoteQueueItem = {
   provetCreditNoteId: "7731",
   consultationId: "48211",
+  documentKey: "10000048211",
+  originKind: "consultation",
   state: "ready",
   message: "",
   siigoInvoiceId: row.invoiceId,
@@ -140,6 +142,14 @@ const item: CreditNoteQueueItem = {
 const drawer = (props: Partial<Parameters<typeof PartialCreditNoteDrawer>[0]> = {}) =>
   renderToStaticMarkup(createElement(PartialCreditNoteDrawer, { item, isSubmitting: false, error: null, onClose: () => {}, onConfirm: () => {}, ...props }));
 
+describe("CreditNoteModal · V8.6 tipo de factura", () => {
+  it("una venta de mostrador vuelve «la venta» a la cola; una consulta, «la consulta»; sin tipo conocido no se afirma venta", () => {
+    expect(modal({ kind: "Venta de mostrador" })).toMatch(/La\s*(<!-- -->)?venta(<!-- -->)? vuelve a la cola/);
+    expect(modal({ kind: "Consulta" })).toMatch(/consulta(<!-- -->)? vuelve a la cola/);
+    expect(modal({})).not.toMatch(/venta(<!-- -->)? vuelve/);
+  });
+});
+
 describe("PartialCreditNoteDrawer (H-13, M-29)", () => {
   it("resumen con la factura por su número, motivo con el texto DIAN y botón rojo con el valor", () => {
     const html = drawer({ original: { ...row, total: 142500 } });
@@ -151,8 +161,15 @@ describe("PartialCreditNoteDrawer (H-13, M-29)", () => {
     expect(html).not.toContain("1 — ");
     expect(button(html, "Emitir nota crédito de \\$35\\.000")).toContain("bg-danger");
   });
-  it("sin la factura en el historial cargado, titula por la consulta", () => {
-    expect(drawer()).toContain("Nota crédito parcial para la consulta #48211");
+  it("sin la factura en el historial cargado, titula por el número de factura de Provet (V8.6)", () => {
+    expect(drawer()).toContain("Nota crédito parcial para factura 10000048211");
+    expect(drawer()).not.toContain("consulta #");
+  });
+  it("V8.6 · venta de mostrador: «Origen» con el tipo y el número; nunca «consulta #null»", () => {
+    const h = drawer({ item: { ...item, consultationId: null, documentKey: "11260004513", originKind: "counter_sale" } });
+    expect(h).toContain("Nota crédito parcial para factura 11260004513");
+    expect(h).toContain("Venta de mostrador · 11260004513");
+    expect(h).not.toMatch(/consulta #|null/);
   });
   it("el motivo 2 dice qué hacer y está deshabilitado; los demás, el texto DIAN tal cual", () => {
     const opts = partialReasonOptions();

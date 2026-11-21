@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { apiRequest } from "@/services/apiClient";
 import { getTabId } from "./deviceIdStorage";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
+import { QUEUE_DISMISSAL_EVENT } from "@/mappers/queueDismissClient";
 import { OPEN_ROW_POLL_MS, PAGE_POLL_MS, parseQueueStateResponse, pollIds, queueStatePollUrl } from "@/mappers/queueStatePoll";
 
 /** The verified states of `ids`, or null when the read failed, was `unavailable` or classified nothing. */
@@ -71,6 +72,17 @@ export function useQueueStatePoll({ openId, pageIds, pageEnabled, onStates }: Us
       clearInterval(pageTimer);
       document.removeEventListener("visibilitychange", both);
     };
+  }, []);
+
+  // V3.4: after «Ya está en Siigo» / «Volver a la lista» saved, read that row's server state now (the other desks get it from the 10 s poll).
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: unknown }>).detail?.id;
+      if (typeof id !== "string") return;
+      void readStates([id]).then((states) => { if (states) latest.current.onStates(states); });
+    };
+    window.addEventListener(QUEUE_DISMISSAL_EVENT, onChanged);
+    return () => window.removeEventListener(QUEUE_DISMISSAL_EVENT, onChanged);
   }, []);
 
   // Opening a panel reads its row now, not at the next tick.

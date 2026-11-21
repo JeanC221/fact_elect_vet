@@ -19,6 +19,7 @@ function invoice(overrides: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw {
     total_with_vat: 0,
     consultation: null,
     credit_note: false,
+    countersale: false,
     original_consultation: null,
     client: null,
     invoice_number: null,

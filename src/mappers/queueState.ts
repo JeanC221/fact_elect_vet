@@ -13,7 +13,7 @@ import type { BillingCutoffClass } from "@/mappers/billingCutoff";
  * An unrecognised claim status is ERROR (row 14), never "no claim": it may already hold a DIAN document.
  */
 
-export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR" | "FUERA_DE_CORTE";
+export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR" | "FUERA_DE_CORTE" | "DESCARTADA";
 
 /** §9.2-B `reason` column; `editing_elsewhere` is row 2 (no billing context to report). */
 export type QueueStateReason =

@@ -11,6 +11,7 @@ const cn = (over: Partial<ProvetInvoiceRaw> = {}): ProvetInvoiceRaw => ({
   total_with_vat: 125,
   consultation: null,
   credit_note: true,
+  countersale: false,
   original_consultation: "https://api.provet.test/consultation/8/",
   client: null,
   invoice_number: null,

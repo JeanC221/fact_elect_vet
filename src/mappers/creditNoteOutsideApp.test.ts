@@ -5,7 +5,7 @@ import { isInvoicedBeforeAppStart } from "@/mappers/creditNoteOutsideApp";
 const B = "https://provet.example/api/0.1";
 const START = new Date("2026-11-10T00:00:00Z");
 const inv = (over: Record<string, unknown>) =>
-  provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, credit_note: false, consultation: `${B}/consultation/7/`, invoice_date: "2026-11-01T10:00:00-05:00", ...over });
+  provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, credit_note: false, countersale: false, consultation: `${B}/consultation/7/`, invoice_date: "2026-11-01T10:00:00-05:00", ...over });
 
 describe("isInvoicedBeforeAppStart", () => {
   it("finalized invoice before the start → true", () => {

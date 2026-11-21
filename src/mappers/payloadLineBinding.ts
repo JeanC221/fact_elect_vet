@@ -1,6 +1,7 @@
 import { FALLBACK_PROVET_CODE, type ItemMapping } from "@/mappers/catalogMapping";
 import type { PayloadItemCheck } from "@/mappers/payloadItemGuard";
 import { invoiceRowItemCode } from "@/mappers/provetToQueue";
+import { OnlyNonBillableItemsError, withoutOmittableLines } from "@/mappers/nonBillableItems";
 import { roundTo, toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 
@@ -27,6 +28,9 @@ import type { ProvetInvoiceRowRaw } from "@/schemas/provetApi";
  * this function the browser mapper's own output, so a change there fails it.
  *
  * No rows: the browser bills one fallback line for Provet's total.
+ *
+ * V6.2 (D-5): a $0 row of a non-billable item (504) has no line, as in the browser; rows that are ALL such
+ * items are refused, never bound to the fallback line. `sum_total` is read verbatim; a priced 504 is bound.
  */
 type BoundLine = {
   code: string;
@@ -79,17 +83,16 @@ export function checkPayloadLinesAgainstRows(
   mapping: ItemMapping[],
 ): PayloadItemCheck {
   const byProvetCode = new Map(mapping.map((m) => [m.provetCode, m]));
-  const sources =
-    rows.length > 0
-      ? rows.map((r, i) => ({ provetCode: invoiceRowItemCode(r, i), name: r.name, amount: r.sum_total }))
-      : [{ provetCode: FALLBACK_PROVET_CODE, name: "Línea de respaldo (consulta sin filas)", amount: provetTotal }];
+  const kept = withoutOmittableLines(rows.map((r, i) => ({ code: invoiceRowItemCode(r, i), name: r.name, amount: r.sum_total })), (s) => s.amount);
+  if (rows.length > 0 && kept.length === 0) return { ok: false, code: "item_taxes_mismatch", message: new OnlyNonBillableItemsError().message };
+  const sources = rows.length > 0 ? kept : [{ code: FALLBACK_PROVET_CODE, name: "Línea de respaldo (consulta sin filas)", amount: provetTotal }];
 
   const expected = new Map<string, { count: number; label: string }>();
   const unmapped: string[] = [];
   for (const s of sources) {
-    const product = boundProduct(byProvetCode.get(s.provetCode));
+    const product = boundProduct(byProvetCode.get(s.code));
     if (!product) {
-      unmapped.push(`«${s.name}» (ítem de Provet ${s.provetCode})`);
+      unmapped.push(`«${s.name}» (ítem de Provet ${s.code})`);
       continue;
     }
     const key = signature(product.code, product.taxIds, 1, expectedAmount(s.amount));

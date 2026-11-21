@@ -23,7 +23,10 @@ export function externalMarkView(row: Pick<ConsultationQueueRow, "queueState" | 
     return { kind: "one", label: `Ya facturada en Siigo · ${match.name}`, tone: "neutral", note: "hecha en Siigo Nube · no la emita aquí" };
   }
   if (match.kind === "many") {
-    return { kind: "many", label: "Posible factura en Siigo", tone: "warn", note: pairNote ?? `${match.names.join(", ")} · revise antes de emitir` };
+    const [first, ...rest] = match.names;
+    const label = `Posible FV en Siigo${first ? ` · ${first}${rest.length ? ` (+${rest.length})` : ""}` : ""}`;
+    const list = rest.length ? `${match.names.join(", ")} · ` : "";
+    return { kind: "many", label, tone: "warn", note: pairNote ?? `${list}revise antes de emitir` };
   }
   return null;
 }

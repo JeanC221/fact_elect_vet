@@ -1,10 +1,14 @@
+import type { ReactNode } from "react";
 import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { canBillState } from "@/mappers/queueStateWire";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { documentNumberLabel } from "@/mappers/documentNumberView";
 import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
 import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
+import { canDismissRow } from "@/mappers/queueDismissClient";
+import { DismissAction } from "./QueueDismissAction";
 
 /**
  * Plan D · D5 (`docs/PLAN_FACTURAR_DIRECTO.md` §4.2, §5, §6). The queue row's action cell: «Facturar» (direct, confirmed
@@ -67,7 +71,7 @@ export function DirectConfirmStrip({ summary: s, colSpan }: { summary: EmitSumma
 
 /** §4.3: the single `aria-live` text of the queue. */
 export function directAnnouncement(state: DirectConfirmState, readings: ReadonlyMap<string, EmitReadiness>): string {
-  if (state.phase === "emitting") return `Emitiendo la factura de #${state.id}`;
+  if (state.phase === "emitting") return `Emitiendo la factura de ${documentNumberLabel(state.id)}`;
   if (state.phase === "confirming") {
     const s = readings.get(state.id)?.summary;
     return s ? `Confirmar factura de ${money(s.total)} a ${s.clientName}, ${docLabel(s)}, ${s.email}. Cancelar tiene el foco.` : "";
@@ -77,16 +81,20 @@ export function directAnnouncement(state: DirectConfirmState, readings: Readonly
 
 const LINK = "max-w-full break-words text-right text-xs text-muted underline hover:text-slate-text";
 
-export function QueueRowActions({ row, disableActions, onReview, direct }: {
+export function QueueRowActions({ row, disableActions, onReview, direct, dismiss }: {
   row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
+  /** V3.4: offer «Ya está en Siigo» (the queue passes it; absent = the cell of before). */
+  dismiss?: boolean;
 }) {
+  const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} /> : null;
   const review = (label: string, focus?: RowFocus) => (
     <Button variant={direct ? "tonal" : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
       disabled={reviewDisabled(row, disableActions)} title={reviewTitle(row)}>{label}</Button>
   );
-  if (!direct) return review("Facturar");
+  const withQuit = (main: ReactNode) => (quit ? <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">{quit}{main}</span> : main);
+  if (!direct) return withQuit(review("Facturar"));
   const r = direct.readings.get(row.id);
-  if (direct.paymentMode !== "credito" || !r) return review("Revisar y facturar"); // P1: contado (or unread) never offers «Facturar»
+  if (direct.paymentMode !== "credito" || !r) return withQuit(review("Revisar y facturar")); // P1: contado (or unread) never offers «Facturar»
   if (r.kind === "hidden") return null;
   const mine = direct.state.phase !== "idle" && direct.state.id === row.id ? direct.state.phase : "idle";
   if (mine === "emitting") {
@@ -114,6 +122,7 @@ export function QueueRowActions({ row, disableActions, onReview, direct }: {
   return (
     <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
       <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+        {quit}
         <Button size="sm" variant="primary" className={ready ? undefined : "cursor-not-allowed opacity-45"} aria-disabled={ready ? undefined : true}
           disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
           onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>

@@ -70,6 +70,7 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
   await pool.query(paymentModeScript(schema));
   await pool.query(transactionOf("docs/sql/SQL_P4_recibo_abono.sql", schema));
   await pool.query(directEmissionScript(schema));
+  await pool.query(queueDismissalsScript(schema)); // Plan V · V3.3 — `POST /api/invoices` reads it before and after the claim
   // Plan D · D3b — the ONE departure from production: the switch defaults to on here, so the suites
   // written before it (E.4) keep testing the Vercel variable alone. The D3b cases set it explicitly
   // and check the script's own default (false) on a bare table.
@@ -106,6 +107,11 @@ export function directEmissionScript(schema: string): string {
 /** C-12 — the transaction of `docs/sql/SQL_C12_catalogo_siigo.sql` (`siigo_catalog`), moved to `schema`. Needs `staff_users` there. */
 export function siigoCatalogScript(schema: string): string {
   return transactionOf("docs/sql/SQL_C12_catalogo_siigo.sql", schema);
+}
+
+/** Plan V · V3.1 — the transaction of `docs/sql/SQL_V_descartes.sql` (`queue_dismissals`), moved to `schema`. Needs `staff_users` there. */
+export function queueDismissalsScript(schema: string): string {
+  return transactionOf("docs/sql/SQL_V_descartes.sql", schema);
 }
 
 function transactionOf(file: string, schema: string): string {

@@ -14,7 +14,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 ## Su día en 4 pasos
 1. Entre con su correo y contraseña.
-2. En **Por facturar**, deje el filtro en **Listas para facturar**.
+2. En **Por facturar**, deje el filtro en **Listas por facturar**.
 3. Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.
 4. Una vez al día, mire la pestaña **Notas crédito**.
 
@@ -23,16 +23,16 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 ---
 
 ## Cola
-**Para qué sirve:** aquí aparecen las consultas que ya se cerraron en Provet y están listas para facturar.
+**Para qué sirve:** aquí aparecen las consultas y ventas que ya se cerraron en Provet y están listas para facturar.
 
 **Cómo se usa**
-1. Busque por cliente, paciente o número de consulta.
-2. Mire la columna **Estado**. Debe decir **Por facturar**.
+1. Busque por cliente, paciente o número de factura.
+2. Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Por facturar**.
 3. Pulse **Facturar**.
 
 **Si algo sale mal**
-- Dice **Ya facturada en Siigo**: no la emita. Ya existe en Siigo Nube.
-- Dice **Sin finalizar en Provet**: pida que la finalicen en Provet. Pasa sola a **Por facturar**.
+- Una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo para ver el motivo.
+- En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.
 - Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.
 
 *Celular: solo se puede mirar. Para facturar, use un computador.*
@@ -204,7 +204,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 | Panel | Para qué sirve | Cuidado |
 |---|---|---|
 | **Estado DIAN** | Ver rechazados y documentos sin respuesta. | Solo consulta. |
-| **Emisiones bloqueadas** ⚑ | Rescatar una consulta trabada por una emisión que falló a medias. | **Peligro.** Primero busque la consulta en Siigo Nube. Si la factura existe y desbloquea, sale duplicada ante la DIAN. No se deshace. |
+| **Emisiones bloqueadas** ⚑ | Rescatar una consulta trabada por una emisión que falló a medias. | **Peligro.** Primero busque la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace. |
 | **Reparar historial** | Agregar al historial un documento ya emitido que no aparece. | No emite ni anula nada. |
 | **Facturas revertidas en Provet y vigentes aquí** | Avisar devoluciones totales cuya factura sigue vigente. | Solo consulta. Anule desde el **Historial**. |
 | **Pendientes antiguos** | Buscar emisiones sin confirmar y consultas nunca facturadas. | Solo consulta. |
@@ -249,7 +249,8 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | Término | Globo |
 |---|---|
 | **Por facturar** | Consulta cerrada en Provet que nadie ha facturado. Pulse **Facturar**. |
-| **Sin finalizar en Provet** | La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Por facturar**. |
+| **Sin finalizar en Provet** | La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Listas por facturar**. |
+| **Ya está en Siigo** *(aprobado 2026-11-21)* | Úselo si ya la facturaron a mano en Siigo Nube: sale de **Listas por facturar** y queda en **Descartadas**. Desde el ojo se puede **Volver a la lista**. |
 | **Ya facturada en Siigo** | Alguien la facturó a mano en Siigo Nube. No la emita aquí: saldría repetida. |
 | **Anterior al inicio de la app** ⚑ | Se cerró en Provet antes de la fecha de inicio. Esas se facturan en Siigo Nube. |
 | **La está revisando** | Otra persona tiene abierta esta consulta. Pregúntele antes de emitir. |

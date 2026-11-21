@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import { provetInvoiceRawSchema, provetInvoiceRowRawSchema, type ProvetInvoiceRaw, type ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 import {
   analyzeProvetCreditNote,
-  findFullReversal,
   toPartialCreditNotePayload,
   PartialCreditNoteReasonError,
   CreditNoteBalanceError,
@@ -11,6 +10,7 @@ import {
   type PartialCreditNoteAnalysis,
 } from "@/mappers/partialCreditNote";
 import { MissingCreditNoteSettingError, siigoCreditNoteSchema } from "@/mappers/creditNote";
+import { findFullReversal } from "@/mappers/creditNoteReversal";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import type { SiigoProduct } from "@/schemas/siigo";
 
@@ -25,7 +25,7 @@ import type { SiigoProduct } from "@/schemas/siigo";
 const BASE = "https://provet.example/api/0.1";
 
 function inv(over: Record<string, unknown>): ProvetInvoiceRaw {
-  return provetInvoiceRawSchema.parse({ status: 3, credit_note: false, ...over });
+  return provetInvoiceRawSchema.parse({ status: 3, credit_note: false, countersale: false, ...over });
 }
 function row(over: Record<string, unknown>): ProvetInvoiceRowRaw {
   return provetInvoiceRowRawSchema.parse({ name: "Ítem", quantity: 1, price: 0, ...over });
@@ -38,7 +38,7 @@ const ORIGINAL_ROWS = [
 ];
 
 function creditNote(total: number, over: Record<string, unknown> = {}) {
-  return inv({ id: 60, url: `${BASE}/invoice/60/`, credit_note: true, consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: total, ...over });
+  return inv({ id: 60, url: `${BASE}/invoice/60/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: total, ...over });
 }
 function ncRow(id: number, credited: number | null, sumTotal: number, quantity = -1, over: Record<string, unknown> = {}) {
   return row({
@@ -175,9 +175,24 @@ describe("analyzeProvetCreditNote — fail-loud guards (design §6)", () => {
     expect(invalid(analyze(creditNote(-100), [ncRow(601, 501, -100)], null, [])).code).toBe("no_original_invoice");
   });
 
-  it("a document that is not a credit note, or has no original_consultation, is rejected", () => {
+  it("a document that is not a credit note is rejected", () => {
     expect(invalid(analyze(inv({ id: 60, url: `${BASE}/invoice/60/`, total_with_vat: -100 }), [ncRow(601, 501, -100)])).code).toBe("not_a_credit_note");
-    expect(invalid(analyze(creditNote(-100, { original_consultation: null }), [ncRow(601, 501, -100)])).code).toBe("no_consultation");
+  });
+
+  it("V8.4 — a counter-sale NC (no original_consultation, H-14) is analysed against its original: partial, consultation null", () => {
+    const sale = inv({ id: 50, url: `${BASE}/invoice/50/`, consultation: null, countersale: true, total_with_vat: 300 });
+    const a = analyze(creditNote(-100, { original_consultation: null }), [ncRow(601, 501, -100)], sale);
+    expect(a).toMatchObject({ kind: "partial", consultationId: null, provetCreditNoteId: "60", originalInvoiceId: "50", totalCents: 10000 });
+  });
+
+  it("V8.4 — the consultation comes from the ORIGINAL invoice, never from the NC's original_consultation hint", () => {
+    const a = analyze(creditNote(-100, { original_consultation: `${BASE}/consultation/8/` }), [ncRow(601, 501, -100)]);
+    expect(a).toMatchObject({ kind: "partial", consultationId: "7" });
+  });
+
+  it("V8.4 — messages name the original invoice, not a consultation", () => {
+    expect(invalid(analyze(creditNote(-100), [ncRow(601, 501, -100)], null, [])).message).not.toMatch(/consulta/);
+    expect(invalid(analyze(creditNote(-100), [ncRow(601, 999, -100)])).message).toMatch(/fila 999, que no está en la factura #50\.$/);
   });
 
   it("a credit note with no rows blocks", () => {
@@ -304,7 +319,7 @@ describe("findFullReversal", () => {
   });
 
   it("several partial credit notes that together cover the whole invoice → reversed", () => {
-    const nc2 = inv({ id: 61, url: `${BASE}/invoice/61/`, credit_note: true, consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: -200 });
+    const nc2 = inv({ id: 61, url: `${BASE}/invoice/61/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", consultation: null, original_consultation: `${BASE}/consultation/7/`, total_with_vat: -200 });
     const r2 = row({ url: `${BASE}/invoicerow/611/`, invoice: `${BASE}/invoice/61/`, item: `${BASE}/item/12/`, quantity: -2, sum_total: -200, credited_invoicerow: `${BASE}/invoicerow/502/` });
     const r = findFullReversal("7", all(creditNote(-100), nc2), [...ORIGINAL_ROWS, ncRow(601, 501, -100), r2]);
     expect(r?.provetCreditNoteIds.sort()).toEqual(["60", "61"]);

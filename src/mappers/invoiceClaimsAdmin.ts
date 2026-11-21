@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { historyRepairNeedsReview } from "@/mappers/historyRepairOutcome";
+import { documentRefText } from "@/mappers/documentNumberView";
 
 /**
  * Pure layer behind the admin "Emisiones bloqueadas" panel.
  *
- * The component that renders this is a thin `.tsx`; everything decidable —
- * response parsing, status wording, and how each API failure is explained to
- * the admin — lives here so it is covered by the node-environment Vitest suite
+ * The component that renders this is a thin `.tsx`; everything decidable — response parsing, status wording,
+ * and how each API failure is explained to the admin — lives here so it is covered by the node-environment Vitest suite
  * (this repo has no jsdom/RTL, by convention: see the Task 5.1 note in
  * docs/PROJECT_STATE.md).
  *
@@ -324,10 +324,10 @@ export function formatClaimAge(claimedAt: string, now: Date = new Date()): strin
   return `hace ${days} d`;
 }
 
-/** Confirmation text shown before a release. Names the consultation explicitly. */
+/** Confirmation text shown before a release. Names the document («factura <número>») explicitly. */
 export function releaseConfirmationMessage(consultationId: string, reinforced = false): string {
   return (
-    `Busque en Siigo Nube una factura de la consulta #${consultationId}. ` +
+    `Busque en Siigo Nube una factura emitida para ${documentRefText(consultationId)}. ` +
     "Si existe y la desbloquea, se puede emitir un segundo documento ante la DIAN, y eso no se puede deshacer." +
     (reinforced ? ` ${REINFORCED_RELEASE_WARNING}` : "")
   );

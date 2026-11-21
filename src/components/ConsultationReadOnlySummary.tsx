@@ -4,14 +4,12 @@ import type { ReactNode } from "react";
 import { Monitor } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
-
-/** «18/10 · 10:12» en hora de Colombia (UTC-5). */
-function formatSummaryDate(value: Date): string {
-  const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).formatToParts(new Date(value));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("day")}/${get("month")} · ${get("hour")}:${get("minute")}`;
-}
+import { documentNumberLabel } from "@/mappers/documentNumberView";
+import { isDismissedRow } from "@/mappers/queueDismissClient";
+import { RestoreAction } from "./QueueDismissAction";
+import { queueReasonView, formatReasonDate } from "@/mappers/queueReasonView";
+import { QueueReasonSection } from "./QueueReasonSection";
+import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -38,25 +36,34 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  */
 /** `mobile`: the phone cannot bill, so the footer says where to (the desktop view has the real buttons beside the eye). */
 export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onClose }: { row: ConsultationQueueRow | null; isAdmin: boolean; mobile?: boolean; onClose: () => void }) {
+  const reason = row ? queueReasonView(row) : null;
   return (
     <Drawer
       open={row !== null}
-      title={row ? `Consulta #${row.id}` : ""}
+      title={row ? documentNumberLabel(row.id) : ""}
       onClose={onClose}
       closeLabel="Volver a la cola"
-      footer={mobile ? (
-        <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
-          <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          Para facturar, abra esta consulta en un computador o una tablet.
-        </p>
+      footer={(mobile || (row && isDismissedRow(row))) ? (
+        <div className="flex flex-col gap-2">
+          {row && isDismissedRow(row) && <RestoreAction id={row.id} onDone={onClose} />}
+          {mobile && (
+            <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
+              <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              Para facturar, abra esta consulta en un computador o una tablet.
+            </p>
+          )}
+        </div>
       ) : undefined}
     >
       {row && (
         <>
-          <p className="text-[13px] text-muted">{formatSummaryDate(row.createdAt)}{row.patientName ? ` · ${row.patientName}` : ""}</p>
-          <Section title="Estado">
-            <QueueStatusContent row={row} isAdmin={isAdmin} />
-          </Section>
+          <p className="text-[13px] text-muted">{formatReasonDate(row.createdAt)}{` · ${queueRowKind(row)}`}{row.patientName && row.patientName !== "—" ? ` · ${row.patientName}` : ""}</p>
+          {/* V5.2b: a row outside «Listas» says why (and its dates) here; a row of «Listas» (phone) keeps «Estado». */}
+          {reason ? <QueueReasonSection view={reason} createdAt={row.createdAt} /> : (
+            <Section title="Estado">
+              <QueueStatusContent row={row} isAdmin={isAdmin} />
+            </Section>
+          )}
           <Section title="Cliente">
             <dl className="flex flex-col gap-2">
               <Field label="Nombre">{row.clientName}</Field>

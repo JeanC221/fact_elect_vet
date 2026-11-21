@@ -130,7 +130,7 @@ describe("buildHistoryListSql", () => {
     expect(sql.filterParams).toEqual(["Rejected", `%${evil}%`]);
     expect(sql.pageParams).toEqual(["Rejected", `%${evil}%`, 15, 0]);
     expect(sql.pageSql).toContain("status = $1");
-    expect(sql.pageSql).toContain("invoice_id ILIKE $2 OR invoice_number ILIKE $2 OR form_snapshot->>'name' ILIKE $2 OR form_snapshot->>'identificationNumber' ILIKE $2");
+    expect(sql.pageSql).toContain("invoice_id ILIKE $2 OR invoice_number ILIKE $2 OR form_snapshot->>'name' ILIKE $2 OR form_snapshot->>'identificationNumber' ILIKE $2 OR consultation_id ILIKE $2"); // V2.5: el número de factura de Provet
     expect(sql.pageSql).toMatch(/LIMIT \$3 OFFSET \$4$/);
   });
 

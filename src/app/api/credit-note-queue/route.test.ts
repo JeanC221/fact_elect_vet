@@ -26,9 +26,10 @@ import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 const B = "https://provet.example/api/0.1";
-const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
-const OTHER = provetInvoiceRawSchema.parse({ id: 80, url: `${B}/invoice/80/`, status: 3, consultation: `${B}/consultation/9/`, total_with_vat: 10, credit_note: false });
-const NC = provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: -100, credit_note: true, invoice_date: new Date().toISOString() });
+const KEY = "10000000050";
+const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, invoice_number: KEY, total_with_vat: 300, credit_note: false, countersale: false });
+const OTHER = provetInvoiceRawSchema.parse({ id: 80, url: `${B}/invoice/80/`, status: 3, consultation: `${B}/consultation/9/`, invoice_number: "10000000080", total_with_vat: 10, credit_note: false, countersale: false });
+const NC = provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: -100, credit_note: true, credit_note_original_invoice: `${B}/invoice/50/`, countersale: false, invoice_date: new Date().toISOString() });
 const ROWS = [
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, name: "C", quantity: 1, sum_total: 100 }),
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/502/`, invoice: `${B}/invoice/50/`, item: `${B}/item/12/`, name: "V", quantity: 2, sum_total: 200 }),
@@ -47,9 +48,9 @@ const lastSegment = (rel: string | null | undefined) => rel?.split("/").filter(B
 function fakeTenant(base: ProvetInvoiceRaw[], { history = 0, honorFilters = true, status = 200 } = {}) {
   const invoices = [...base];
   for (let i = 0; i < history; i++) {
-    invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false }));
+    invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false, countersale: false }));
     if (i % 200 === 0) {
-      invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, invoice_date: "2020-01-01T00:00:00Z" }));
+      invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, credit_note_original_invoice: `${B}/invoice/H${i}/`, countersale: false, invoice_date: "2020-01-01T00:00:00Z" }));
     }
   }
   const calls: URL[] = [];
@@ -59,6 +60,12 @@ function fakeTenant(base: ProvetInvoiceRaw[], { history = 0, honorFilters = true
     if (status !== 200) return new Response("{}", { status });
     const q = url.searchParams;
     let results: unknown[];
+    const detail = /\/invoice\/([^/]+)\/$/.exec(url.pathname);
+    if (detail) {
+      // V8.3 — `GET /invoice/{id}/` (the one-by-one read of an original).
+      const found = invoices.find((i) => lastSegment(i.url) === detail[1]);
+      return found ? new Response(JSON.stringify(found), { status: 200 }) : new Response("{}", { status: 404 });
+    }
     if (url.pathname.endsWith("/invoicerow/")) {
       const ids = (q.get("invoice__in") ?? "").split(",");
       results = honorFilters ? ROWS.filter((r) => ids.includes(lastSegment(r.invoice) ?? "")) : ROWS;
@@ -96,7 +103,7 @@ beforeEach(() => {
   creditNoteQueueCache.clear();
   vi.stubGlobal("fetch", fetchMock);
   process.env.PROVET_BASE_URL = B;
-  queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: "7", status: "emitted", invoice_id: "GUID-50" }] });
+  queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: KEY, status: "emitted", invoice_id: "GUID-50" }] });
   vi.mocked(listCreditNoteClaims).mockResolvedValue([]);
   vi.mocked(readBillingStart).mockResolvedValue({ billingStartAt: null, updatedAt: "2026-01-01T00:00:00.000Z", updatedByName: null });
   vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
@@ -251,6 +258,8 @@ describe("GET /api/credit-note-queue — task 2.9: no whole /invoice/ download",
   });
 
   it("a pending credit note older than the sync window stays in the queue (the app invoiced its consultation)", async () => {
+    // V8.3 — «however old» = after the app start (the app emits nothing finalized before it).
+    vi.mocked(readBillingStart).mockResolvedValue({ billingStartAt: "2019-12-01T00:00:00.000Z", updatedAt: "2019-12-01T00:00:00.000Z", updatedByName: null });
     const old = provetInvoiceRawSchema.parse({ ...NC, invoice_date: "2020-01-02T15:00:00Z", modified: "2020-01-02T15:00:00Z" });
     fakeTenant([ORIGINAL, OTHER, old]);
     const json = await (await get()).json();
@@ -286,6 +295,45 @@ describe("GET /api/credit-note-queue — task 2.9: no whole /invoice/ download",
     fakeTenant([ORIGINAL, OTHER, NC], { history: 50, honorFilters: false });
     const ignored = (await (await get()).json()).items;
     expect(ignored).toEqual(honored);
+  });
+});
+
+describe("GET /api/credit-note-queue — V8.3: NC → original by credit_note_original_invoice", () => {
+  const SALE = provetInvoiceRawSchema.parse({ id: 51, url: `${B}/invoice/51/`, status: 3, consultation: null, countersale: true, invoice_number: "10000000051", total_with_vat: 40, credit_note: false });
+  const SALE_NC = provetInvoiceRawSchema.parse({ ...NC, id: 70, url: `${B}/invoice/70/`, original_consultation: null, credit_note_original_invoice: `${B}/invoice/51/`, total_with_vat: -40 });
+  const detailCalls = (calls: URL[]) => calls.filter((u) => /\/invoice\/[^/]+\/$/.test(u.pathname));
+
+  it("a counter-sale NC (no original_consultation) is listed: its original is read once by id, never by consultation", async () => {
+    const calls = fakeTenant([ORIGINAL, OTHER, NC, SALE, SALE_NC]);
+    const json = await (await get()).json();
+    const sale = json.items.find((i: { provetCreditNoteId: string }) => i.provetCreditNoteId === "70");
+    expect(sale).toMatchObject({ originKind: "counter_sale", documentKey: "10000000051", consultationId: null });
+    expect(detailCalls(calls).map((u) => u.pathname)).toEqual(["/api/0.1/invoice/51/"]);
+    expect(json.items.find((i: { provetCreditNoteId: string }) => i.provetCreditNoteId === "60")).toMatchObject({ originKind: "consultation", documentKey: KEY, state: "ready" });
+  });
+
+  it("an original Provet does not have (404) → the NC is shown as invalid, the rest of the queue still answers", async () => {
+    fakeTenant([ORIGINAL, OTHER, NC, SALE_NC]);
+    const json = await (await get()).json();
+    expect(json.items.find((i: { provetCreditNoteId: string }) => i.provetCreditNoteId === "70")).toMatchObject({ state: "invalid", documentKey: null });
+    expect(json.items.find((i: { provetCreditNoteId: string }) => i.provetCreditNoteId === "60").state).toBe("ready");
+  });
+
+  it("V8.7 — an NC de NC (Q7: manual) is not listed, costs no read by id and no /invoicerow/ id; the NC it undoes stays ready", async () => {
+    // H-17b shape: same day, positive total, linked to the NC it undoes (60). original_consultation not measured: carried here.
+    const NC_OF_NC = provetInvoiceRawSchema.parse({ ...NC, id: 61, url: `${B}/invoice/61/`, total_with_vat: 100, credit_note_original_invoice: `${B}/invoice/60/` });
+    const calls = fakeTenant([ORIGINAL, OTHER, NC, NC_OF_NC]);
+    const json = await (await get()).json();
+    expect(json.items.map((i: { provetCreditNoteId: string }) => i.provetCreditNoteId)).toEqual(["60"]);
+    expect(json.items[0]).toMatchObject({ state: "ready", documentKey: KEY });
+    expect(detailCalls(calls)).toEqual([]);
+    expect(rowCalls(calls).flatMap((u) => u.searchParams.get("invoice__in")!.split(",")).sort()).toEqual(["50", "60"]);
+  });
+
+  it("consultation originals cost no read by id (they come from consultation__in)", async () => {
+    const calls = fakeTenant([ORIGINAL, OTHER, NC]);
+    await get();
+    expect(detailCalls(calls)).toEqual([]);
   });
 });
 

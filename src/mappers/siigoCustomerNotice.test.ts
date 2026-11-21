@@ -1,0 +1,86 @@
+import { describe, it, expect } from "vitest";
+import {
+  customerDifferences,
+  customerNoticeView,
+  parseSiigoCustomerListing,
+  SiigoCustomerUnreadableError,
+} from "./siigoCustomerNotice";
+
+describe("parseSiigoCustomerListing (V4.3)", () => {
+  it("0 resultados → none", () => {
+    expect(parseSiigoCustomerListing({ results: [] })).toEqual({ kind: "none" });
+  });
+
+  it("nombre como lista de Siigo [nombres, apellidos] y correos de los contactos", () => {
+    const body = { results: [{ identification: "1012345600", name: ["Ana María", "Pérez"], contacts: [{ email: "Ana@Mail.com" }, { first_name: "x" }], extra: 1 }] };
+    expect(parseSiigoCustomerListing(body)).toEqual({ kind: "one", name: "Ana María Pérez", emails: ["ana@mail.com"] });
+  });
+
+  it("nombre como texto, sin contactos", () => {
+    expect(parseSiigoCustomerListing({ results: [{ name: "Clínica Vet SAS" }] })).toEqual({ kind: "one", name: "Clínica Vet SAS", emails: [] });
+  });
+
+  it.each([
+    ["sin results", {}],
+    ["no es objeto", null],
+    ["dos terceros: no se sabe cuál", { results: [{ name: "A" }, { name: "B" }] }],
+    ["sin nombre", { results: [{ identification: "1" }] }],
+    ["nombre vacío", { results: [{ name: ["", " "] }] }],
+    ["nombre de otro tipo", { results: [{ name: 5 }] }],
+  ])("%s → falla en voz alta, nunca «no existe»", (_t, body) => {
+    expect(() => parseSiigoCustomerListing(body)).toThrow(SiigoCustomerUnreadableError);
+  });
+});
+
+describe("customerDifferences", () => {
+  const siigo = { kind: "one" as const, name: "Ana María Pérez", emails: ["ana@mail.com"] };
+
+  it("mismo nombre sin importar tildes, mayúsculas ni orden → sin diferencias", () => {
+    expect(customerDifferences({ name: "PEREZ ana maria", email: "ANA@mail.com" }, siigo)).toEqual([]);
+  });
+
+  it("nombre distinto", () => {
+    expect(customerDifferences({ name: "Ana Gómez", email: "ana@mail.com" }, siigo)).toEqual([
+      { field: "name", typed: "Ana Gómez", siigo: "Ana María Pérez" },
+    ]);
+  });
+
+  it("correo distinto y correo escrito vacío no se compara", () => {
+    expect(customerDifferences({ name: "Ana María Pérez", email: "otra@mail.com" }, siigo)).toEqual([
+      { field: "email", typed: "otra@mail.com", siigo: "ana@mail.com" },
+    ]);
+    expect(customerDifferences({ name: "Ana María Pérez", email: "  " }, siigo)).toEqual([]);
+  });
+
+  it("Siigo sin correo y se escribió uno: diferencia con siigo null", () => {
+    expect(customerDifferences({ name: "Ana María Pérez", email: "a@b.co" }, { kind: "one", name: "Ana María Pérez", emails: [] })).toEqual([
+      { field: "email", typed: "a@b.co", siigo: null },
+    ]);
+  });
+});
+
+describe("customerNoticeView", () => {
+  const typed = { name: "Ana Gómez", email: "ana@mail.com" };
+  it("sin lectura o cargando → nada", () => {
+    expect(customerNoticeView({ status: "idle" }, typed)).toBeNull();
+    expect(customerNoticeView({ status: "loading" }, typed)).toBeNull();
+  });
+  it("no existe en Siigo → nada (Siigo lo crea con el cuerpo)", () => {
+    expect(customerNoticeView({ status: "not_found" }, typed)).toBeNull();
+  });
+  it("existe y coincide → nada", () => {
+    expect(customerNoticeView({ status: "found", name: "Ana Gómez", emails: ["ana@mail.com"] }, typed)).toBeNull();
+  });
+  it("existe y difiere → aviso en español que dice que Siigo ignora lo tecleado", () => {
+    const v = customerNoticeView({ status: "found", name: "Ana María Pérez", emails: ["ana@mail.com"] }, typed);
+    expect(v?.tone).toBe("warn");
+    expect(v?.title).toMatch(/ya existe en Siigo/i);
+    expect(v?.lines).toEqual(["Nombre: aquí «Ana Gómez»; en Siigo «Ana María Pérez»."]);
+    expect(v?.footer).toMatch(/no se actualiza/i);
+  });
+  it("no se pudo leer → texto neutro «sin confirmar», nunca un valor inventado", () => {
+    const v = customerNoticeView({ status: "unavailable" }, typed);
+    expect(v?.tone).toBe("muted");
+    expect(v?.title).toMatch(/sin confirmar/i);
+  });
+});

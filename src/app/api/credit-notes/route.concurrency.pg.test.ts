@@ -55,6 +55,10 @@ vi.mock("@/services/provetApi", async (importOriginal) => ({
   fetchInvoicesForConsultation: vi.fn(),
   fetchInvoiceRowsForInvoices: vi.fn(),
 }));
+vi.mock("@/services/provetInvoiceDetail", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/provetInvoiceDetail")>()),
+  fetchInvoicesByIdOneByOne: vi.fn(),
+}));
 vi.mock("@/services/siigoApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/siigoApi")>();
   const fakePost = (kind: "annulment" | "partial") => async (payload: { invoice: string }, _token: string, _partner: string, key: string) => {
@@ -95,6 +99,7 @@ const { POST: emitPartial } = await import("@/app/api/partial-credit-notes/route
 const { DELETE: adminReleaseCreditNote } = await import("@/app/api/credit-note-claims/route");
 const { annulmentConflictMessage } = await import("@/services/invoiceClaims");
 const { fetchCreditNotes, fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices } = await import("@/services/provetApi");
+const { fetchInvoicesByIdOneByOne } = await import("@/services/provetInvoiceDetail");
 const { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, sessionRequest } = await import("@/test/sessionRequest");
 
 /**
@@ -121,15 +126,23 @@ const NC_DOCUMENT_TYPE_ID = 2379;
 const B = "https://provet.example/api/0.1";
 const mapping = { items: [{ provetCode: "11", siigoProductId: "P-11" }], payments: [], version: 1, updatedAt: "x", documentTypeId: 1, creditNoteDocumentTypeId: 162, sellerId: 3 } as unknown as CatalogMapping;
 const products = [{ id: "P-11", code: "CONS-01", name: "Consulta", taxes: [{ id: 7 }] }] as unknown as SiigoProduct[];
-function world(consultationId: string) {
-  const invoiceId = `${consultationId}0`;
-  const creditNoteId = `${consultationId}1`;
+/**
+ * V8.4 — `consultationId` is the claim key since V2.3: the original's 11-digit invoice number (D-1),
+ * not the Provet consultation id (`provetConsultationId`). `counterSale`: a counter sale (H-14: no
+ * consultation, and its NC carries no `original_consultation`), joined only by the NC's link.
+ */
+function world(provetConsultationId: string, counterSale = false) {
+  const consultationId = `112000${provetConsultationId}`;
+  const invoiceId = `${provetConsultationId}0`;
+  const creditNoteId = `${provetConsultationId}1`;
   const original = provetInvoiceRawSchema.parse({
-    id: Number(invoiceId), url: `${B}/invoice/${invoiceId}/`, status: 3, consultation: `${B}/consultation/${consultationId}/`, total_with_vat: 300, credit_note: false,
+    id: Number(invoiceId), url: `${B}/invoice/${invoiceId}/`, status: 3, invoice_number: consultationId, total_with_vat: 300, credit_note: false,
+    consultation: counterSale ? null : `${B}/consultation/${provetConsultationId}/`, countersale: counterSale,
   });
   const creditNote = provetInvoiceRawSchema.parse({
-    id: Number(creditNoteId), url: `${B}/invoice/${creditNoteId}/`, status: 3, consultation: null,
-    original_consultation: `${B}/consultation/${consultationId}/`, total_with_vat: -100, credit_note: true,
+    id: Number(creditNoteId), url: `${B}/invoice/${creditNoteId}/`, status: 3, consultation: null, countersale: false,
+    original_consultation: counterSale ? null : `${B}/consultation/${provetConsultationId}/`, total_with_vat: -100, credit_note: true,
+    credit_note_original_invoice: `${B}/invoice/${invoiceId}/`,
   });
   const row = (o: Record<string, unknown>) => provetInvoiceRowRawSchema.parse({ name: "Consulta", quantity: 1, ...o });
   const originalRows = [
@@ -140,11 +153,11 @@ function world(consultationId: string) {
     ...originalRows,
     row({ url: `${B}/invoicerow/${creditNoteId}1/`, invoice: `${B}/invoice/${creditNoteId}/`, quantity: -1, sum_total: -100, credited_invoicerow: `${B}/invoicerow/${invoiceId}1/` }),
   ];
-  const siigoInvoiceId = `GUID-${consultationId}`;
+  const siigoInvoiceId = `GUID-${provetConsultationId}`;
   const analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice: original, originalRows });
   if (analysis.kind !== "partial") throw new Error(analysis.kind);
   const partialPayload = toPartialCreditNotePayload(analysis, { siigoInvoiceId, reason: 1, documentTypeId: 162, paymentTypeId: 5, mapping, siigoProducts: products });
-  return { consultationId, siigoInvoiceId, creditNoteId, original, creditNote, rows, partialPayload };
+  return { consultationId, invoiceId, siigoInvoiceId, creditNoteId, original, creditNote, rows, partialPayload };
 }
 type World = ReturnType<typeof world>;
 const worlds = new Map<string, World>();
@@ -154,8 +167,8 @@ let seq = 0;
  * A fresh consultation, invoiced: claim `emitted` + its history row, as `POST /api/invoices` leaves them.
  * Digits only (they become Provet ids).
  */
-async function invoicedConsultation(): Promise<World> {
-  const w = world(String(70_000 + ++seq));
+async function invoicedConsultation(counterSale = false): Promise<World> {
+  const w = world(String(70_000 + ++seq), counterSale);
   worlds.set(w.consultationId, w);
   await pool!.query(
     `INSERT INTO invoice_claims (consultation_id, status, idempotency_key, invoice_id, resolved_at) VALUES ($1, 'emitted', 'KSEED', $2, now())`,
@@ -241,10 +254,12 @@ describe.skipIf(!url)("annulment and partial credit note under real concurrency 
     siigo.lookupFails = false;
     // Provet answers from the consultations this file created.
     vi.mocked(fetchCreditNotes).mockImplementation(async () => [...worlds.values()].map((w) => w.creditNote));
-    vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => {
-      const w = worlds.get(consultationId);
-      return w ? [w.original] : [];
-    });
+    vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) =>
+      [...worlds.values()].filter((w) => w.original.consultation?.endsWith(`/consultation/${consultationId}/`)).map((w) => w.original),
+    );
+    vi.mocked(fetchInvoicesByIdOneByOne).mockImplementation(async (ids) =>
+      [...worlds.values()].filter((w) => ids.includes(w.invoiceId)).map((w) => w.original),
+    );
     vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(async (ids) =>
       [...worlds.values()].flatMap((w) => w.rows).filter((r) => ids.some((id) => r.invoice?.endsWith(`/invoice/${id}/`))),
     );
@@ -434,6 +449,40 @@ describe.skipIf(!url)("annulment and partial credit note under real concurrency 
     }
     expect((await bodyOf(await first)).status).toBe(200);
     expect(siigo.posts).toHaveLength(1);
+  });
+
+  describe.each([2, 5])("V8.4 — counter sale: %i PCs emit its partial credit note (no original_consultation) at once", (n) => {
+    it("1 credit note reaches Siigo; the claims are keyed by the sale's number; «Anular» afterwards is blocked", async () => {
+      const w = await invoicedConsultation(true);
+      const results = await Promise.all(Array.from({ length: n }, (_, i) => partialFrom(w, keyFor(w, "V", i), i % 2 === 1).then(bodyOf)));
+      const ok = results.filter((r) => r.status === 200);
+      expect(ok).toHaveLength(1);
+      expect(results.filter((r) => r.status === 409).map((r) => r.json.error?.code)).toEqual(Array(n - 1).fill("credit_note_already_claimed"));
+      expect(siigo.posts.filter((p) => p.invoice === w.siigoInvoiceId)).toHaveLength(1);
+      const stored = await pool!.query<{ original_consultation_id: string; status: string }>(
+        "SELECT original_consultation_id, status FROM credit_note_claims WHERE provet_credit_note_id = $1",
+        [w.creditNoteId],
+      );
+      expect(stored.rows).toEqual([{ original_consultation_id: w.consultationId, status: "resolved" }]);
+      const history = await pool!.query<{ consultation_id: string }>("SELECT consultation_id FROM invoices WHERE invoice_id = $1", [ok[0].json.id]);
+      expect(history.rows).toEqual([{ consultation_id: w.consultationId }]);
+      // The shared mutex with C-10 is the sale's `invoice_claims` row: «Anular» sees the credit.
+      expect(await bodyOf(await annulFrom(w, keyFor(w, "A", 0)))).toMatchObject({ status: 409, json: { error: { code: "annulment_blocked_by_credit_note" } } });
+      expect(await invoiceClaim(w.consultationId)).toMatchObject({ status: "emitted", invoice_id: w.siigoInvoiceId });
+    });
+  });
+
+  it("V8.4 — an invoice claim under the Provet CONSULTATION id is not the NC's key: 409 credit_note_precondition, 0 POSTs", async () => {
+    const w = world(String(70_000 + ++seq));
+    worlds.set(w.consultationId, w);
+    await pool!.query(
+      `INSERT INTO invoice_claims (consultation_id, status, idempotency_key, invoice_id, resolved_at) VALUES ($1, 'emitted', 'KSEED', $2, now())`,
+      [w.consultationId.slice(6), w.siigoInvoiceId],
+    );
+    const before = siigo.posts.length;
+    expect(await bodyOf(await partialFrom(w, keyFor(w, "K", 0)))).toMatchObject({ status: 409, json: { error: { code: "credit_note_precondition" } } });
+    expect(siigo.posts.length).toBe(before);
+    expect(await creditNoteClaims(w.siigoInvoiceId)).toEqual([]);
   });
 
   it("admin «Desbloquear» on a partial credit note still in Siigo: 409 claim_may_be_in_flight (audited `blocked`) — 1 credit note", async () => {

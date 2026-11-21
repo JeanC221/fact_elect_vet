@@ -4,14 +4,10 @@ import { PanelSkeleton } from "@/components/ui/PanelSkeleton";
 import { useCallback, useState } from "react";
 import { AlertTriangle, CheckCircle2, HelpCircle, Loader2, OctagonX, Search } from "lucide-react";
 import {
-  parseStalePendingResponse,
-  describeProvetInvoice,
-  describeOpenClaim,
-  formatConsultationAge,
-  stalePendingErrorMessage,
-  type StalePendingResponse,
+  parseStalePendingResponse, describeProvetInvoice, describeOpenClaim, formatConsultationAge, stalePendingErrorMessage, type StalePendingResponse,
 } from "@/mappers/stalePendingAdmin";
 import { apiRequest } from "@/services/apiClient";
+import { documentRefTitle } from "@/mappers/documentNumberView";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -131,7 +127,7 @@ export function StalePendingPanel() {
             {data.openClaims.map((r) => (
               <PanelItem key={r.consultationId} tone="err">
                 <PanelItemHead
-                  who={`Consulta #${r.consultationId}`}
+                  who={documentRefTitle(r.consultationId)}
                   detail={`· ${describeProvetInvoice(r)}`}
                   end={
                     <Badge tone="err" icon={<HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />}>
@@ -157,7 +153,7 @@ export function StalePendingPanel() {
             {data.stale.map((r) => (
               <PanelItem key={r.consultationId} tone="warn">
                 <PanelItemHead
-                  who={`Consulta #${r.consultationId}`}
+                  who={documentRefTitle(r.consultationId)}
                   detail={`· ${describeProvetInvoice(r)}${r.finished ? "" : " · sin finalizar en Provet"}${r.claimStatus === "annulled" ? " · factura DIAN anterior anulada" : ""}`}
                   end={<span className="text-xs text-muted">creada {formatConsultationAge(r.created)}</span>}
                 />

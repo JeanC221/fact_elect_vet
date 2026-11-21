@@ -161,6 +161,25 @@ describe("ayuda · textos por revisar", () => {
     expect(pendientesDeRevision()).toEqual(["pantalla:paneles"]);
   });
 
+  it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    const texto = [cola.paraQue, ...cola.pasos, ...cola.fallas].join(" ");
+    expect(texto).toContain("**Otras**");
+    expect(texto).toContain("**Sin finalizar en Provet**");
+    expect(texto).toContain("**Ya facturadas en Siigo**");
+    expect(texto).not.toMatch(/Dice \*\*(Sin finalizar en Provet|Ya facturada en Siigo)\*\*/);
+    expect(terminoPorId("sin-finalizar")!.globo).toContain("**Listas por facturar**");
+    expect(terminoPorId("sin-finalizar")!.globo).not.toContain("a **Por facturar**");
+  });
+
+  it("Plan V · V5.3: «Ya está en Siigo» está aprobado (Jean, 2026-11-21) y la cola lo muestra", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    expect(terminoPorId("ya-esta-en-siigo")?.estado).toBe("aprobado");
+    expect(cola.terminos).toContain("ya-esta-en-siigo");
+    expect(terminosVisibles(cola).map((t) => t.id)).toContain("ya-esta-en-siigo");
+    expect(terminoPorId("ya-esta-en-siigo")!.globo).toContain("**Descartadas**");
+  });
+
   it("Plan UP · UP5: los términos de Usuarios están aprobados y la pantalla los cita", () => {
     const ids = ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"];
     for (const id of ids) {

@@ -193,6 +193,11 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
   }));
   const ready = detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 85000 }], customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } });
 
+  it("V2.5: el título lleva el número de la factura de Provet, no «consulta #»", () => {
+    const out = render({ ...ready, id: "11260004512" });
+    expect(out).toContain("Facturar factura 11260004512");
+    expect(out).not.toContain("consulta #11260004512");
+  });
   it("E-01: title says who is billed; footer carries the summary, the value on the button and the mode", () => {
     const out = render(ready);
     expect(out).toContain("Facturar consulta #C1");

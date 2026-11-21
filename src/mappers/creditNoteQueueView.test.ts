@@ -18,6 +18,8 @@ import { siigoCreditNoteSchema } from "@/mappers/creditNote";
 const item = (over: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => ({
   provetCreditNoteId: "60",
   consultationId: "7",
+  documentKey: "10000000050",
+  originKind: "consultation",
   state: "ready",
   message: "Lista para emitir.",
   siigoInvoiceId: "GUID-50",

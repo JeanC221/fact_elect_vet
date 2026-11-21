@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cola con ventas de mostrador</title>
+<style>
+:root{--grey:#F4F6F8;--white:#fff;--text:#1A202C;--muted:#5A6A85;--line:#E2E8F0;--line2:#CBD5E1;--blue:#0052CC;--blue-soft:#E8F0FC;--blue-bd:#B3CCF2;--input:#8090A6;
+--ok:#0F5132;--ok-bg:#D1E7DD;--ok-bd:#BADACC;--warn:#664D03;--warn-bg:#FFF3CD;--warn-bd:#E9C46A;--err:#842029;--err-bg:#F8D7DA;--err-bd:#F5C2C7;--mark:#D97706}
+*{box-sizing:border-box}
+body{margin:0;background:#E9EDF2;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:var(--text);font-variant-numeric:tabular-nums}
+.page{max-width:1366px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 12px;max-width:980px}
+.st{margin-top:36px}
+.st-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.st-h h2{font-size:16px;margin:0}
+.id{font:700 12px/1 ui-monospace,Consolas,monospace;background:var(--text);color:#fff;padding:4px 7px;border-radius:6px}
+.rec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:var(--blue);color:#fff;padding:2px 8px;border-radius:6px}
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:0 0 10px;font-size:13px}
+.why>div{background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+.why ul{margin:4px 0 0;padding-left:18px}.why li{margin:2px 0}
+code{font:12px ui-monospace,Consolas,monospace;background:#EEF1F5;padding:1px 4px;border-radius:4px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:980px){.pair{grid-template-columns:1fr}}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:6px;margin-bottom:6px}
+.tag.antes{background:#DDE3EA;color:#3B4A63}.tag.despues{background:var(--blue);color:#fff}
+.mark{outline:2px dashed var(--mark);outline-offset:2px}
+.mut{color:var(--muted)}.t12{font-size:12px}.t13{font-size:13px}.b{font-weight:600}
+svg.i{width:14px;height:14px;flex:none;vertical-align:-2px}
+/* marco de la app */
+.frame{background:var(--grey);border:1px solid var(--line2);border-radius:6px;overflow:hidden}
+.scroll{overflow-x:auto}
+.nav{height:48px;display:flex;align-items:center;gap:6px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line);min-width:900px}
+.nav .brand{font-weight:700;color:var(--blue);font-size:15px;margin-right:10px;white-space:nowrap}
+.nav a{white-space:nowrap;font-size:13px;font-weight:600;color:var(--muted);padding:6px 10px;border-radius:6px}
+.nav a.on{background:var(--blue-soft);color:var(--blue)}
+.nav .sp{flex:1}.nav .user{font-size:13px;color:var(--muted)}
+.mode{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:700;border:1px solid var(--line2);background:#fff}
+.mode i{width:8px;height:8px;border-radius:50%;background:#198754}
+.main{padding:12px 16px;min-width:900px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:6px;overflow-x:auto}
+.ph{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ph h3{font-size:15px;margin:0}.ph .sub{font-size:13px;color:var(--muted)}
+.ph .grow{flex:1}
+.search{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--input);border-radius:6px;color:var(--muted);font-size:13px;min-width:270px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:#fff;font:inherit;font-size:13px;font-weight:600;color:var(--text);white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:13px}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.g{border-color:transparent;background:transparent;color:var(--blue)}
+.btn.ic{width:28px;padding:0;justify-content:center}
+.btn[disabled]{opacity:.5}
+.tb{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:6px;position:relative}
+.seg>button,.seg>span>button{height:30px;padding:0 12px;border:0;border-right:1px solid var(--line2);background:#fff;font:inherit;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.seg>*:first-child,.seg>*:first-child>button{border-radius:5px 0 0 5px}
+.seg>*:last-child,.seg>*:last-child>button{border-right:0;border-radius:0 5px 5px 0}
+.seg button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue);box-shadow:inset 0 -2px 0 var(--blue)}
+.more{position:relative;display:inline-flex}
+.menu{position:absolute;top:34px;right:0;z-index:2;width:330px;background:#fff;border:1px solid var(--line2);border-radius:6px;box-shadow:0 4px 12px rgba(26,32,44,.12);padding:4px}
+.menu button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;border:0;background:#fff;font:inherit;font-size:13px;font-weight:600;padding:6px 8px;border-radius:4px;color:var(--text)}
+.menu button:hover,.menu button.hl{background:var(--grey)}
+.menu .n{color:var(--muted);font-weight:600}
+.menu small{grid-column:1/-1;font-weight:400;color:var(--muted);font-size:12px}
+.menu .new{color:var(--blue);font-size:11px;font-weight:700;text-transform:uppercase;margin-left:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:8px 6px;border-bottom:1px solid var(--line);background:#FAFBFC;white-space:nowrap}
+td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.dim td{opacity:.55}
+.num{text-align:right;white-space:nowrap}.c{text-align:center;white-space:nowrap}
+.v02 th:nth-child(7),.v02 td:nth-child(7){display:none}
+.v02 td:last-child{width:1%}
+.v02{min-width:0}
+.doc{font-weight:600;font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:nowrap}
+.kind{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
+.kind.cs{color:#3B4A63;font-weight:600}
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:6px;border:1px solid;font-size:12px;font-weight:600;white-space:nowrap}
+.badge.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-bd)}
+.badge.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-bd)}
+.badge.info{color:var(--blue);background:var(--blue-soft);border-color:var(--blue-bd)}
+.badge.n{color:#3B4A63;background:#EEF1F5;border-color:var(--line2)}
+.acts{display:flex;align-items:center;gap:6px;justify-content:flex-end;white-space:nowrap}
+.confirm{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;background:var(--blue-soft);border:1px solid var(--blue-bd);border-radius:6px;padding:6px 8px;font-size:13px}
+.pag{display:flex;justify-content:space-between;padding:8px 12px;font-size:13px;color:var(--muted)}
+.hint{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+/* cajón del ojo */
+.dwrap{display:flex;justify-content:flex-end;background:rgba(26,32,44,.35);padding:0;min-height:100%}
+.drawer{width:440px;max-width:100%;background:#fff;border-left:1px solid var(--line2);display:flex;flex-direction:column}
+.dh{display:flex;align-items:flex-start;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dh h4{margin:0;font-size:16px}
+.db{padding:12px 16px;display:flex;flex-direction:column;gap:14px;font-size:13px}
+.sec h5{margin:0 0 6px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+dl{margin:0;display:grid;grid-template-columns:130px 1fr;gap:4px 10px}
+dt{color:var(--muted)}dd{margin:0}
+.why-box{border:1px solid var(--blue-bd);border-radius:6px;background:var(--blue-soft);padding:10px 12px;display:flex;flex-direction:column;gap:3px}
+.why-box.warn{border-color:var(--warn-bd);background:var(--warn-bg)}
+.df{padding:10px 16px;border-top:1px solid var(--line);background:var(--grey);display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.items td{padding:5px 4px}
+.reasons{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+.reasons .card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.q{background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 14px;font-size:13px}
+.q table td,.q table th{background:#fff}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="store" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 4.5 4h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9h18"/><path d="M9 20v-6h6v6"/></symbol>
+<symbol id="steth" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v6a6 6 0 0 0 12 0V3"/><path d="M12 15v2a4 4 0 0 0 8 0v-1"/><circle cx="20" cy="14" r="2"/></symbol>
+<symbol id="receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2Z"/><path d="M8 8h8M8 12h8"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+<symbol id="info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+</svg>
+
+<div class="page">
+<h1>V0.3 · Cola con ventas de mostrador, número de factura y «Otras»</h1>
+<p class="lead">Plan V (P1, P2, P3, P5). La cola trae consultas <b>y ventas de mostrador</b> en la misma lista; la fila se identifica por el <b>número de factura de Provet</b> (11 dígitos); un botón quita de «Listas» lo que ya se facturó a mano en Siigo; la barra queda en tres fijos + «Otras ▾», y en «Otras» la tabla solo trae el ojo. Misma paleta, radios ≤ 6 px, sin sombras grandes. Lo que cambia frente a hoy va con <span class="mark" style="padding:0 4px">borde punteado</span>.</p>
+<p class="lead t13">Responda por ID: «V-02 sí», «V-03 cambia X». Datos ficticios: 40 listas + 27 en «Otras» (13 + 4 + 6 + 2 + 2) = 67 = «Todas». «Falta mapear» es un subconjunto de «Listas» y solo aparece con filas (Q1).</p>
+
+<!-- V-01 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-01</span><h2>Barra de filtros: «Sin finalizar» pasa a «Otras»</h2></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Fijos: <b>Listas por facturar</b> (antes «para») · <b>Falta mapear</b> (solo con filas) · <b>Todas</b>.</li><li>«Otras (27) ▾» suma cinco: Sin finalizar en Provet, Ya facturadas en Siigo, Anterior al inicio, Sin cobro y la nueva <b>Descartadas</b>.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Las «Sin finalizar» no se pueden facturar desde la app; hoy ocupan un lugar fijo y no se usan a diario (P5).</li></ul></div>
+    <div><b>Implementación</b><ul><li>V5.1: <code>queueFilterGroups.ts</code> mueve <code>pending</code> al menú y suma <code>dismissed</code>. Los filtros de <code>queueFilters.ts</code> no cambian de regla.</li></ul></div>
+  </div>
+  <div class="pair">
+    <div><span class="tag antes">Hoy</span>
+      <div class="frame"><div class="tb" style="background:#fff"><div class="seg"><button aria-pressed="true">Listas para facturar (34)</button><button>Sin finalizar en Provet (13)</button><button>Falta mapear (3)</button><button>Todas (60)</button><span class="more"><button>Otras (13)<svg class="i"><use href="#chev"/></svg></button></span></div></div></div>
+    </div>
+    <div><span class="tag despues">Propuesta</span>
+      <div class="frame"><div class="tb" style="background:#fff"><div class="seg"><button aria-pressed="true">Listas por facturar (40)</button><button>Falta mapear (3)</button><button>Todas (67)</button><span class="more"><button class="mark">Otras (27)<svg class="i"><use href="#chev"/></svg></button></span></div></div></div>
+      <p class="t12 mut">«Listas» sube de 34 a 40: entran las ventas de mostrador finalizadas.</p>
+    </div>
+  </div>
+</section>
+
+<!-- V-02 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-02</span><h2>«Listas por facturar» con consultas y ventas de mostrador</h2><span class="rec">Recomendada</span></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Primera columna <b>Factura</b>: el número de Provet (P2) y debajo el tipo, «Consulta» o <b>«Venta de mostrador»</b> (V1.6).</li><li>Una venta de mostrador no tiene paciente: <b>«—»</b>.</li><li>Cada fila suma <b>«Ya está en Siigo»</b> (P3) junto a «Facturar».</li><li><b>Sin ojo en «Listas»</b> (Jean): las acciones son solo los botones. El ojo vive en «Otras» (V-05).</li><li>Texto corto de la sospecha: <b>«Posible FV en Siigo · FV-3-20841»</b> (V3.5); la nota larga pasa al <code>title</code>.</li><li>Búsqueda por número de factura.</li></ul></div>
+    <div><b>Por qué</b><ul><li>El número es lo que la recepción ve en Provet y en el papel; el n.º de consulta no existe en una venta de mostrador.</li><li>«Ya está en Siigo» en todas las filas, no solo en las «Posible FV»: la clínica puede haber facturado a mano sin que la app encuentre la FV.</li></ul></div>
+    <div><b>Implementación</b><ul><li>V2.5 número y búsqueda · V1.6 tipo y paciente · V3.4 botón (<code>QueueDismissAction.tsx</code> nuevo). Mismas reglas de «Facturar» / «Revisar y facturar» de hoy.</li><li><b>Refresco:</b> poller de 20 s y <code>queue-state</code> (sin proveedor nuevo).</li></ul></div>
+  </div>
+  <div class="frame"><div class="scroll">
+    <div class="nav"><span class="brand">Facturación · Clínica</span><a class="on">Cola</a><a>Historial</a><a>Ajustes</a><span class="sp"></span><span class="mode"><i></i>Producción</span><span class="user">Laura G.</span></div>
+    <div class="main v02"><section class="panel">
+      <div class="ph"><h3>Cola de facturas</h3><span class="sub">40 por facturar · últimos 5 días</span><span class="grow"></span><span class="search mark"><svg class="i"><use href="#search"/></svg>Cliente, paciente o n.º de factura</span><button class="btn"><svg class="i"><use href="#refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="tb"><div class="seg"><button aria-pressed="true">Listas por facturar (40)</button><button>Falta mapear (3)</button><button>Todas (67)</button><span class="more"><button>Otras (27)<svg class="i"><use href="#chev"/></svg></button></span></div></div>
+      <table>
+        <thead><tr><th class="mark">Factura</th><th>Cliente</th><th class="c">Documento</th><th>Paciente</th><th class="num">Total</th><th class="c">Pago</th><th class="c">Creada</th><th class="c">Finalizada</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><div class="doc">11260004512</div><div class="kind"><svg class="i"><use href="#steth"/></svg>Consulta</div></td><td>Andrea Ruiz Pardo</td><td class="c">52.874.110</td><td>Luna</td><td class="num">$ 185.000</td><td class="c">Efectivo</td><td class="c">20 nov</td><td class="c">20 nov 10:12</td><td><span class="badge n">Por facturar</span></td>
+            <td><div class="acts"><button class="btn sm g mark">Ya está en Siigo</button><button class="btn sm">Revisar y facturar</button></div></td></tr>
+          <tr><td><div class="doc">11260004513</div><div class="kind cs mark"><svg class="i"><use href="#store"/></svg>Venta de mostrador</div></td><td>Carlos Mejía Soto</td><td class="c">80.112.457</td><td class="mut mark">—</td><td class="num">$ 42.500</td><td class="c">Tarjeta</td><td class="c">20 nov</td><td class="c">20 nov 10:31</td><td><span class="badge n">Por facturar</span></td>
+            <td><div class="acts"><button class="btn sm g mark">Ya está en Siigo</button><button class="btn sm">Revisar y facturar</button></div></td></tr>
+          <tr><td><div class="doc">11260004509</div><div class="kind cs"><svg class="i"><use href="#store"/></svg>Venta de mostrador</div></td><td>Paula Henao Díaz</td><td class="c">1.020.334.981</td><td class="mut">—</td><td class="num">$ 96.000</td><td class="c">Efectivo</td><td class="c">19 nov</td><td class="c">19 nov 17:48</td>
+            <td><div style="display:flex;flex-direction:column;gap:2px;align-items:flex-start"><span class="badge warn mark" title="1 FV del mismo valor (FV-3-20841) para esta factura · revise antes de emitir"><svg class="i"><use href="#alert"/></svg>Posible FV en Siigo · FV-3-20841</span></div></td>
+            <td><div class="acts"><button class="btn sm g mark">Ya está en Siigo</button><button class="btn sm">Revisar y facturar</button></div></td></tr>
+          <tr><td><div class="doc">11260004498</div><div class="kind"><svg class="i"><use href="#steth"/></svg>Consulta</div></td><td>Jorge Patiño</td><td class="c">79.554.002</td><td>Max</td><td class="num">$ 320.000</td><td class="c">Crédito</td><td class="c">19 nov</td><td class="c">19 nov 16:05</td><td><span class="badge n">Por facturar</span></td>
+            <td><div class="acts"><button class="btn sm g mark">Ya está en Siigo</button><button class="btn sm p">Facturar</button><button class="btn sm">Revisar y facturar</button></div></td></tr>
+          <tr><td><div class="doc">11260004490</div><div class="kind cs"><svg class="i"><use href="#store"/></svg>Venta de mostrador</div></td><td>Consumidor final</td><td class="c">222222222222</td><td class="mut">—</td><td class="num">$ 18.900</td><td class="c">Efectivo</td><td class="c">19 nov</td><td class="c">19 nov 12:20</td><td><span class="badge n">Por facturar</span></td>
+            <td><div class="acts"><button class="btn sm g mark">Ya está en Siigo</button><button class="btn sm">Revisar y facturar</button></div></td></tr>
+        </tbody>
+      </table>
+      <div class="pag"><span>Mostrando <b>1–15</b> de <b>40</b></span><span>‹ 1 2 3 ›</span></div>
+    </section></div>
+  </div></div>
+  <p class="t12 mut">Fila 5: consumidor final (D28 igual que hoy: «Facturar» no aparece, solo «Revisar y facturar»). Fila 4: crédito con «Facturar» directo, como hoy.</p>
+</section>
+
+<!-- V-03 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-03</span><h2>«Ya está en Siigo»: confirmación en la misma fila</h2><span class="rec">Recomendada</span></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Un clic no quita nada: la celda de acciones se vuelve una confirmación en línea, igual que «Sí, ya lo hice» de recibos.</li><li>Al confirmar, la fila sale de «Listas» y queda en <b>Otras → Descartadas</b>, con quién y cuándo.</li></ul></div>
+    <div><b>Qué no hace</b><ul><li>No escribe nada en Provet ni en Siigo (D-4). Es reversible desde el ojo (V-06).</li><li>El servidor rechaza emitir una fila descartada aunque otra pestaña tenga el botón (V3.3).</li></ul></div>
+    <div><b>Implementación</b><ul><li>V3.4: <code>QueueDismissAction.tsx</code> → <code>POST /api/queue-dismissals</code>. <b>Refresco:</b> evento tras guardar + <code>queue-state</code>. Error: mensaje en español en la fila, la fila no se mueve.</li></ul></div>
+  </div>
+  <div class="frame"><div class="scroll"><div class="main"><section class="panel">
+    <table>
+      <thead><tr><th>Factura</th><th>Cliente</th><th class="c">Documento</th><th>Paciente</th><th class="num">Total</th><th class="c">Pago</th><th class="c">Finalizada</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        <tr class="dim"><td><div class="doc">11260004512</div><div class="kind"><svg class="i"><use href="#steth"/></svg>Consulta</div></td><td>Andrea Ruiz Pardo</td><td class="c">52.874.110</td><td>Luna</td><td class="num">$ 185.000</td><td class="c">Efectivo</td><td class="c">20 nov 10:12</td><td><span class="badge n">Por facturar</span></td><td></td></tr>
+        <tr><td><div class="doc">11260004509</div><div class="kind cs"><svg class="i"><use href="#store"/></svg>Venta de mostrador</div></td><td>Paula Henao Díaz</td><td class="c">1.020.334.981</td><td class="mut">—</td><td class="num">$ 96.000</td><td class="c">Efectivo</td><td class="c">19 nov 17:48</td><td><span class="badge warn"><svg class="i"><use href="#alert"/></svg>Posible FV en Siigo · FV-3-20841</span></td>
+          <td style="width:470px"><div class="confirm mark"><span>¿Ya se facturó en Siigo? Sale de «Listas» y queda en «Descartadas».</span><button class="btn sm p"><svg class="i"><use href="#check"/></svg>Sí, ya está en Siigo</button><button class="btn sm">Cancelar</button></div></td></tr>
+      </tbody>
+    </table>
+  </section></div></div></div>
+</section>
+
+<!-- V-04 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-04</span><h2>«Otras ▾» abierto: cinco vistas</h2></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Entran <b>Sin finalizar en Provet</b> (borradores, también los de mostrador) y <b>Descartadas</b>.</li><li>Cada opción con su contador y una línea que dice qué es. Solo salen las que tienen filas.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Mismo menú de O10 (<code>role="menu"</code>, Enter / flechas / Esc).</li></ul></div>
+  </div>
+  <div class="frame" style="max-width:780px"><div class="tb" style="background:#fff;padding-bottom:340px;align-items:flex-start">
+    <div class="seg" style="overflow:visible"><button>Listas por facturar (40)</button><button>Falta mapear (3)</button><button>Todas (67)</button><span class="more"><button aria-expanded="true">Otras (27)<svg class="i"><use href="#chev"/></svg></button>
+      <div class="menu" role="menu">
+        <button role="menuitem" class="mark">Sin finalizar en Provet<span class="n">13</span><small>Abiertas en Provet (borradores). Se facturan cuando se finalicen.</small></button>
+        <button role="menuitem">Ya facturadas en Siigo<span class="n">4</span><small>La app encontró su FV en Siigo Nube.</small></button>
+        <button role="menuitem">Anterior al inicio de la app<span class="n">6</span><small>Finalizadas antes de la fecha de inicio; se facturan en Siigo.</small></button>
+        <button role="menuitem">Sin cobro<span class="n">2</span><small>Total $ 0 (p. ej. control y corte de puntos). No se facturan.</small></button>
+        <button role="menuitem" class="mark">Descartadas<span class="n">2</span><small>Alguien marcó «Ya está en Siigo». Se pueden volver a la lista.</small></button>
+      </div></span></div>
+  </div></div>
+</section>
+
+<!-- V-05 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-05</span><h2>Una vista de «Otras»: sin Finalizada, sin Estado, sin botones; solo el ojo</h2><span class="rec">Recomendada</span></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Aplica a las <b>cinco</b> vistas de «Otras» (Q2). La línea explicativa de la vista va junto a la barra, como hoy.</li><li>El motivo, la FV de Siigo y la fecha de finalización pasan al ojo (V-06, V-07).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Ninguna de estas filas se factura desde aquí: los botones y el «Estado» solo distraían.</li></ul></div>
+    <div><b>Implementación</b><ul><li>V5.2: tabla sale de <code>ConsultationQueue.tsx</code> (delta ≤ 0) a <code>QueueTable.tsx</code> nuevo &lt; 150.</li></ul></div>
+  </div>
+  <div class="frame"><div class="scroll">
+    <div class="main"><section class="panel">
+      <div class="ph"><h3>Cola de facturas</h3><span class="sub">2 descartadas · últimos 5 días</span><span class="grow"></span><span class="search"><svg class="i"><use href="#search"/></svg>Cliente, paciente o n.º de factura</span><button class="btn"><svg class="i"><use href="#refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="tb"><div class="seg"><button>Listas por facturar (39)</button><button>Falta mapear (3)</button><button>Todas (67)</button><span class="more"><button aria-pressed="true">Descartadas (2)<svg class="i"><use href="#chev"/></svg></button></span></div><span class="hint"><svg class="i"><use href="#info"/></svg>Marcadas como «Ya está en Siigo». Abra el ojo para ver quién y cuándo, o para volverlas a la lista.</span></div>
+      <table>
+        <thead><tr><th>Factura</th><th>Cliente</th><th class="c">Documento</th><th>Paciente</th><th class="num">Total</th><th class="c">Pago</th><th class="c">Creada</th><th class="mark" style="width:44px"></th></tr></thead>
+        <tbody>
+          <tr><td><div class="doc">11260004509</div><div class="kind cs"><svg class="i"><use href="#store"/></svg>Venta de mostrador</div></td><td>Paula Henao Díaz</td><td class="c">1.020.334.981</td><td class="mut">—</td><td class="num">$ 96.000</td><td class="c">Efectivo</td><td class="c">19 nov</td><td><button class="btn sm ic" title="Ver"><svg class="i"><use href="#eye"/></svg></button></td></tr>
+          <tr><td><div class="doc">11260004471</div><div class="kind"><svg class="i"><use href="#steth"/></svg>Consulta</div></td><td>Martha Lucía Rojas</td><td class="c">41.902.336</td><td>Toby</td><td class="num">$ 210.000</td><td class="c">Transferencia</td><td class="c">18 nov</td><td><button class="btn sm ic" title="Ver"><svg class="i"><use href="#eye"/></svg></button></td></tr>
+        </tbody>
+      </table>
+      <div class="pag"><span>Mostrando <b>1–2</b> de <b>2</b></span><span></span></div>
+    </section></div>
+  </div></div>
+  <p class="t12 mut">En «Todas», cada fila se ve como en su vista: las de «Listas» con botones y sin ojo; las de «Otras» solo con el ojo. En «Sin finalizar en Provet» la primera columna dice <b>«Borrador»</b> en vez de número: Provet no numera un borrador (H-3).</p>
+</section>
+
+<!-- V-06 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-06</span><h2>El ojo de una descartada: motivo y «Volver a la lista»</h2><span class="rec">Recomendada</span></div>
+  <div class="why">
+    <div><b>Qué cambia</b><ul><li>Título con el número de factura y el tipo (hoy «Consulta #…»).</li><li>Sección nueva <b>«Por qué no está en Listas»</b>: quién la descartó y cuándo; fecha de finalización.</li><li>Pie con <b>«Volver a la lista»</b>: cualquier usuario con sesión, con auditoría (Q5). Pide confirmar en el mismo pie.</li></ul></div>
+    <div><b>Implementación</b><ul><li>V5.2b + V3.4 en <code>ConsultationReadOnlySummary.tsx</code>; el botón llama <code>DELETE /api/queue-dismissals</code>. <b>Refresco:</b> evento tras guardar + <code>queue-state</code>.</li></ul></div>
+  </div>
+  <div class="pair">
+    <div class="frame" style="background:#C9CED6"><div class="dwrap"><div class="drawer">
+      <div class="dh"><div style="flex:1"><h4 class="mark">Factura 11260004509</h4><div class="kind cs" style="margin-top:2px"><svg class="i"><use href="#store"/></svg>Venta de mostrador · 19 nov 2026</div></div><button class="btn sm ic" title="Volver a la cola"><svg class="i"><use href="#x"/></svg></button></div>
+      <div class="db">
+        <div class="sec mark"><h5>Por qué no está en Listas</h5>
+          <div class="why-box"><b>Descartada · «Ya está en Siigo»</b><span>Por <b>Laura Gómez</b> el 20 nov 2026, 10:42</span><span class="mut t12">Sospecha de la app: Posible FV en Siigo · FV-3-20841</span></div></div>
+        <div class="sec"><h5>Fechas</h5><dl><dt>Creada</dt><dd>19 nov 2026, 17:40</dd><dt class="mark">Finalizada</dt><dd>19 nov 2026, 17:48</dd></dl></div>
+        <div class="sec"><h5>Cliente</h5><dl><dt>Nombre</dt><dd>Paula Henao Díaz</dd><dt>Documento</dt><dd>1.020.334.981</dd><dt>Correo</dt><dd>paula.h@correo.co</dd></dl></div>
+        <div class="sec"><h5>Pago</h5><dl><dt>Forma de pago</dt><dd>Efectivo</dd><dt>Total</dt><dd><b>$ 96.000</b></dd></dl></div>
+        <div class="sec"><h5>Lo que se factura</h5><table class="items"><tbody><tr><td>Alimento seco adulto 3 kg</td><td class="num mut">1</td><td class="num">$ 78.000</td></tr><tr><td>Snack dental x 7</td><td class="num mut">2</td><td class="num">$ 18.000</td></tr></tbody></table></div>
+      </div>
+      <div class="df"><button class="btn mark"><svg class="i"><use href="#undo"/></svg>Volver a la lista</button></div>
+    </div></div></div>
+    <div class="frame" style="background:#C9CED6"><div class="dwrap"><div class="drawer">
+      <div class="dh"><div style="flex:1"><h4>Factura 11260004509</h4><div class="kind cs" style="margin-top:2px"><svg class="i"><use href="#store"/></svg>Venta de mostrador · 19 nov 2026</div></div><button class="btn sm ic"><svg class="i"><use href="#x"/></svg></button></div>
+      <div class="db">
+        <div class="sec"><h5>Por qué no está en Listas</h5>
+          <div class="why-box"><b>Descartada · «Ya está en Siigo»</b><span>Por <b>Laura Gómez</b> el 20 nov 2026, 10:42</span></div></div>
+        <div class="sec"><h5>Fechas</h5><dl><dt>Creada</dt><dd>19 nov 2026, 17:40</dd><dt>Finalizada</dt><dd>19 nov 2026, 17:48</dd></dl></div>
+        <div class="sec mut">… cliente, pago y líneas igual que a la izquierda …</div>
+      </div>
+      <div class="df mark"><span class="t13" style="flex:1">¿Volver a «Listas»? Se podrá facturar de nuevo.</span><button class="btn sm p">Sí, volver a la lista</button><button class="btn sm">Cancelar</button></div>
+    </div></div></div>
+  </div>
+  <p class="t12 mut">Izquierda: el ojo abierto. Derecha: tras pulsar «Volver a la lista». Si la fila ya volvió desde otro puesto, el pie dice «Ya estaba en la lista» y se cierra.</p>
+</section>
+
+<!-- V-07 ------------------------------------------------------------------>
+<section class="st">
+  <div class="st-h"><span class="id">V-07</span><h2>El motivo en el ojo, para las otras cuatro vistas</h2></div>
+  <div class="why"><div><b>Qué cambia</b><ul><li>Lo que hoy dice la columna «Estado» se lee en la misma caja «Por qué no está en Listas». Ninguna trae «Volver a la lista»: no son descartes de una persona.</li></ul></div></div>
+  <div class="reasons">
+    <div class="card"><b class="t12 mut">Ya facturadas en Siigo</b><div class="why-box"><b><svg class="i"><use href="#receipt"/></svg> Ya facturada en Siigo · FV-3-20790</b><span>Misma fecha, cliente y valor ($ 150.000).</span></div><span class="t12 mut">Finalizada 18 nov 2026, 09:15</span></div>
+    <div class="card"><b class="t12 mut">Anterior al inicio de la app</b><div class="why-box"><b>Anterior al inicio de la app</b><span>Finalizada antes del 15 nov 2026 (inicio). Se factura en Siigo Nube.</span></div><span class="t12 mut">Finalizada 14 nov 2026, 18:02</span></div>
+    <div class="card"><b class="t12 mut">Sin cobro</b><div class="why-box"><b>Sin cobro · total $ 0</b><span>Solo «Control y corte de puntos». No se factura.</span></div><span class="t12 mut">Finalizada 19 nov 2026, 11:30</span></div>
+    <div class="card"><b class="t12 mut">Sin finalizar en Provet</b><div class="why-box warn"><b><svg class="i"><use href="#clock"/></svg> Borrador en Provet</b><span>Finalícela en Provet para facturar. Aún no tiene número de factura.</span></div><span class="t12 mut">Título del ojo: «Borrador en Provet · Venta de mostrador»</span></div>
+  </div>
+</section>
+
+<!-- Decisiones -->
+<section class="st">
+  <div class="st-h"><span class="id">✓</span><h2>Decisiones de Jean (2026-11-20)</h2></div>
+  <div class="q"><table>
+    <thead><tr><th>#</th><th>Pregunta</th><th>Decisión</th></tr></thead>
+    <tbody>
+      <tr><td><b>M-1</b></td><td>Nombre del fijo</td><td><b>«Listas por facturar»</b> (hoy «Listas para facturar»): cambia la etiqueta, la ayuda y los textos que la citan (V5.1, V5.3).</td></tr>
+      <tr><td><b>M-2</b></td><td>¿Dónde va «Ya está en Siigo»?</td><td>En <b>todas</b> las filas de «Listas». <b>El ojo no va en «Listas»</b>: solo en las vistas de «Otras».</td></tr>
+      <tr><td><b>M-3</b></td><td>Tipo debajo del número</td><td>En las dos clases: «Consulta» y «Venta de mostrador».</td></tr>
+      <tr><td><b>M-4</b></td><td>Título del panel</td><td>«Cola de facturas».</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</div>
+</body>
+</html>

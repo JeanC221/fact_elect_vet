@@ -3,13 +3,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleHelp, Loader2, Pencil, Send } from "lucide-react";
-import {
-  formatCOP,
-  formatDate,
-  sumQuickEditItems,
-  type QuickEditDetail,
-  type QuickEditFormValues,
-} from "@/mappers/consultationQueue";
+import { formatCOP, formatDate, sumQuickEditItems, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
+import { documentRefText } from "@/mappers/documentNumberView";
 import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
@@ -33,6 +28,7 @@ import { AyudaContenido } from "./AyudaContenido";
 import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
 import { pantallaPorId } from "@/content/ayuda";
 import { Badge } from "./ui/Badge";
+import { QuickEditIdentityAids } from "./QuickEditIdentityAids"; import { QuickEditNonBillableNote } from "./QuickEditNonBillableNote";
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 
 interface QuickEditDrawerProps {
@@ -204,8 +200,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // silently with no review at all for exactly the consultations that most
   // need one.
   const hasCreditNote = detail?.hasCreditNote ?? false;
-  // gate.canEmit is part of canSubmit so the button is genuinely disabled,
-  // not merely refused after the click as the old modeNotReady check was.
+  // gate.canEmit is part of canSubmit: the button is genuinely disabled, not merely refused after the click.
   // C-15: a totalMismatch no longer hard-blocks by itself: the clinic confirms the neto (checkbox below) after reviewing
   // the invoice + credit-note lines. The server re-verifies a real credit note backs it (consultationInvoiceTotal.ts's
   // hasRealCreditNote), so this checkbox is never, on its own, sufficient to emit.
@@ -324,7 +319,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       open
       busy={isSubmitting}
       onClose={onClose}
-      title={<>Facturar consulta #{detail.id}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
+      title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       footer={showHelp ? helpFooter : footer}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>
@@ -480,8 +475,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <span>Revisé las líneas: el valor a facturar es <b>{money(itemsTotal)}</b></span>
         </label>
       )}
-      {/* C-16: own message — no hay descuadre que revisar, ambos importes de Provet son correctos. No
-          reutiliza el texto de totalMismatch, que aquí sería falso. */}
+      {/* C-16: mensaje propio — no hay descuadre que revisar; no reutiliza el texto de totalMismatch (aquí sería falso). */}
       {fullyReversed && (
         <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No hay factura que emitir">
           Esta consulta fue facturada por {formatCOP(detail.total)} y luego revertida por completo con una nota crédito por el mismo importe. No hay factura que emitir: ambos importes de Provet son correctos y suman cero.
@@ -498,6 +492,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             </label>
           ))}
         </div>
+        <QuickEditIdentityAids values={values} disabled={isSubmitting} onApply={update} />
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {isCompany ? (
             <div className="col-span-2">
@@ -585,8 +580,8 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <table className="w-full text-[13px]"><tbody>
             {detail.items.map((it) => (<tr key={it.code} className="border-b border-grid-line"><td className="h-9 px-2 text-slate-text">{it.name}{unmappedCodeSet.has(it.code) && <> <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />}>Sin producto en Siigo</Badge></>}</td><td className="px-2 text-right text-muted">{it.quantity}</td><td className="px-2 text-right font-medium text-slate-text">{money(it.lineTotal)}</td></tr>))}
             <tr><td className="h-9 px-2 font-semibold text-slate-text">Total de la consulta</td><td /><td className="px-2 text-right font-semibold text-slate-text">{money(itemsTotal)}</td></tr>
-          </tbody></table>
-        </div>
+          </tbody></table></div>
+        <QuickEditNonBillableNote items={detail.items} />
       </section>
       </div>
       </div>

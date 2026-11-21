@@ -75,6 +75,16 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
       </EmptyState>
     );
   }
+  if (filter === "discarded") {
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas descartadas">
+        <span className="flex flex-col gap-1">
+          <span>Aquí aparecen las ventas que el equipo marcó «Ya está en Siigo». Desde el ojo se pueden devolver a la lista.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
   if (filter === "unmapped") {
     return (
       <EmptyState icon={<CheckCircle2 />} title="No hay consultas con productos sin mapear">

@@ -59,14 +59,14 @@ const CONSULTATIONS = ["7", "9", "11"].map((id) =>
 const CLIENTS = [provetClientRawSchema.parse({ id: 1, url: `${B}/client/1/`, firstname: "Ana", lastname: "Ruiz", organization_name: "", id_number: "123" })];
 const PATIENTS = [provetPatientRawSchema.parse({ id: 2, url: `${B}/patient/2/`, client: `${B}/client/1/`, name: "Rex", species: "Canino" })];
 const invoice = (id: string, over: Record<string, unknown>) =>
-  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+  provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, countersale: false, invoice_number: String(11260000000 + (Number(id) || 0)), ...over });
 const row = (n: string, invoiceId: string, sum: number, over: Record<string, unknown> = {}) =>
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/${n}/`, invoice: `${B}/invoice/${invoiceId}/`, item: `${B}/item/${n}/`, name: `I${n}`, quantity: 1, sum_total: sum, ...over });
 const WINDOW_INVOICES = [
   invoice("50", { consultation: `${B}/consultation/7/`, total_with_vat: 300 }),
-  invoice("60", { original_consultation: `${B}/consultation/7/`, credit_note: true, total_with_vat: -100 }),
+  invoice("60", { original_consultation: `${B}/consultation/7/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -100 }),
   invoice("80", { consultation: `${B}/consultation/9/`, total_with_vat: 40 }),
-  invoice("90", { original_consultation: `${B}/consultation/9/`, credit_note: true, total_with_vat: -40 }),
+  invoice("90", { original_consultation: `${B}/consultation/9/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -40 }),
 ];
 const WINDOW_ROWS = [
   row("501", "50", 100),
@@ -95,7 +95,7 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
     invoices.push(invoice(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
     rows.push(row(`H${i}`, `H${i}`, 50));
     if (i % 200 === 0) {
-      invoices.push(invoice(`HNC${i}`, { original_consultation: `${B}/consultation/old-${i}/`, credit_note: true, total_with_vat: -50 }));
+      invoices.push(invoice(`HNC${i}`, { original_consultation: `${B}/consultation/old-${i}/`, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", total_with_vat: -50 }));
     }
   }
   const calls: URL[] = [];
@@ -122,7 +122,9 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
       results = invoices.filter((i) =>
         !honorFilters ||
         ((!ids || ids.includes(lastSegment(i.consultation) ?? "")) &&
-          (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
+          (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true")) &&
+          // V1.4 — `countersale__is` is MEDIDO as honoured (H-2); the counter-sales reads carry no consultation ids.
+          (!q.has("countersale__is") || i.countersale === (q.get("countersale__is") === "true"))));
     }
     const pageNo = Number(q.get("page") ?? "1");
     const size = Number(q.get("page_size") ?? "50");
@@ -141,7 +143,9 @@ const byPath = (calls: URL[]) => {
   for (const u of calls) out[u.pathname] = (out[u.pathname] ?? 0) + 1;
   return out;
 };
-const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
+/** V1.4 — the counter-sales reads (`countersale__is`) are a separate scope; these tests are about the consultations'. */
+const invoiceCalls = (calls: URL[]) =>
+  calls.filter((u) => u.pathname.endsWith("/invoice/") && !u.searchParams.has("countersale__is"));
 const rowCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoicerow/"));
 /** JSON round-trip: what the client receives (dates as strings). */
 const asJson = (v: unknown) => JSON.parse(JSON.stringify(v));
@@ -201,10 +205,11 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     const { status, json } = await get();
     expect(status).toBe(200);
     expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60", "90"]);
+    // V2.2 — row key: Finalized ⇒ invoice number; draft ⇒ `borrador-<invoice id>`; no invoice ⇒ `consulta-<id>`.
     const byId = new Map((json.rows as { id: string; provetStatus: string }[]).map((r) => [r.id, r.provetStatus]));
-    expect(byId.get("9")).toBe("pending");
-    expect(byId.get("7")).toBe("closed");
-    expect(byId.get("11")).toBe("pending");
+    expect(byId.get("borrador-80")).toBe("pending");
+    expect(byId.get("11260000050")).toBe("closed");
+    expect(byId.get("consulta-11")).toBe("pending");
   });
 
   it("N = 50 vs N = 5.000 invoices outside the window → same calls, same rows", async () => {
@@ -235,10 +240,10 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     );
     expect(res.json.rows).toEqual(asJson(before.map((r) => ({ ...r, queueState: { state: "PENDIENTE", reason: null, message: null }, externalMatch: null }))));
     const [c7, c9, c11] = res.json.rows;
-    expect(c7).toMatchObject({ id: "7", total: 300, hasCreditNote: true, fullyReversed: false });
+    expect(c7).toMatchObject({ id: "11260000050", consultationId: "7", invoiceId: "50", total: 300, hasCreditNote: true, fullyReversed: false });
     expect(c7.items.map((i: { lineTotal: number }) => i.lineTotal)).toEqual([100, 200]);
-    expect(c9).toMatchObject({ id: "9", total: 40, hasCreditNote: true, fullyReversed: true });
-    expect(c11).toMatchObject({ id: "11", total: 0, hasCreditNote: false, items: [] });
+    expect(c9).toMatchObject({ id: "11260000080", consultationId: "9", invoiceId: "80", total: 40, hasCreditNote: true, fullyReversed: true });
+    expect(c11).toMatchObject({ id: "consulta-11", consultationId: "11", invoiceId: null, total: 0, hasCreditNote: false, items: [] });
   });
 
   it("a Provet that ignores every filter yields the same rows", async () => {

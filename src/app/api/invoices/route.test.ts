@@ -42,6 +42,8 @@ const validPayload = siigoInvoicePayloadSchema.parse({
 /** Provet's `total_with_vat` for the consultation behind `validPayload`. */
 const EXPECTED_TOTAL = 80000;
 const CONSULTATION_ID = "provet-consult-9911";
+/** V2.3 — the row key: Provet's `invoice_number` of the consultation's Finalized invoice. Claims, history and audit use it. */
+const DOCUMENT_KEY = "11260009911";
 
 const mockAccessToken = "tok-live-123";
 const mockPartnerId = "PARTNER-LIVE";
@@ -98,6 +100,10 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     log: [] as string[],
     /** Task 8.10 — the `staff_users` row behind a person session; `null` = no such user. */
     staff: null as null | Record<string, unknown>,
+    /** Plan V · V3.3 — the active `queue_dismissals` row of the key; `null` = not dismissed. */
+    dismissal: null as null | { dismissed_at: Date; dismissed_name: string | null },
+    /** V3.3 — the dismissal only becomes visible once the claim exists (another PC dismissed in between). */
+    dismissAfterClaim: false,
   };
   const queryMock = vi.fn(async (sqlOrConfig: string | { text: string; values?: unknown[] }, params: unknown[] = []) => {
     // Task 8.10 — `staffUserStore` passes a config object (`query_timeout`).
@@ -126,6 +132,12 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       }
       db.snapshot = null;
       return { rowCount: 0, rows: [] };
+    }
+    // V3.3 — the per-invoice lock and the dismissal read (`queueDismissals.ts`).
+    if (sql.startsWith("SET LOCAL statement_timeout") || sql.includes("pg_advisory_xact_lock")) return { rowCount: 0, rows: [] };
+    if (sql.includes("FROM queue_dismissals")) {
+      const visible = db.dismissal && (!db.dismissAfterClaim || claims.has(id));
+      return visible ? { rowCount: 1, rows: [db.dismissal] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM credentials_config")) {
       return db.config ? { rowCount: 1, rows: [db.config] } : { rowCount: 0, rows: [] };
@@ -257,8 +269,10 @@ vi.mock("@/services/provetAuth", async () => {
 
 vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
+  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn(), fetchCreditNotes: vi.fn() };
 });
+// Plan V · V1.5 — a counter sale is read by its invoice id (`GET /invoice/{id}/`).
+vi.mock("@/services/provetInvoiceDetail", () => ({ fetchInvoicesByIdOneByOne: vi.fn() }));
 
 vi.mock("@/services/httpTimeout", async () => {
   const actual = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
@@ -284,7 +298,8 @@ vi.mock("@/services/siigoApi", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchCreditNotes, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { SiigoApiError, SiigoResponseUnreadableError, submitInvoice } from "@/services/siigoApi";
@@ -331,6 +346,8 @@ function resetDb() {
   db.snapshot = null;
   db.log = [];
   db.staff = null;
+  db.dismissal = null;
+  db.dismissAfterClaim = false;
 }
 
 /** Task 10.25 — the id of `provetInvoice`'s ordinary invoice. */
@@ -369,7 +386,7 @@ function makeRequest(body: unknown, idempotencyKey?: string, cookie = sessionCoo
 /** Task 2.5 — every pre-claim call receives the request deadline. */
 const anyDeadline = expect.objectContaining({ remainingMs: expect.any(Function) });
 
-const validBody = { consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: validPayload };
+const validBody = { documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: validPayload };
 
 /**
  * C-12 — minimal fake ProvetInvoiceRaw, standing in for what
@@ -380,8 +397,8 @@ const validBody = { consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOT
 function provetInvoice(consultationId: string, totalWithVat: number) {
   return {
     id: ORDINARY_INVOICE_ID, url: null, status: "3", total: totalWithVat, total_vat: 0,
-    total_with_vat: totalWithVat, consultation: consultationId, credit_note: false,
-    original_consultation: null, client: null, invoice_number: null,
+    total_with_vat: totalWithVat, consultation: consultationId, credit_note: false, countersale: false,
+    original_consultation: null, client: null, invoice_number: DOCUMENT_KEY,
   };
 }
 
@@ -448,14 +465,165 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect(json).toEqual({ ...siigoResponse, history: expect.objectContaining({ persisted: true }) });
       expect(submitInvoice).toHaveBeenCalledWith(
-        expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${CONSULTATION_ID}`) }),
+        expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${DOCUMENT_KEY} · `) }),
         mockAccessToken, mockPartnerId, "IDEMKEY123", 120_000,
       );
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
+    });
+
+    // Plan V · V2.3 (D-1/D-3) — the key the request names is checked against the invoice Provet returns now.
+    it("V2.3: claim, history row and Siigo marker take the document key; Provet is read by consultation", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-K", number: 7, cufe: "C", status: "Accepted" as const, observations: undefined });
+      expect((await POST(makeRequest(validBody, "IDEMKEYK"))).status).toBe(200);
+      expect(fetchInvoicesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, expect.anything(), anyDeadline);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-K" });
+      expect([...db.invoices.values()].flat()).toContain(DOCUMENT_KEY);
+      expect([...db.invoices.values()].flat()).not.toContain(CONSULTATION_ID);
+    });
+
+    it.each([
+      ["another invoice id", { invoiceId: "PROVET-INV-2" }],
+      ["another number", { documentKey: "11260009912" }],
+    ])("V2.3: a request naming %s than Provet's → 409, no claim, no Siigo", async (_l, over) => {
+      const res = await POST(makeRequest({ ...validBody, ...over }));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("provet_document_mismatch");
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the old request (consultation id only)", { documentKey: undefined, invoiceId: undefined }],
+      ["a draft key", { documentKey: "borrador-18" }],
+      ["a consultation-without-invoice key", { documentKey: `consulta-9911` }],
+    ])("V2.3: %s → 400 before Provet, Siigo or any claim", async (_l, over) => {
+      const res = await POST(makeRequest({ ...validBody, ...over }));
+      expect(res.status).toBe(400);
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    // Plan V · V1.5 (D-3) — a counter sale: no consultation, read by its invoice id; NC by invoice (V8.5).
+    describe("V1.5: counter sale (venta de mostrador)", () => {
+      /** Provet invoice ids are numeric: `fetchInvoicesByIdOneByOne` and the sale path refuse anything else. */
+      const SALE_ID = "4400";
+      const saleBody = { ...validBody, invoiceId: SALE_ID, consultationId: null };
+      const sale = (over: Record<string, unknown> = {}) =>
+        ({ ...provetInvoice("", EXPECTED_TOTAL), id: SALE_ID, consultation: null, countersale: true, invoice_date: "2026-11-20T10:00:00-05:00", ...over }) as ProvetInvoiceRaw;
+      const saleNc = (id: string, over: Record<string, unknown> = {}) =>
+        ({ ...sale(), id, url: `https://provet.test/invoice/${id}/`, credit_note: true, total_with_vat: -EXPECTED_TOTAL, invoice_number: "11260000555",
+          credit_note_original_invoice: `https://provet.test/invoice/${SALE_ID}/`, ...over }) as ProvetInvoiceRaw;
+      beforeEach(() => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale()]);
+        vi.mocked(fetchCreditNotes).mockResolvedValue([]);
+        // The drawer's rows, under the sale's id (plus one of another invoice the route must drop).
+        vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(async (ids) =>
+          ids.includes(SALE_ID)
+            ? [...(await drawerRows([ORDINARY_INVOICE_ID])).map((r) => ({ ...r, invoice: SALE_ID })), { ...(await drawerRows([ORDINARY_INVOICE_ID]))[0], invoice: "77" }]
+            : [],
+        );
+      });
+      async function refused(body: unknown, status: number, code: string): Promise<string> {
+        const res = await POST(makeRequest(body));
+        const json = await res.json();
+        expect(res.status).toBe(status);
+        expect(json.error.code).toBe(code);
+        expect(claims.size).toBe(0);
+        expect(getSiigoAccessToken).not.toHaveBeenCalled();
+        expect(submitInvoice).not.toHaveBeenCalled();
+        expect(db.invoices.size).toBe(0);
+        return json.error.message as string;
+      }
+
+      it("emits: read by invoice id (never by consultation), claim, history and marker take the number", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-S", number: 9, cufe: "C", status: "Accepted" as const, observations: undefined });
+        const res = await POST(makeRequest(saleBody, "IDEMKEYS"));
+        expect(res.status).toBe(200);
+        expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+        expect(fetchCreditNotesForConsultation).not.toHaveBeenCalled();
+        expect(fetchInvoicesByIdOneByOne).toHaveBeenCalledWith([SALE_ID], expect.anything(), anyDeadline);
+        expect(fetchCreditNotes).toHaveBeenCalledTimes(1);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith([SALE_ID], expect.anything(), anyDeadline);
+        expect(submitInvoice).toHaveBeenCalledWith(
+          expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Provet #${DOCUMENT_KEY} · `) }),
+          mockAccessToken, mockPartnerId, "IDEMKEYS", 120_000,
+        );
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-S" });
+        expect([...db.invoices.values()].flat()).toContain(DOCUMENT_KEY);
+      });
+
+      it("a Provet NC of the sale (by credit_note_original_invoice) → 409, even with netConfirmed", async () => {
+        vi.mocked(fetchCreditNotes).mockResolvedValue([saleNc("4401")]);
+        for (const netConfirmed of [false, true]) {
+          const message = await refused({ ...saleBody, netConfirmed }, 409, "counter_sale_has_credit_note");
+          expect(message).toContain(DOCUMENT_KEY);
+          expect(message).toContain("#4401");
+        }
+      });
+
+      it("an NC of another invoice does not block the sale", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-S2", number: 10, cufe: "C", status: "Accepted" as const, observations: undefined });
+        vi.mocked(fetchCreditNotes).mockResolvedValue([saleNc("4402", { credit_note_original_invoice: "https://provet.test/invoice/77/" })]);
+        expect((await POST(makeRequest(saleBody))).status).toBe(200);
+      });
+
+      it.each([
+        ["a consultation's invoice sent as a sale", { countersale: false, consultation: CONSULTATION_ID }],
+        ["another number", { invoice_number: "11260009912" }],
+      ])("%s → 409 provet_document_mismatch, no NC read, no claim", async (_l, over) => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale(over)]);
+        expect(await refused(saleBody, 409, "provet_document_mismatch")).toContain("venta de mostrador");
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
+
+      it("a non-numeric invoice id → 409 provet_document_mismatch before any Provet read (never a 502)", async () => {
+        await refused({ ...saleBody, invoiceId: "PROVET-INV-1" }, 409, "provet_document_mismatch");
+        expect(fetchInvoicesByIdOneByOne).not.toHaveBeenCalled();
+      });
+
+      it("a sale gone from Provet (404) → 409 provet_document_mismatch", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([]);
+        await refused(saleBody, 409, "provet_document_mismatch");
+      });
+
+      it("a sale not Finalized → 409 provet_invoice_not_finalized", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ status: "0" })]);
+        expect(await refused(saleBody, 409, "provet_invoice_not_finalized")).toContain(`venta de mostrador ${DOCUMENT_KEY}`);
+      });
+
+      it("finalized before the cutoff → 409 before_billing_start, in sale words", async () => {
+        db.settings = { billing_start_at: new Date("2026-11-21T13:00:00.000Z"), updated_at: new Date("2026-10-20T00:00:00.000Z"), updated_by_name: "Jean" };
+        const message = await refused(saleBody, 409, "before_billing_start");
+        expect(message).toContain(`venta de mostrador ${DOCUMENT_KEY}`);
+        expect(message).not.toContain("consulta");
+        expect(message).toContain("la factura no quedó bloqueada");
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
+
+      it("a payload that does not add up to the sale's total_with_vat → 400 total_mismatch (netConfirmed skips nothing)", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ total_with_vat: EXPECTED_TOTAL + 1 })]);
+        await refused({ ...saleBody, netConfirmed: true }, 400, "total_mismatch");
+      });
+
+      it("no total_with_vat → 409 provet_total_missing", async () => {
+        vi.mocked(fetchInvoicesByIdOneByOne).mockResolvedValue([sale({ total_with_vat: null })]);
+        await refused(saleBody, 409, "provet_total_missing");
+      });
+
+      it("a consultation request is never read as a sale", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-C", number: 11, cufe: "C", status: "Accepted" as const, observations: undefined });
+        vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+        expect((await POST(makeRequest(validBody))).status).toBe(200);
+        expect(fetchInvoicesByIdOneByOne).not.toHaveBeenCalled();
+        expect(fetchCreditNotes).not.toHaveBeenCalled();
+      });
     });
 
     it("returns 409 and never calls Siigo when the consultation was already invoiced", async () => {
-      claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-EXISTING", claimed_at: new Date(), last_error: null });
+      claims.set(DOCUMENT_KEY, { status: "emitted", invoice_id: "INV-EXISTING", claimed_at: new Date(), last_error: null });
 
       const res = await POST(makeRequest(validBody));
       const json = await res.json();
@@ -499,7 +667,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     it("returns 400 for a Zod-invalid payload and takes no claim", async () => {
-      const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: { ...validPayload, seller: -1 } }));
+      const res = await POST(makeRequest({ documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: { ...validPayload, seller: -1 } }));
       const json = await res.json();
 
       expect(res.status).toBe(400);
@@ -564,7 +732,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       // fetched (C-12) — expectedTotal in the body is no longer what's compared.
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
       const res = await POST(makeRequest({
-        consultationId: CONSULTATION_ID,
+        documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID,
         expectedTotal: 158.28,
         payload: siigoInvoicePayloadSchema.parse({
           ...validPayload,
@@ -590,7 +758,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("catches the mismatch across several lines, not just a single wrong one", async () => {
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 300)]);
       const res = await POST(makeRequest({
-        consultationId: CONSULTATION_ID,
+        documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID,
         expectedTotal: 300,
         payload: siigoInvoicePayloadSchema.parse({
           ...validPayload,
@@ -609,7 +777,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-DRIFT", number: 1, cufe: "CUFE-DRIFT", status: "Accepted" as const, observations: undefined });
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 0.3)]);
       const res = await POST(makeRequest({
-        consultationId: CONSULTATION_ID,
+        documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID,
         expectedTotal: 0.3,
         payload: siigoInvoicePayloadSchema.parse({
           ...validPayload,
@@ -625,7 +793,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     it("refuses a VAT-exclusive `price` payload rather than comparing it wrongly", async () => {
       const res = await POST(makeRequest({
-        consultationId: CONSULTATION_ID,
+        documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID,
         expectedTotal: 80000,
         payload: siigoInvoicePayloadSchema.parse(mockSiigoInvoicePayloads[0]),
       }));
@@ -698,7 +866,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     it("returns 400 when expectedTotal is missing: the check cannot be skipped by omission", async () => {
-      const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, payload: validPayload }));
+      const res = await POST(makeRequest({ documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID, payload: validPayload }));
       const json = await res.json();
 
       expect(res.status).toBe(400);
@@ -743,7 +911,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(400);
       expect(json.error.code).toBe("invalid_identification");
       expect(json.error.message).toBe("NIT invalido");
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("releases the claim on a Siigo rate-limit error (429 creates no document)", async () => {
@@ -763,7 +931,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).toHaveBeenCalledTimes(3);
       expect(res.status).toBe(429);
       expect((await res.json()).error.code).toBe("requests_limit");
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("KEEPS the claim as `unknown` on a status-less network failure — a dropped connection is not proof the invoice was not created", async () => {
@@ -773,14 +941,14 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(502);
       expect((await res.json()).error.code).toBe("service_unavailable");
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     it("KEEPS the claim as `unknown` on a Siigo timeout, and blocks a blind retry with 409", async () => {
       vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
 
       expect((await POST(makeRequest(validBody))).status).toBe(502);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
 
       const retry = await POST(makeRequest(validBody));
       expect(retry.status).toBe(409);
@@ -793,7 +961,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(500);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     it("KEEPS the claim as `unknown` when the Siigo response body fails validation after a successful POST", async () => {
@@ -802,10 +970,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(500);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
       // F-02 — an unclassified error's own text stays in the server log (and the claim's last_error).
       expect((await res.json()).error.message).not.toContain("Invalid response shape");
-      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Invalid response shape");
+      expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("Invalid response shape");
     });
 
     it("F-02 — a body that is not JSON is a 400 invalid_payload before anything is read or claimed", async () => {
@@ -842,7 +1010,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.error.code).toBe("emission_created_unreadable");
       expect(json.error.message).toMatch(/SÍ existe/);
       expect(json.error.message).toContain("INV-CREATED");
-      const claim = claims.get(CONSULTATION_ID);
+      const claim = claims.get(DOCUMENT_KEY);
       expect(claim).toMatchObject({ status: "unknown" });
       // The reconciler's document-seen guard (`DOCUMENT_SEEN`) must read it: never released as absent.
       expect(claim?.last_error).toMatch(/SÍ existe/);
@@ -860,22 +1028,22 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-CREATED" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-CREATED" });
     });
 
     it("lets an ANNULLED consultation be invoiced again — voiding an invoice so a corrected one can be issued is the point of a credit note", async () => {
-      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-5", claimed_at: new Date(), last_error: null });
+      claims.set(DOCUMENT_KEY, { status: "annulled", invoice_id: "NC-5", claimed_at: new Date(), last_error: null });
       vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-REBILL", number: 9, cufe: "CUFE-9", status: "Accepted" as const, observations: undefined });
 
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REBILL" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-REBILL" });
     });
 
     it("still blocks a second device while the re-billing of an annulled consultation is in flight", async () => {
-      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-6", claimed_at: new Date(), last_error: null });
+      claims.set(DOCUMENT_KEY, { status: "annulled", invoice_id: "NC-6", claimed_at: new Date(), last_error: null });
       let resolveSiigo: ((v: unknown) => void) | undefined;
       const inFlight = new Promise((resolve) => { resolveSiigo = resolve; });
       vi.mocked(submitInvoice).mockImplementation(async () => {
@@ -904,7 +1072,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ...stamped, history: expect.objectContaining({ persisted: true }) });
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       // Task 10.8 — the lookup may wait once on a 429, keeping one read's worth of the deadline.
       const wait = vi.mocked(reconcileInvoice).mock.calls[0][5];
@@ -928,7 +1096,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const secondKey = vi.mocked(submitInvoice).mock.calls[1][3];
       expect(firstKey).toBe("IDEMKEYFIRST");
       expect(secondKey).not.toBe(firstKey);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
     });
 
     it("keeps the SAME marker on the retry, so the second reconciliation can still find it", async () => {
@@ -952,7 +1120,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(500);
       expect(submitInvoice).toHaveBeenCalledTimes(2);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     it("does NOT retry when the reconciliation lookup itself fails — a failed check is not evidence of absence", async () => {
@@ -963,7 +1131,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(502);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     it("a reconciliation TIMEOUT is unresolved: no retry, claim stays `unknown`, never released", async () => {
@@ -974,7 +1142,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(502);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     describe("task 6.3: a failed verification lookup never releases the claim (§8.1-D)", () => {
@@ -997,8 +1165,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(json.error.message).toContain(`HTTP ${status}`);
         expect(json.error.message).toContain("Siigo falló al emitir (Unhandled error)");
         expect(submitInvoice).toHaveBeenCalledTimes(1);
-        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-        expect(claims.get(CONSULTATION_ID)?.last_error).toContain(`HTTP ${status}`);
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+        expect(claims.get(DOCUMENT_KEY)?.last_error).toContain(`HTTP ${status}`);
         expect(db.log).not.toContain("DELETE FROM invoice_claims");
       });
 
@@ -1013,7 +1181,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(res.status).toBe(502);
         expect((await res.json()).error.code).toBe("emission_unverified");
         expect(submitInvoice).toHaveBeenCalledTimes(2);
-        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
         expect(db.log).not.toContain("DELETE FROM invoice_claims");
       });
 
@@ -1025,7 +1193,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
         expect(res.status).toBe(502);
         expect((await res.json()).error.code).toBe("emission_unverified");
-        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
         expect(db.log).not.toContain("DELETE FROM invoice_claims");
       });
 
@@ -1042,8 +1210,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(json.error.code).toBe("emission_unverified");
         expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
         expect(json.error.message).toContain("NO la reemita");
-        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-        expect(claims.get(CONSULTATION_ID)?.last_error).toContain("id INV-9");
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+        expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("id INV-9");
         expect(db.log).not.toContain("DELETE FROM invoice_claims");
       });
 
@@ -1055,7 +1223,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
         await POST(makeRequest(validBody));
 
-        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        const lastError = claims.get(DOCUMENT_KEY)?.last_error ?? "";
         expect(lastError).toContain("SÍ existe en Siigo (id INV-9");
         expect(lastError).toContain("NO la reemita");
       });
@@ -1067,7 +1235,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
         await POST(makeRequest(validBody));
 
-        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        const lastError = claims.get(DOCUMENT_KEY)?.last_error ?? "";
         expect(lastError).toContain(longPost.slice(0, 100));
         expect(lastError).not.toContain(longPost);
         expect(lastError).toContain("revise en Siigo Nube");
@@ -1081,7 +1249,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
         expect(res.status).toBe(502);
         expect((await res.json()).error.code).toBe("emission_unverified");
-        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
       });
     });
 
@@ -1095,7 +1263,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(409);
       expect(json.error.code).toBe("ambiguous_reconciliation");
       expect(json.error.message).toContain("nota crédito");
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
 
     it("C-7: returns 409 (not a silent retry) when the reconciliation search is truncated — absence is unconfirmed, not proven", async () => {
@@ -1110,7 +1278,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       // Must NOT read like "the invoice does not exist" — that reading is
       // exactly what caused the double-emission this guard exists to prevent.
       expect(json.error.message).not.toContain("no existe");
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
       expect(submitInvoice).toHaveBeenCalledTimes(1);
     });
 
@@ -1122,7 +1290,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(400);
       expect(reconcileInvoice).not.toHaveBeenCalled();
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("C-5: RECONCILES instead of failing immediately on `duplicated_document` — that 400 means the OPPOSITE of 'nothing was created'", async () => {
@@ -1136,7 +1304,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(await res.json()).toEqual({ ...existing, history: expect.objectContaining({ persisted: true }) });
       expect(reconcileInvoice).toHaveBeenCalled();
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-DUP" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-DUP" });
     });
 
     it("C-5: parks the claim as `unknown`, NOT released, when `duplicated_document` persists and reconciliation can't find the marker — releasing it would let a receptionist retry and genuinely double-stamp", async () => {
@@ -1146,8 +1314,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(400);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-      expect(claims.has(CONSULTATION_ID)).toBe(true);
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+      expect(claims.has(DOCUMENT_KEY)).toBe(true);
     });
 
     it("C-5: same treatment for `already_exists` — also a 4xx that proves creation, not absence", async () => {
@@ -1158,14 +1326,14 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-AE" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-AE" });
     });
 
     it("C-6: a malformed Idempotency-Key is rejected BEFORE the claim is taken — no consultation is left wedged in `unknown` for a request that never touched Siigo", async () => {
       const res = await POST(makeRequest(validBody, "clave-con-guiones"));
 
       expect(res.status).toBe(400);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
       expect(submitInvoice).not.toHaveBeenCalled();
     });
   });
@@ -1209,7 +1377,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).toHaveBeenCalledTimes(2);
       expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(120_000);
       expect(vi.mocked(submitInvoice).mock.calls[1][4]).toBe(120_000);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
     });
 
     it("(b) does NOT retry when it no longer fits: claim stays `unknown`, never released, with an honest Spanish message", async () => {
@@ -1224,8 +1392,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(504);
       expect(json.error.code).toBe("emission_time_budget_exhausted");
       expect(json.error.message).toContain("no se reintentó por tiempo");
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no se reintentó por tiempo");
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("no se reintentó por tiempo");
     });
 
     it("(c) a 4xx still releases the claim, even with the budget almost spent", async () => {
@@ -1239,18 +1407,18 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(400);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(reconcileInvoice).not.toHaveBeenCalled();
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("clamps the first POST's timeout so a reconciliation still fits after it", async () => {
-      // Provet ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
+      // Provet ate 150 s → 130 s left − 60 s reconciliation reserve − 5 s V3.3 dismissal re-check = 65 s POST.
       vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(150_000); return []; });
       vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
 
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
-      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(70_000);
+      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(65_000);
     });
 
     it("refuses BEFORE the claim when not even a short first POST fits — nothing sent, consultation not wedged", async () => {
@@ -1263,7 +1431,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(503);
       expect(json.error.code).toBe("emission_not_started_time_budget");
       expect(submitInvoice).not.toHaveBeenCalled();
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
@@ -1296,8 +1464,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.error.message).toContain("no quedó tiempo en la petición para verificar");
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(reconcileInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("error original del POST"), CONSULTATION_ID, expect.any(SiigoApiError));
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("error original del POST"), DOCUMENT_KEY, expect.any(SiigoApiError));
       errSpy.mockRestore();
     });
 
@@ -1317,8 +1485,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.error.code).toBe("emission_time_budget_exhausted");
       expect(submitInvoice).toHaveBeenCalledTimes(2);
       expect(reconcileInvoice).toHaveBeenCalledTimes(2);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no quedó tiempo");
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("no quedó tiempo");
       errSpy.mockRestore();
     });
 
@@ -1337,9 +1505,9 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
       expect(json.error.message).toContain("NO la reemita");
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("INV-9");
-      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Error original de Siigo: Unhandled error");
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("INV-9");
+      expect(claims.get(DOCUMENT_KEY)?.last_error).toContain("Error original de Siigo: Unhandled error");
       errSpy.mockRestore();
     });
 
@@ -1351,7 +1519,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(502);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     });
   });
 
@@ -1410,7 +1578,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(second[0].observations).toContain("FEV:IDEMKEYFIRST");
       expect(clock - start).toBe(2_000);
       expect(reconcileInvoice).not.toHaveBeenCalled();
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-AFTER-429" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-AFTER-429" });
     });
 
     it("429 ×3 → two waits, three POSTs, then the claim is released and the 429 returned", async () => {
@@ -1423,7 +1591,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).toHaveBeenCalledTimes(3);
       expect(new Set(vi.mocked(submitInvoice).mock.calls.map((c) => c[3])).size).toBe(3);
       expect(reconcileInvoice).not.toHaveBeenCalled();
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("429 with no time left for a wait + short POST + reconciliation → same as before: one POST, claim released, 429", async () => {
@@ -1435,7 +1603,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(429);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(clock - start).toBe(200_000);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("worst case stays inside the deadline: each retry's timeout leaves the reconciliation reserve", async () => {
@@ -1454,7 +1622,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(vi.mocked(submitInvoice).mock.calls.map((c) => c[4])).toEqual([120_000, 90_000]);
       vi.mocked(submitInvoice).mock.calls.forEach((c, i) => expect(c[4]).toBeLessThanOrEqual(remainingAtCall[i] - 60_000));
       expect(clock - start).toBeLessThanOrEqual(280_000);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("a 500 after a 429 follows the usual reconciliation by the original marker", async () => {
@@ -1469,8 +1637,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).toHaveBeenCalledTimes(2);
       expect(vi.mocked(reconcileInvoice).mock.calls[0][0]).toBe("FEV:IDEMKEYFIRST");
       // F-14 — the lookup is bound to this consultation, not only to the client-chosen key.
-      expect(vi.mocked(reconcileInvoice).mock.calls[0][1]).toBe(CONSULTATION_ID);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-FOUND" });
+      expect(vi.mocked(reconcileInvoice).mock.calls[0][1]).toBe(DOCUMENT_KEY);
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-FOUND" });
     });
 
     it("a 500 after a 429 at the edge of the budget: the reconciliation still gets its reserve, claim `unknown`", async () => {
@@ -1489,7 +1657,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(504);
       expect((await res.json()).error.code).toBe("emission_time_budget_exhausted");
       expect(clock - start).toBe(280_000);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
       errSpy.mockRestore();
     });
 
@@ -1504,7 +1672,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(3);
       expect(reconcileInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-3RD" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-3RD" });
     });
 
     it("a 4xx other than 429 is not waited on", async () => {
@@ -1515,7 +1683,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(400);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(clock - start).toBe(0);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
   });
 
@@ -1656,7 +1824,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     /** Same mismatch fixture as the C-11/D test above (158.28 header vs 187.50 lines). */
     const mismatchedBody = (netConfirmed?: boolean) => ({
-      consultationId: CONSULTATION_ID,
+      documentKey: DOCUMENT_KEY, invoiceId: ORDINARY_INVOICE_ID, consultationId: CONSULTATION_ID,
       expectedTotal: 158.28,
       payload: siigoInvoicePayloadSchema.parse({
         ...validPayload,
@@ -1672,7 +1840,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     function creditNoteInvoice(originalConsultationId: string) {
       return {
         id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
-        total_with_vat: -29.22, consultation: null, credit_note: true,
+        total_with_vat: -29.22, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false,
         original_consultation: originalConsultationId, client: null, invoice_number: null,
       };
     }
@@ -1745,8 +1913,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     // nothing is emitted, and the confirmation checkbox does not change that.
     describe("full reversal before invoicing (§8.2)", () => {
       const B = "https://p.test/api/0.1";
-      const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: null };
-      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
+      const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: DOCUMENT_KEY };
+      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", countersale: false, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
       const rows = (ncSum: number) => [
         { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/100/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
         { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/100/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
@@ -1756,13 +1924,13 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
         serveCreditNotes([ordinary, nc(-EXPECTED_TOTAL)]);
         vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-EXPECTED_TOTAL));
-        const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+        const res = await POST(makeRequest({ ...validBody, invoiceId: "18", netConfirmed: true }));
         const json = await res.json();
         expect(res.status).toBe(409);
         expect(json.error.code).toBe("consultation_fully_reversed");
         expect(json.error.message).toMatch(/#19/);
         expect(submitInvoice).not.toHaveBeenCalled();
-        expect(claims.has(CONSULTATION_ID)).toBe(false);
+        expect(claims.has(DOCUMENT_KEY)).toBe(false);
       });
 
       it("a PARTIAL native credit note does not block: with netConfirmed the gross invoice is emitted and the credit note follows on its own", async () => {
@@ -1770,7 +1938,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         serveCreditNotes([ordinary, nc(-30000)]);
         vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-30000));
         vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-        const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+        const res = await POST(makeRequest({ ...validBody, invoiceId: "18", netConfirmed: true }));
         expect(res.status).toBe(200);
         // Task 10.25 — the ordinary invoice's rows on every request; the credit note's only now.
         expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["18"], "provet-tok-live", anyDeadline);
@@ -1877,7 +2045,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(fetchWithTimeout).toHaveBeenCalledTimes(10);
       expect(vi.mocked(fetchWithTimeout).mock.calls[9][2]).toBe(10_000);
       expect(claimInserts()).toBe(0);
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
       expect(getSiigoAccessToken).not.toHaveBeenCalled();
       expect(submitInvoice).not.toHaveBeenCalled();
     });
@@ -1929,7 +2097,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("the rows read for a related credit note also receives the deadline", async () => {
       serveCreditNotes([
         provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
-        { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID },
+        { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID },
       ]);
       vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
 
@@ -1983,7 +2151,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     const savedBaseUrl = process.env.PROVET_BASE_URL;
     const inv = (id: string, over: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw => ({
       id, url: `${PROVET_BASE}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
-      consultation: null, credit_note: false, original_consultation: null, client: null, invoice_number: null, ...over,
+      consultation: null, credit_note: false, countersale: false, original_consultation: null, client: null, invoice_number: null, ...over,
     });
     const row = (id: string, invoiceId: string, sum: number, credited: string | null) => ({
       url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/100/`,
@@ -2001,10 +2169,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const invoices: ProvetInvoiceRaw[] = [];
       for (let i = 0; i < history; i++) {
         invoices.push(inv(`H${i}`, { consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: 50 }));
-        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
       }
-      invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL }));
-      invoices.push(inv("19", { credit_note: true, original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
+      invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL, invoice_number: DOCUMENT_KEY }));
+      invoices.push(inv("19", { credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
       const rows = [row("48", "18", EXPECTED_TOTAL, null), row("49", "19", creditNoteTotal, "48")];
 
       const calls: URL[] = [];
@@ -2043,7 +2211,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(fetchCreditNotesForConsultation).mockImplementation(actual.fetchCreditNotesForConsultation);
       vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
       const calls = fakeTenant(history, honorFilters, creditNoteTotal);
-      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+      const res = await POST(makeRequest({ ...validBody, invoiceId: "18", netConfirmed: true }));
       return { calls, status: res.status, code: (await res.json()).error?.code };
     }
 
@@ -2101,7 +2269,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect([ignored.status, ignored.code]).toEqual([honored.status, honored.code]);
       expect(ignored.code).toBe("consultation_fully_reversed");
-      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(claims.has(DOCUMENT_KEY)).toBe(false);
     });
 
     it("…and a partial credit note seen by BOTH reads is counted once: half the invoice is not a full reversal", async () => {
@@ -2172,12 +2340,13 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json).toMatchObject({ id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted", history: { persisted: true } });
       expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", cufe: "CUFE-H1", status: "Accepted", paymentMethod: "Efectivo", patientName: "Luna" });
       expect(storedRow("INV-H1")).toEqual({
-        invoiceId: "INV-H1", invoiceNumber: "501", cufe: "CUFE-H1", status: "Accepted", consultationId: CONSULTATION_ID,
+        invoiceId: "INV-H1", invoiceNumber: "501", cufe: "CUFE-H1", status: "Accepted", consultationId: DOCUMENT_KEY,
         paymentMethod: "Efectivo", patientName: "Luna",
         formSnapshot: { ...formSnapshot, paidAmount: 80000, identificationNumber: "1234567890" },
       });
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
-      const tx = db.log.slice(db.log.indexOf("BEGIN"));
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+      // V3.3 — the dismissal re-check runs its own short transaction after the claim; the history one is the last.
+      const tx = db.log.slice(db.log.lastIndexOf("BEGIN"));
       expect(tx).toEqual(["BEGIN", "UPDATE invoice_claims SET", "INSERT INTO invoices", "COMMIT"]);
     });
 
@@ -2193,7 +2362,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", paymentMethod: "Efectivo" });
       expect(db.log).toContain("ROLLBACK");
       expect(db.invoices.size).toBe(0);
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
     });
 
     it("the database is gone after Siigo OK → 200 with the document, persisted: false, claim stays `pending` (never `unknown`)", async () => {
@@ -2208,7 +2377,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(200);
       expect(json).toMatchObject({ id: "INV-H1", history: { persisted: false } });
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "pending" });
       expect(db.invoices.size).toBe(0);
     });
 
@@ -2221,7 +2390,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect((await res.json()).history.persisted).toBe(true);
       expect(storedRow("INV-REC")).toMatchObject({ cufe: "CUFE-H1", patientName: "Luna" });
-      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REC" });
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-REC" });
     });
 
     it("an old client without `history` → row with no snapshot/patient, payment label from the catalog", async () => {
@@ -2527,7 +2696,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(withStamp(true, true)));
       expect(res.status).toBe(200);
       expect(vi.mocked(submitInvoice).mock.calls[0][0].stamp).toEqual({ send: true });
-      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+      expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
       // `INSERT INTO invoices` parameter $11 = stamp_requested.
       expect(db.invoices.get("INV-M1")?.[10]).toBe(true);
     });
@@ -2606,7 +2775,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       finalizedAt(undefined);
       const res = await POST(makeRequest(withStamp(false)));
       expect(res.status).toBe(200);
-      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+      expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
     });
 
     it.each([
@@ -2654,7 +2823,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(withStamp(true)));
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
-      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+      expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
     });
 
     it("COT evening = next UTC day: 2026-10-20 20:00 COT is before a 2026-10-21 08:00 COT cutoff", async () => {
@@ -2669,7 +2838,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       ["pending", "Otro dispositivo"],
     ])("a claim already held (%s) answers before the cutoff: 409 consultation_already_claimed, never «Siigo Nube»", async (status, text) => {
       // E.g. the app emitted it, then an admin moved the cutoff later.
-      claims.set(CONSULTATION_ID, { status, invoice_id: status === "emitted" ? "INV-OLD" : null, claimed_at: new Date(), last_error: null });
+      claims.set(DOCUMENT_KEY, { status, invoice_id: status === "emitted" ? "INV-OLD" : null, claimed_at: new Date(), last_error: null });
       setCutoff(CUTOFF);
       finalizedAt("2026-10-20T15:43:38-05:00");
       const res = await POST(makeRequest(withStamp(false)));
@@ -2678,19 +2847,19 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.error.code).toBe("consultation_already_claimed");
       expect(json.error.message).toContain(text);
       expect(json.error.message).not.toContain("Siigo Nube, no aquí");
-      expect(claims.get(CONSULTATION_ID)?.status).toBe(status);
+      expect(claims.get(DOCUMENT_KEY)?.status).toBe(status);
       expect(getSiigoAccessToken).not.toHaveBeenCalled();
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
     it("an annulled claim does not count: 409 before_billing_start, the claim untouched", async () => {
-      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+      claims.set(DOCUMENT_KEY, { status: "annulled", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
       setCutoff(CUTOFF);
       finalizedAt("2026-10-20T15:43:38-05:00");
       const res = await POST(makeRequest(withStamp(false)));
       expect(res.status).toBe(409);
       expect((await res.json()).error.code).toBe("before_billing_start");
-      expect(claims.get(CONSULTATION_ID)?.status).toBe("annulled");
+      expect(claims.get(DOCUMENT_KEY)?.status).toBe("annulled");
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
@@ -2794,13 +2963,13 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     expect(res.status).toBe(200);
     expect(await auditedEvents()).toEqual([{
       event: "invoice.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
-      consultation_id: CONSULTATION_ID, document_id: "INV-A1", amount_cents: paidCents,
+      consultation_id: DOCUMENT_KEY, document_id: "INV-A1", amount_cents: paidCents,
       detail: { number: "777", persisted: true, origin: "drawer" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
     expect(paidCents).toBeGreaterThan(0);
     expect(audit.events[0].inTransaction).toBe(false);
     expect(audit.events[0].logAtCall.slice(-1)).toEqual(["COMMIT"]);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-A1" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-A1" });
   });
 
   it("no customer data reaches the event (identification, names, email, phone, patient)", async () => {
@@ -2820,7 +2989,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(400);
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
+    expect(claims.has(DOCUMENT_KEY)).toBe(false);
     expect(await auditedEvents()).toEqual([
       expect.objectContaining({ outcome: "failed", http_status: 400, code: "invalid_identification" }),
     ]);
@@ -2832,14 +3001,14 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(502);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "unknown" });
     expect(await auditedEvents()).toEqual([
-      expect.objectContaining({ outcome: "uncertain", http_status: 502, code: "request_timeout", consultation_id: CONSULTATION_ID }),
+      expect.objectContaining({ outcome: "uncertain", http_status: 502, code: "request_timeout", consultation_id: DOCUMENT_KEY }),
     ]);
   });
 
   it("409 from the claim → `blocked`, Siigo untouched", async () => {
-    claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+    claims.set(DOCUMENT_KEY, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
 
     const res = await POST(makeRequest(validBody));
 
@@ -2904,7 +3073,7 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
   const B_CLAIM = { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_us: "1" };
   /** Admin released A's claim and B took it, while A's POST was in flight; `sameKey` = B is A's own retry (§H M.1-1). */
   const takeOverDuringPost = (sameKey: boolean) => {
-    claims.set(CONSULTATION_ID, { ...B_CLAIM, idempotency_key: sameKey ? "IDEMKEYAAA" : "IDEMKEYBBB" });
+    claims.set(DOCUMENT_KEY, { ...B_CLAIM, idempotency_key: sameKey ? "IDEMKEYAAA" : "IDEMKEYBBB" });
   };
   const fenceMisses = async () => (await auditedEvents()).filter((e) => e.event === "claim.fence_miss");
   let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -2929,7 +3098,7 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
     await POST(makeRequest(validBody, "IDEMKEYAAA"));
     const [, acquired] = queryMock.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO invoice_claims"))!;
     const [, pinned] = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"))!;
-    expect((pinned as unknown[]).slice(0, 3)).toEqual([CONSULTATION_ID, "IDEMKEYAAA", claims.get(CONSULTATION_ID)?.attempt_us]);
+    expect((pinned as unknown[]).slice(0, 3)).toEqual([DOCUMENT_KEY, "IDEMKEYAAA", claims.get(DOCUMENT_KEY)?.attempt_us]);
     expect((acquired as unknown[])[1]).toBe("IDEMKEYAAA");
     expect(await fenceMisses()).toEqual([]);
   });
@@ -2947,11 +3116,11 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
     expect(json).toEqual({ ...stamped, history: { persisted: true, entry: expect.objectContaining({ invoiceId: "INV-A" }) } });
     expect(json.history).not.toHaveProperty("fenceMiss");
     expect(db.invoices.has("INV-A")).toBe(true);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", invoice_id: null, attempt_us: "1" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "pending", invoice_id: null, attempt_us: "1" });
     expect(await fenceMisses()).toEqual([
       expect.objectContaining({
         event: "claim.fence_miss", outcome: "uncertain", actor_role: "admin", code: "emitted",
-        consultation_id: CONSULTATION_ID, document_id: "INV-A", actor_user_id: FIXTURE_STAFF_IDS.admin,
+        consultation_id: DOCUMENT_KEY, document_id: "INV-A", actor_user_id: FIXTURE_STAFF_IDS.admin,
       }),
     ]);
   });
@@ -2966,7 +3135,7 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
     const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
 
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", invoice_id: null });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "pending", invoice_id: null });
     expect(await fenceMisses()).toEqual([expect.objectContaining({ code: "emitted", document_id: "INV-A" })]);
   });
 
@@ -2979,7 +3148,7 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
     const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
 
     expect(res.status).toBe(502);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", last_error: null });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "pending", last_error: null });
     expect(await fenceMisses()).toEqual([expect.objectContaining({ outcome: "uncertain", code: "unknown", document_id: null })]);
   });
 
@@ -2992,7 +3161,7 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
     const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
 
     expect(res.status).toBe(400);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", idempotency_key: "IDEMKEYBBB" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "pending", idempotency_key: "IDEMKEYBBB" });
     expect(await fenceMisses()).toEqual([]);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
   });
@@ -3000,14 +3169,14 @@ describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the att
   it("no takeover: timeout → this attempt's claim `unknown`, no fence miss", async () => {
     vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
     await POST(makeRequest(validBody, "IDEMKEYAAA"));
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("unknown");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("unknown");
     expect(await fenceMisses()).toEqual([]);
   });
 
   it("no takeover: proven 4xx → this attempt's claim released, no fence miss", async () => {
     vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
     await POST(makeRequest(validBody, "IDEMKEYAAA"));
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
+    expect(claims.has(DOCUMENT_KEY)).toBe(false);
     expect(await fenceMisses()).toEqual([]);
   });
 
@@ -3056,7 +3225,7 @@ describe("POST /api/invoices — task 8.10: the session's staff member on the cl
     const res = await asPerson({ ...validBody, emittedBy: FORGED, actorUserId: FORGED });
 
     expect(res.status).toBe(200);
-    expect(claimParams()).toEqual([[CONSULTATION_ID, expect.any(String), STAFF_ID]]);
+    expect(claimParams()).toEqual([[DOCUMENT_KEY, expect.any(String), STAFF_ID]]);
     expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
     expect(JSON.stringify(queryMock.mock.calls)).not.toContain(FORGED);
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
@@ -3123,7 +3292,7 @@ describe("POST /api/invoices — F.8: live Siigo search before the claim", () =>
     expect(paths).toHaveLength(1);
     expect(paths[0]).toContain(`customer_identification=${doc}`);
     expect(paths[0]).toContain("page=1&page_size=100");
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
   });
 
   it("a hand-made FV of the same customer and total, unconfirmed → 409 external_invoice_match with number, day and total", async () => {
@@ -3139,11 +3308,11 @@ describe("POST /api/invoices — F.8: live Siigo search before the claim", () =>
     fakeSiigo([fv("FV-3-19861")]);
     const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: [" FV-3-19861 "] }));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
     await Promise.allSettled(audit.inflight.splice(0));
     const confirmed = audit.events.map((e) => e.event as Record<string, unknown>).find((e) => e.event === "invoice.external_match_confirmed");
     expect(confirmed).toMatchObject({
-      outcome: "ok", code: "confirmed", consultation_id: CONSULTATION_ID, detail: { matches: ["FV-3-19861"] },
+      outcome: "ok", code: "confirmed", consultation_id: DOCUMENT_KEY, detail: { matches: ["FV-3-19861"] },
     });
     expect(JSON.stringify(confirmed)).not.toContain(doc);
   });
@@ -3174,7 +3343,7 @@ describe("POST /api/invoices — F.8: live Siigo search before the claim", () =>
 
   it("confirmed, but the claim is held by another request → no «confirmed» event (nothing was emitted)", async () => {
     fakeSiigo([fv("FV-3-19861")]);
-    claims.set(CONSULTATION_ID, { consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-OTHER" } as never);
+    claims.set(DOCUMENT_KEY, { consultation_id: DOCUMENT_KEY, status: "emitted", invoice_id: "INV-OTHER" } as never);
     const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }));
     expect(res.status).toBe(409);
     await Promise.allSettled(audit.inflight.splice(0));
@@ -3293,7 +3462,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
       name: "C-16 (revertida por nota crédito)",
       setup: () => {
         const ordinary = { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), id: "18", url: `${B}/invoice/18/` };
-        const nc = { ...provetInvoice("", -EXPECTED_TOTAL), id: "19", url: `${B}/invoice/19/`, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID };
+        const nc = { ...provetInvoice("", -EXPECTED_TOTAL), id: "19", url: `${B}/invoice/19/`, consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID };
         vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
         serveCreditNotes([ordinary, nc]);
         const row = (id: number, invoice: number, quantity: number, sum: number, credited: string | null) => ({
@@ -3305,12 +3474,12 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
           row(49, 19, -1, -EXPECTED_TOTAL, `${B}/invoicerow/48/`),
         ]);
       },
-      body: () => validBody,
+      body: () => ({ ...validBody, invoiceId: "18" }),
       status: 409, code: "consultation_fully_reversed",
     },
     {
       name: "C-18 (nota crédito sin confirmar)",
-      setup: () => serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]),
+      setup: () => serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]),
       body: () => validBody,
       status: 409, code: "credit_note_confirmation_required",
     },
@@ -3346,7 +3515,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
     {
       name: "claim (ya emitida)",
       setup: () => {
-        claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+        claims.set(DOCUMENT_KEY, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
       },
       body: () => validBody,
       status: 409, code: "consultation_already_claimed", claimHeld: true,
@@ -3356,14 +3525,14 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
   describe.each(REFUSALS)("$name", ({ setup, body, status, code, claimHeld }) => {
     it.each(ORIGINS)("origin %s → %#: the same status and code, no claim row, no POST to Siigo", async (_label, origin) => {
       setup();
-      const held = claimHeld ? structuredClone(claims.get(CONSULTATION_ID)) : undefined;
+      const held = claimHeld ? structuredClone(claims.get(DOCUMENT_KEY)) : undefined;
       const res = await POST(makeRequest(withOrigin(body(), origin)));
       const json = await res.json();
       expect({ status: res.status, code: json.error?.code }).toEqual({ status, code });
       expect(submitInvoice).not.toHaveBeenCalled();
       expect(db.invoices.size).toBe(0);
       if (claimHeld) {
-        expect(claims.get(CONSULTATION_ID)).toEqual(held);
+        expect(claims.get(DOCUMENT_KEY)).toEqual(held);
       } else {
         expect(claims.size).toBe(0);
         expect(insertedClaim()).toBe(false);
@@ -3379,12 +3548,12 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
   it.each(ORIGINS)("origin %s with the switch on → 200 and the claim `emitted`", async (_label, origin) => {
     const res = await POST(makeRequest(withOrigin(validBody, origin)));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-E2" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-E2" });
     expect(submitInvoice).toHaveBeenCalledTimes(1);
   });
 
   it.each([true, false])("direct + netConfirmed (credit note: %s) → 400 direct_not_eligible before anything is read; no claim", async (withCreditNote) => {
-    if (withCreditNote) serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    if (withCreditNote) serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]);
     const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "direct" }));
     const json = await res.json();
     expect(res.status).toBe(400);
@@ -3400,10 +3569,10 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
 
   it("the drawer with netConfirmed on a real credit note still emits (D12 is the direct button's only)", async () => {
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, credit_note_original_invoice: "https://provet.test/api/0.1/invoice/ORIG/", original_consultation: CONSULTATION_ID }]);
     const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "drawer" }));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
   });
 
   it.each([undefined, "", "false", "1", "TRUE", "yes"])("switch %j → direct 409 direct_emission_disabled before anything is read; no claim", async (value) => {
@@ -3427,7 +3596,7 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
     delete process.env.DIRECT_EMISSION_ENABLED;
     const res = await POST(makeRequest(withOrigin(validBody, origin)));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
   });
 
   it("an origin outside the enum → 400 invalid_payload before any claim (the schema)", async () => {
@@ -3509,7 +3678,12 @@ describe("POST /api/invoices — P4/A2 T6: payment mode verified on the server",
   it("contado: the body Siigo receives is byte for byte the one before T6; the row says 'contado'", async () => {
     const res = await POST(makeRequest(validBody, "KEYT6CONTADO01"));
     expect(res.status).toBe(200);
-    expect(JSON.stringify(vi.mocked(submitInvoice).mock.calls[0][0])).toBe(CONTADO_BODY_BEFORE_T6);
+    // Plan V · V2.3 (P2: the invoice number goes wherever the old id went) — the ONE intended difference is the
+    // id inside `observations`, which must name the claim's key for the reconciler (`resolveMarker`). The
+    // literal above is untouched; every other byte is still T6's.
+    const expected = CONTADO_BODY_BEFORE_T6.replace("Consulta Provet #provet-consult-9911 · ", `Consulta Provet #${DOCUMENT_KEY} · `);
+    expect(expected).not.toBe(CONTADO_BODY_BEFORE_T6);
+    expect(JSON.stringify(vi.mocked(submitInvoice).mock.calls[0][0])).toBe(expected);
     expect(row("INV-P1")?.[5]).toBe("Efectivo");
     expect(row("INV-P1")?.[14]).toBe("contado");
   });
@@ -3646,7 +3820,7 @@ describe("POST /api/invoices — D3b: Ajustes switch for «Facturar directo»", 
   it("Ajustes on → direct emits exactly as in E.2 (200, claim emitted, 1 POST)", async () => {
     const res = await POST(makeRequest({ ...validBody, origin: "direct" }));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-D3B" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-D3B" });
     expect(submitInvoice).toHaveBeenCalledTimes(1);
   });
 
@@ -3654,7 +3828,7 @@ describe("POST /api/invoices — D3b: Ajustes switch for «Facturar directo»", 
     db.directEmission = false;
     const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
     expect(submitInvoice).toHaveBeenCalledTimes(1);
   });
 
@@ -3727,7 +3901,7 @@ describe("POST /api/invoices — PC2: comprobante and seller verified on the ser
   it.each([["drawer", undefined], ["direct", "direct"]] as const)("%s: saved = payload → 200, the flow of today (1 POST, claim emitted)", async (_label, origin) => {
     const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
     expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-PC2" });
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-PC2" });
     expect(submitInvoice).toHaveBeenCalledTimes(1);
   });
 
@@ -3782,5 +3956,107 @@ describe("POST /api/invoices — PC2: comprobante and seller verified on the ser
     expect(reads).toHaveLength(1);
     expect(reads[0]).toContain("document_type_id");
     expect(reads[0]).toContain("seller_id");
+  });
+});
+
+describe("POST /api/invoices — Plan V · V3.3: a dismissed invoice is never emitted", () => {
+  const stamped = { id: "INV-V33", number: 9501, cufe: "CUFE-V33", status: "Accepted" as const, observations: undefined };
+  const DISMISSED_TEXT =
+    `La factura N.º ${DOCUMENT_KEY} fue descartada («Ya está en Siigo») por Andrea. No se envió nada a Siigo. ` +
+    "Si debe emitirse desde la app, primero use «Volver a la lista».";
+  const switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+  });
+  beforeEach(() => {
+    process.env.DIRECT_EMISSION_ENABLED = "true";
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+  const dismissalReads = () => queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("FROM queue_dismissals"));
+
+  it("not dismissed → 200 as today; the dismissal is read twice (before Provet, and under the key's lock after the claim)", async () => {
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-V33" });
+    expect(dismissalReads()).toHaveLength(2);
+    const claimAt = db.log.findIndex((h) => h.startsWith("INSERT INTO invoice_claims"));
+    const lockAt = db.log.findLastIndex((h) => h.includes("pg_advisory_xact_lock"));
+    expect(claimAt).toBeGreaterThan(-1);
+    expect(lockAt).toBeGreaterThan(claimAt);
+  });
+
+  it.each([["drawer", undefined], ["direct", "direct"]] as const)(
+    "%s: dismissed → 409 queue_row_dismissed in Spanish: 0 Provet, 0 claim, 0 Siigo auth, 0 POST; audited blocked",
+    async (_label, origin) => {
+      db.dismissal = { dismissed_at: new Date("2026-11-20T15:30:00Z"), dismissed_name: "Andrea" };
+      const res = await POST(makeRequest(origin === undefined ? validBody : { ...validBody, origin }));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: { code: "queue_row_dismissed", message: DISMISSED_TEXT } });
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+      expect(db.log.some((h) => h.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect((await auditedEvents()).filter((e) => e.event === "invoice.emit")).toEqual([
+        expect.objectContaining({ outcome: "blocked", http_status: 409, code: "queue_row_dismissed" }),
+      ]);
+    },
+  );
+
+  it("dismissed by another PC after the first check (the claim is held) → 409, the claim released, 0 POST; audited blocked", async () => {
+    db.dismissal = { dismissed_at: new Date("2026-11-20T15:30:00Z"), dismissed_name: "Andrea" };
+    db.dismissAfterClaim = true;
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: { code: "queue_row_dismissed", message: DISMISSED_TEXT } });
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(claims.size).toBe(0);
+    expect(db.log.some((h) => h.startsWith("DELETE FROM invoice_claims"))).toBe(true);
+    expect((await auditedEvents()).filter((e) => e.event === "invoice.emit")).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 409, code: "queue_row_dismissed" }),
+    ]);
+  });
+
+  it("the dismissal cannot be read before the claim → 503 database_unavailable in Spanish, 0 claim, 0 POST (never «not dismissed»)", async () => {
+    db.failOn = ["FROM queue_dismissals"];
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json).toEqual({ error: { code: "database_unavailable", message: expect.stringMatching(/^No se pudo verificar si la factura fue descartada/) } });
+    expect(JSON.stringify(json)).not.toMatch(/simulated/);
+    expect(claims.size).toBe(0);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("the re-check after the claim fails → 503, the claim released (nothing was sent), 0 POST", async () => {
+    let reads = 0;
+    const base = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (sql, params) => {
+      if (typeof sql === "string" && sql.includes("FROM queue_dismissals") && ++reads === 2) throw new Error("simulated: statement timeout");
+      return base(sql, params);
+    });
+    try {
+      const res = await POST(makeRequest(validBody));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("database_unavailable");
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+    } finally {
+      queryMock.mockImplementation(base);
+    }
   });
 });

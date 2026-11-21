@@ -757,7 +757,7 @@ describe("task 9.6 — Person/Company and names from Provet's own fields (§11.2
 
   it("end to end from Provet: the queue row's fields reach the Siigo customer block", () => {
     const [row] = buildQueueFromProvet(
-      [{ id: "C-96", client: "CL-9", patients: [], consultation_items: [], invoice: null, status: "finished", started: null, finished: "2026-10-07T10:00:00Z", ended: null, created: "2026-10-07T09:00:00Z", modified: "2026-10-07T11:00:00Z" }],
+      [{ id: "96", client: "CL-9", patients: [], consultation_items: [], invoice: null, status: "finished", started: null, finished: "2026-10-07T10:00:00Z", ended: null, created: "2026-10-07T09:00:00Z", modified: "2026-10-07T11:00:00Z" }],
       [provetClientRawSchema.parse({ id: "CL-9", firstname: "María José", lastname: "Pérez Gómez", organization_name: "", customer_type: 0, id_number: "1234567890", email: "mj@test.co" })],
       [], [],
     );
@@ -782,7 +782,7 @@ describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from 
   it("takes every field from the queue row, never from a mock with the same id", () => {
     const detail = buildQuickEditDetailFromQueueRow(row, testMapping);
     expect(detail).toEqual({
-      id: "CON-001", clientName: "Cliente Real", identificationType: "CC", identificationNumber: "99887766",
+      id: "CON-001", consultationId: null, invoiceId: null, clientName: "Cliente Real", identificationType: "CC", identificationNumber: "99887766",
       email: "real@cliente.co", phone: "3001112233", patientName: "Luna",
       paymentMethod: "", paymentMethodOptions: buildPaymentOptions(testMapping),
       total: 80000, items: rowItems, createdAt: row.createdAt,
@@ -796,6 +796,9 @@ describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from 
     expect(buildQuickEditDetailFromQueueRow({ ...row, fullyReversed: true }).fullyReversed).toBe(true);
     expect(buildQuickEditDetailFromQueueRow({ ...row, hasCreditNote: true }).hasCreditNote).toBe(true);
     expect(buildQuickEditDetailFromQueueRow(row).paymentMethodOptions).toEqual([]);
+    // V2.3 (D-2) — the Provet ids the emission body sends, verbatim from the row.
+    const keyed = buildQuickEditDetailFromQueueRow({ ...row, id: "11260000001", consultationId: "9001", invoiceId: "18" });
+    expect([keyed.id, keyed.consultationId, keyed.invoiceId]).toEqual(["11260000001", "9001", "18"]);
   });
 
   it("the payload built with no mock arrays comes from the row's detail", () => {

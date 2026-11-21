@@ -15,6 +15,7 @@
  *   npx tsx --env-file=.env.local scripts/medir-frecuencia-nc.ts [--dias=90] [--max-paginas=60 por mes] | Out-File -Encoding utf8 medicion-frecuencia-nc.txt
  */
 
+export {}; // módulo: sin esto sus globales (Rec, TIMEOUT_MS, get, main) chocan con otros scripts en `tsc --noEmit`
 type Rec = Record<string, unknown>;
 const TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 50;

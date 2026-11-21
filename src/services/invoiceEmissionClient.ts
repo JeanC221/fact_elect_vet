@@ -17,9 +17,9 @@ import { failureError, holdsEmission, lostResponseError, retryWithBackoff, sendO
 
 export type EmissionOrigin = "drawer" | "direct";
 
-/** What is emitted: the consultation, the detail its form was built from (null = row gone), and the path. */
+/** What is emitted: the row key (V2.3: the Provet invoice number), the detail its form was built from (null = row gone), and the path. */
 export interface EmissionTarget {
-  consultationId: string;
+  consultationId: string; // the queue row's id (`documentKey`); the Provet ids travel in `detail`
   detail: QuickEditDetail | null;
   origin: EmissionOrigin;
 }
@@ -63,8 +63,12 @@ export function emissionBody(target: EmissionTarget, values: QuickEditFormValues
   // missing value would silently disable the server-side half of the guard.
   const expectedTotal = target.detail?.total;
   if (expectedTotal === undefined) throw new Error("No se pudo determinar el total de Provet para esta consulta.");
+  // V2.3 (D-2/D-3) — the server checks both against Provet; a row without them (cached, draft) sends nothing.
+  // V1.5 — `consultationId: null` is a counter sale (the server reads it by invoice id); absent is refused.
+  const { invoiceId, consultationId } = target.detail ?? {};
+  if (!invoiceId || consultationId === undefined || (consultationId !== null && !consultationId.trim())) throw new Error("Esta fila no trae la factura de Provet. Recargue la cola y vuelva a intentarlo. No se envió nada a Siigo.");
   return {
-    consultationId: target.consultationId, expectedTotal, payload, netConfirmed: values.netConfirmed,
+    documentKey: target.consultationId, invoiceId, consultationId, expectedTotal, payload, netConfirmed: values.netConfirmed,
     history: { formSnapshot: values, patientName: target.detail?.patientName },
     ...(confirmedExternalMatches ? { confirmedExternalMatches } : {}),
     ...(target.origin === "direct" ? { origin: "direct" as const } : {}),
