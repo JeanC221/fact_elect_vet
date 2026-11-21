@@ -1877,6 +1877,11 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V6.1 ✅ (2026-11-21) — lista de ítems no facturables (`504`) y regla D-5
+- `src/mappers/nonBillableItems.ts` (nuevo, 24, mapper puro): `NON_BILLABLE_ITEM_CODES = ["504"]`, `isNonBillableItem(code)` (coincidencia exacta) e `isOmittableNonBillableLine({code, sum_total})`: omitible solo si el ítem está listado **y** `sum_total === 0`; con precio (±) o `sum_total` ausente/no finito se queda (nunca se asume 0). Nadie lo usa aún: lo conecta V6.2.
+- **Refresco:** sin dato nuevo en pantalla.
+- Tests (RED visto: módulo inexistente): `nonBillableItems.test.ts` (6). Gates: `tsc` ✔, `vitest` 6824 ✔ (236 `.pg` omitidos), `next build` ✔. `wc -l`: nuevo 24; ningún archivo existente tocado. Sin guard en la emisión; payload, `src/app/api/**` y «Sin cobro» intactos.
+
 #### V5.3 ✅ (2026-11-21) — ayuda y globos: «Sin finalizar» y «Ya facturadas» viven en «Otras»
 - **Qué:** `src/content/ayuda.ts` (pantalla Cola): «Para qué sirve» cita ventas; paso 2 = filtro **Listas por facturar** + **Estado** = **Por facturar**; las fallas ya no dicen «Dice **Sin finalizar en Provet**» (en «Otras» no hay columna Estado): «una fila no está en **Listas por facturar**: búsquela en **Otras** y pulse el ojo», y **Ya facturadas en Siigo** / **Sin finalizar en Provet** como filtros de «Otras». Globo `sin-finalizar` pasa a **Listas por facturar** (antes «Por facturar»). Término nuevo `ya-esta-en-siigo` (aprobado por Jean el 2026-11-21) citado por la Cola. Espejo en `docs/ayuda/TEXTOS.md` e `INVENTARIO.md` (filtros fijos + menú «Otras»; «Listas para facturar» ya no queda en `docs/ayuda`).
 - **Tests (RED visto: 3 fallos):** `ayuda.test.ts` (+2: textos de la Cola citan «Otras» y no tratan los filtros como estado; `ya-esta-en-siigo` porRevisar y oculto; lista de pendientes = `paneles` + `termino:ya-esta-en-siigo`).
@@ -2181,6 +2186,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V6.1 ✅ (2026-11-21)
+- Lista `504` + regla D-5 en `nonBillableItems.ts` (aún sin uso). Gates: `tsc`, `vitest` 6824 ✔, `next build`. Siguiente: **V6.2 (Opus + `/code-review high`)**.
 ### Plan V · V5.3 ✅ (2026-11-21)
 - Ayuda de la Cola: «Sin finalizar en Provet» y «Ya facturadas en Siigo» son filtros de **Otras**, no un estado de la columna; globo nuevo «Ya está en Siigo» aprobado por Jean. Gates: `tsc`, `vitest` 6818 ✔, `next build`. Siguiente: V6.1 (Sonnet); V5 completo.
 ### Plan V · V5.2b ✅ (2026-11-21)
