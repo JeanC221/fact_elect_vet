@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Page sizes the history UI offers; any other value is a 400 (`docs/AUDIT_REPORT.md` §14.3-A). */
 export const HISTORY_PAGE_SIZES = [15, 25, 50] as const;
-export const HISTORY_STATUS_FILTERS = ["All", "Accepted", "Draft", "Rejected", "Annulled", "Receipts"] as const;
+export const HISTORY_STATUS_FILTERS = ["All", "Accepted", "Draft", "Rejected", "Annulled", "Receipts", "ReceiptsDone"] as const;
 /** Whitelist of sortable columns; `invoiceHistoryRead.ts` maps each key to a fixed SQL expression. */
 export const HISTORY_SORT_KEYS = [
   "invoiceId",

@@ -1,6 +1,5 @@
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
-import type { StateNote } from "@/mappers/dianStateNote";
 import { creditReceiptNotice, receiptDoneNote } from "@/mappers/creditModeView";
 
 /**
@@ -50,13 +49,28 @@ export function formatReceiptIssued(at: Date): string {
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 }
 
+export const RECEIPTS_DONE_FILTER_NAME = "Recibos hechos";
+export const receiptsDoneFilterLabel = (count: number): string => `${RECEIPTS_DONE_FILTER_NAME} (${count})`;
+/** Like «Recibos por hacer»: it exists only while there are some, unless it is the selected one. */
+export const receiptsDoneFilterVisible = (count: number, selected: boolean): boolean => count > 0 || selected;
+
+/** «19/11/26» in Colombia time (UTC-5), never the browser's zone. */
+function shortDay(at: Date): string {
+  const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Bogota" }).formatToParts(new Date(at));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("day")}/${get("month")}/${get("year")}`;
+}
+
+export interface ReceiptChip { tone: "warn" | "info"; text: string; title: string }
+
 /**
- * The receipt line under the DIAN badge of a credit invoice's row: «pendiente» (amber) until someone presses «Recibo hecho», then the
- * dated note. `null` for anything that is not a credit invoice waiting for or holding a receipt (same criterion as `isReceiptPending`).
+ * The receipt state beside the DIAN badge of a credit invoice's row (Jean, 2026-11-21): «Recibo pendiente» (amber) until someone presses
+ * «Recibo hecho», then «Recibo hecho · fecha» (blue, not green: green is the DIAN's «Aceptada»). `null` for anything that is not a credit
+ * invoice waiting for or holding a receipt (same criterion as `isReceiptPending`). The amount and the real form of payment go in the title.
  */
-export function receiptStateNote(r: Pick<InvoiceHistoryRow, "paymentMode" | "documentKind" | "status" | "receiptConfirmedAt" | "paymentMethod" | "total" | "invoiceNumber" | "invoiceId">): StateNote | null {
+export function receiptChip(r: Pick<InvoiceHistoryRow, "paymentMode" | "documentKind" | "status" | "receiptConfirmedAt" | "paymentMethod" | "total" | "invoiceNumber" | "invoiceId">): ReceiptChip | null {
   const credit = r.paymentMode === "credito" && r.documentKind !== "credit_note" && r.documentKind !== "partial_credit_note" && (r.status === "Accepted" || r.status === "Draft");
   if (!credit) return null;
-  if (r.receiptConfirmedAt) return { tone: "muted", text: receiptDoneNote(r.receiptConfirmedAt) };
-  return { tone: "warn", text: creditReceiptNotice(r.invoiceNumber ?? r.invoiceId, { total: r.total, paymentMethod: receiptPaymentMethod(r) }).title };
+  if (r.receiptConfirmedAt) return { tone: "info", text: `Recibo hecho · ${shortDay(r.receiptConfirmedAt)}`, title: receiptDoneNote(r.receiptConfirmedAt) };
+  return { tone: "warn", text: "Recibo pendiente", title: creditReceiptNotice(r.invoiceNumber ?? r.invoiceId, { total: r.total, paymentMethod: receiptPaymentMethod(r) }).title };
 }

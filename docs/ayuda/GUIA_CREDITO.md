@@ -53,10 +53,10 @@ siempre.
 1. Por cada factura a crédito del día, en Siigo Nube: **recibo de caja → abono a la factura FV-3-…**, por el **total**,
    con la forma real del pago (Caja recepción, Datáfono transitorio, Bancolombia…). La forma real está en Provet, en
    el pago de esa consulta.
-2. En la app, **Historial**: en esa factura pulse **Recibo hecho** → **Sí, ya lo hice**. El aviso amarillo se cambia
-   por «Recibo de abono hecho · fecha». Solo es una marca en la app: no cambia nada en Siigo.
+2. En la app, **Historial**: en esa factura pulse **Recibo hecho** → **Sí, ya lo hice**. La insignia amarilla «Recibo pendiente» pasa
+   a la azul «Recibo hecho · fecha». Solo es una marca en la app: no cambia nada en Siigo.
 3. Al cerrar el día, la **cartera de clientes** en Siigo Nube debe quedar en **0**. Si no, falta un recibo: búsquelo
-   en el Historial entre las facturas que todavía tienen el aviso amarillo.
+   en el Historial, filtro **Recibos por hacer**, entre las facturas que todavía tienen la insignia amarilla.
 
 > La app no comprueba en Siigo que el recibo exista: confía en quien pulsa el botón (queda en **Auditoría** quién y
 > cuándo). El control contable sigue siendo la cartera (paso 3).

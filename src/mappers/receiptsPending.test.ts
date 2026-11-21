@@ -59,3 +59,23 @@ describe("filtro «Recibos por hacer»", () => {
     expect(formatReceiptIssued(new Date("2026-11-17T15:42:00Z"))).toBe("17/11/26 10:42");
   });
 });
+
+describe("receiptChip — el estado del recibo junto a «Aceptada»", () => {
+  const base = { paymentMode: "credito" as const, documentKind: "invoice" as const, status: "Accepted" as const, paymentMethod: "Transferencia", total: 342500, invoiceNumber: "FV-3-21049", invoiceId: "uuid" };
+  it("pendiente: ámbar, y el detalle (número, total, forma de pago) en el título", async () => {
+    const { receiptChip } = await import("@/mappers/receiptsPending");
+    expect(receiptChip(base)).toEqual({ tone: "warn", text: "Recibo pendiente", title: "Recibo de abono pendiente · FV-3-21049 · $342.500 en transferencia" });
+  });
+  it("hecho: azul con la fecha de Colombia", async () => {
+    const { receiptChip } = await import("@/mappers/receiptsPending");
+    const c = receiptChip({ ...base, receiptConfirmedAt: new Date("2026-11-20T03:00:00Z") });
+    expect(c).toMatchObject({ tone: "info", text: "Recibo hecho · 19/11/26" }); // 03:00Z = 22:00 del 19 en Bogotá
+  });
+  it("solo facturas a crédito aceptadas o en espera", async () => {
+    const { receiptChip } = await import("@/mappers/receiptsPending");
+    expect(receiptChip({ ...base, status: "Draft" })?.text).toBe("Recibo pendiente");
+    for (const x of [{ paymentMode: "contado" as const }, { paymentMode: undefined }, { documentKind: "credit_note" as const }, { documentKind: "partial_credit_note" as const }, { status: "Annulled" as const }, { status: "Rejected" as const }]) {
+      expect(receiptChip({ ...base, ...x })).toBeNull();
+    }
+  });
+});

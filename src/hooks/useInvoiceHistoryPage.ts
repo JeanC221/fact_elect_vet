@@ -35,7 +35,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
   const [entries, setEntries] = useState<InvoiceHistoryEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
-  const [receipts, setReceipts] = useState({ count: 0, total: 0 });
+  const [receipts, setReceipts] = useState({ count: 0, total: 0, done: 0 });
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -59,7 +59,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
       setEntries(parsed.entries);
       setTotal(parsed.total);
       setRejectedCount(parsed.counts.rejected);
-      setReceipts({ count: parsed.counts.receipts, total: parsed.counts.receiptsTotal });
+      setReceipts({ count: parsed.counts.receipts, total: parsed.counts.receiptsTotal, done: parsed.counts.receiptsDone });
       setNotice(skippedRowsNotice(parsed.skipped));
       // The page vanished under us (rows were removed): go to the last one that exists.
       const last = lastHistoryPage(parsed.total, q.pageSize);

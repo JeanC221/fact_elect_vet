@@ -31,10 +31,11 @@ describe("buildHistoryPageUrl (13.13)", () => {
 describe("parseHistoryPage", () => {
   const entry = { invoiceId: "I1", cufe: "", status: "Rejected", consultationId: "c1", paymentMethod: "Efectivo", emittedAt: "2026-10-06T10:00:00Z" };
   it("accepts the §14.3-A contract and reads the rejected counter from counts", () => {
-    const page = parseHistoryPage({ entries: [entry], total: 40, page: 2, pageSize: 15, counts: { rejected: 7, receipts: 3, receiptsTotal: 537500 }, skipped: 1 });
+    const page = parseHistoryPage({ entries: [entry], total: 40, page: 2, pageSize: 15, counts: { rejected: 7, receipts: 3, receiptsDone: 5, receiptsTotal: 537500 }, skipped: 1 });
     expect(page?.counts.rejected).toBe(7);
     expect(page?.counts.receipts).toBe(3);
     expect(page?.counts.receiptsTotal).toBe(537500);
+    expect(page?.counts.receiptsDone).toBe(5);
     expect(page?.entries[0].emittedAt).toBeInstanceOf(Date);
   });
   it("rejects the transition array and malformed bodies", () => {

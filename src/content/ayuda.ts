@@ -146,7 +146,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Lleva más de 1 hora en **Esperando respuesta**: avise a administración.",
       "Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise a administración.",
     ],
-    nota: "Factura a crédito: el aviso amarillo se quita con **Recibo hecho** cuando el recibo de abono ya esté en Siigo Nube.",
+    nota: "Factura a crédito: la insignia amarilla **Recibo pendiente** pasa a **Recibo hecho** (azul) cuando pulsa **Recibo hecho**, con el recibo de abono ya en Siigo Nube. El filtro **Recibos hechos** las junta.",
     terminos: ["estado-dian", "aceptada", "esperando-respuesta", "anulada", "cufe", "factura-credito", "recibo-hecho", "forma-sin-confirmar"],
   },
   {
@@ -380,7 +380,7 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "emisiones-bloqueadas", termino: "Emisiones bloqueadas", globo: "Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura.", estado: "aprobado", fiscal: true },
   // P4/A2 — aprobados por Jean el 2026-11-16 (docs/ayuda/GUIA_CREDITO.md).
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
-  { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Quita el aviso y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
+  { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Cambia la insignia a «Recibo hecho» y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
   { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise a administración.", estado: "aprobado", fiscal: true },
   // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16.
   { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },

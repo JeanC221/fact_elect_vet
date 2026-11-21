@@ -117,7 +117,8 @@ describe("InvoiceHistory — recibo de abono en la fila (botones junto al ojo)",
     render([credit("1")], { onConfirmReceipt: async () => true });
     expect(btns("1")).toEqual(["Copiar número", "Recibo hecho", "Ver lo que se envió", "Descargar PDF", "Más acciones"]);
     expect(host.querySelector('[data-testid="credit-receipt-notice"]')).toBeNull();
-    expect(row("1").textContent).toContain("Recibo de abono pendiente · FV-1");
+    expect(row("1").textContent).toContain("Recibo pendiente");
+    expect(row("1").querySelector('[title^="Recibo de abono pendiente · FV-1"]')).not.toBeNull(); // el detalle, al pasar el cursor
     expect(row("1").textContent).not.toContain("Abrir Siigo Nube");
     expect(row("1").textContent).not.toContain("Recibo de caja");
   });
@@ -125,9 +126,9 @@ describe("InvoiceHistory — recibo de abono en la fila (botones junto al ojo)",
     render([credit("1")]);
     expect(btns("1").slice(0, 2)).toEqual(["Copiar número", "Ver lo que se envió"]);
   });
-  it("esperando respuesta a crédito: la línea de pendiente sí, los botones todavía no (salen al aceptarla)", () => {
+  it("esperando respuesta a crédito: «Recibo pendiente» sí, los botones todavía no (salen al aceptarla)", () => {
     render([credit("1", { status: "Draft" })], { onConfirmReceipt: async () => true });
-    expect(row("1").textContent).toContain("Recibo de abono pendiente");
+    expect(row("1").textContent).toContain("Recibo pendiente");
     expect(btns("1")).not.toContain("Recibo hecho");
     expect(btns("1")).not.toContain("Copiar número");
   });
@@ -151,9 +152,10 @@ describe("InvoiceHistory — recibo de abono en la fila (botones junto al ojo)",
     expect(onConfirmReceipt).toHaveBeenCalledWith("1");
     expect(btns("1")).toEqual(["Sí, ya lo hice", "Cancelar"]);
   });
-  it("con el recibo hecho: nota con la fecha y sin botones de recibo", () => {
+  it("con el recibo hecho: chip azul con la fecha y sin botones de recibo", () => {
     render([credit("1", { receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })], { onConfirmReceipt: async () => true });
-    expect(row("1").textContent).toContain("Recibo de abono hecho · 06/10/2026");
+    expect(row("1").textContent).toContain("Recibo hecho · 06/10/26");
+    expect(row("1").textContent).not.toContain("Recibo pendiente");
     expect(btns("1")).toEqual(["Ver lo que se envió", "Descargar PDF", "Más acciones"]);
   });
   it("«Copiar número» copia el número de factura y avisa «Copiado»", async () => {
@@ -186,11 +188,11 @@ describe("InvoiceHistory — «Anular» apagado: una línea y el detalle al pasa
 });
 
 describe("InvoiceHistory — celular (tarjetas): el recibo pendiente se ve", () => {
-  it("la tarjeta de una factura a crédito aceptada sin recibo trae la línea de pendiente (sin botones de recibo)", () => {
+  it("la tarjeta de una factura a crédito aceptada sin recibo trae «Recibo pendiente» (sin botones de recibo)", () => {
     (window as unknown as { matchMedia: unknown }).matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
     act(() => root.unmount()); root = createRoot(host);
     render([entry("1", { documentKind: "invoice", paymentMode: "credito", invoiceNumber: "FV-1" })]);
-    expect(host.textContent).toContain("Recibo de abono pendiente · FV-1");
+    expect(host.textContent).toContain("Recibo pendiente");
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Recibo hecho");
   });
 });
@@ -218,5 +220,41 @@ describe("InvoiceHistory — columna «Pago»: cómo se emitió (modo guardado e
     const th = [...host.querySelectorAll("th button")].find((b) => b.textContent?.includes("Pago"))!;
     act(() => (th as HTMLButtonElement).click());
     expect(onSort).toHaveBeenCalledWith("paymentMode");
+  });
+});
+
+describe("InvoiceHistory — chip del estado del recibo (azul = hecho, ámbar = pendiente)", () => {
+  const credit = (id: string, extra: Partial<InvoiceHistoryEntry> = {}) => entry(id, { documentKind: "invoice", paymentMode: "credito", invoiceNumber: `FV-${id}`, ...extra });
+  const chip = (id: string) => [...row(id).querySelectorAll("span")].find((s) => /^Recibo (pendiente|hecho)/.test(s.textContent ?? ""))!;
+  it("pendiente: ámbar; hecho: azul (info), nunca el verde de «Aceptada»", () => {
+    render([credit("P"), credit("H", { receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })]);
+    expect(chip("P").className).toContain("status-draft");
+    expect(chip("H").className).toContain("info");
+    expect(chip("H").className).not.toContain("status-accepted");
+    expect(chip("H").textContent).toBe("Recibo hecho · 06/10/26");
+  });
+  it("contado, nota crédito, anulada y rechazada no llevan chip de recibo", () => {
+    render([entry("C", { documentKind: "invoice", paymentMode: "contado" }), credit("N", { documentKind: "credit_note" }), credit("A", { status: "Annulled" }), credit("R", { status: "Rejected" })]);
+    for (const id of ["C", "N", "A", "R"]) expect(row(id).textContent).not.toMatch(/Recibo (pendiente|hecho)/);
+  });
+});
+
+describe("InvoiceHistory — filtro «Recibos hechos»", () => {
+  it("sale con su conteo solo si hay recibos hechos (o si es el elegido), junto a «Recibos por hacer»", () => {
+    render([entry("1")], { receipts: { count: 2, total: 1000, done: 5 } });
+    const labels = [...host.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels).toContain("Recibos por hacer (2)");
+    expect(labels).toContain("Recibos hechos (5)");
+    act(() => root.render(createElement(InvoiceHistory, { ...PAGE, entries: [entry("1")], rows: [], total: 1, receipts: { count: 2, total: 1000, done: 0 } } as never)));
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Recibos hechos (0)");
+  });
+  it("al elegirlo se muestra la tabla completa (con sus chips), no la de «Recibos por hacer»", () => {
+    render([entry("H", { documentKind: "invoice", paymentMode: "credito", receiptConfirmedAt: new Date("2026-10-06T15:00:00Z") })], { status: "ReceiptsDone", receipts: { count: 0, total: 0, done: 1 } });
+    expect(host.textContent).toContain("Estado en la DIAN");
+    expect(row("H").textContent).toContain("Recibo hecho · 06/10/26");
+  });
+  it("sin ninguno: lo dice con sus palabras", () => {
+    render([], { status: "ReceiptsDone", receipts: { count: 0, total: 0, done: 0 } });
+    expect(host.textContent).toContain("Todavía no hay recibos hechos.");
   });
 });

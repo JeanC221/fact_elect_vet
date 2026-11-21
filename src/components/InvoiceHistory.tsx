@@ -4,10 +4,11 @@ import { createPortal } from "react-dom";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { Ban, Check, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
+import { Ban, Check, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, Receipt, RefreshCw, Search } from "lucide-react";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { StatusBadge } from "./StatusBadge";
 import { dianPendingNote, rejectionNote, type StateNote } from "@/mappers/dianStateNote";
+import { Badge } from "@/components/ui/Badge";
 import { HistoryFilterBar, STATUS_LABELS } from "./HistoryFilterBar";
 import { SortableHeader } from "./SortableHeader";
 import type { SortState } from "@/mappers/tableSort";
@@ -16,7 +17,7 @@ import { Alert } from "@/components/ui/Alert";
 import { ReceiptRowActions } from "@/components/ReceiptRowActions";
 import { ReceiptsPendingTable } from "@/components/ReceiptsPendingTable";
 import { RejectionReason } from "@/components/RejectionReason";
-import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptStateNote } from "@/mappers/receiptsPending";
+import { RECEIPTS_EMPTY_BODY, RECEIPTS_EMPTY_TITLE, isReceiptPending, receiptChip, type ReceiptChip } from "@/mappers/receiptsPending";
 import { paymentModeLabel } from "@/mappers/paymentMode";
 import { creditModeBlockView } from "@/mappers/creditModeView";
 import { StaffName } from "@/components/StaffBadge";
@@ -133,6 +134,7 @@ export function historyTotalText(r: Pick<InvoiceHistoryRow, "total" | "documentK
 export function noMatchText(status: HistoryStatusFilter, search: string): string {
   const q = search.trim();
   if (status === "Receipts") return q ? `No hay recibos por hacer con «${q}».` : "No hay recibos por hacer.";
+  if (status === "ReceiptsDone") return q ? `No hay recibos hechos con «${q}».` : "Todavía no hay recibos hechos.";
   const byStatus = status !== "All";
   const label = STATUS_LABELS[status].toLowerCase();
   if (byStatus && q) return `No hay documentos ${label} con «${q}».`;
@@ -146,20 +148,22 @@ const LINK = "mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:u
 
 /**
  * Estado en la DIAN de un documento: insignia, «Ver motivo» y, desde H-04, la línea que dice qué pasó y qué sigue («Esperando respuesta»,
- * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receiptNote`: la línea del recibo de abono de una factura a crédito (pendiente u hecho).
+ * «Rechazada»). Una sola fuente para la tabla y las tarjetas. `receipt`: el estado del recibo de abono de una factura a crédito (pendiente u hecho), junto a la insignia de la DIAN.
  */
-function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receiptNote }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receiptNote?: StateNote | null }) {
+function HistoryStatusContent({ r, reasonOpen, onToggleReason, now, receipt }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; now: Date; receipt?: ReceiptChip | null }) {
   const showReason = r.status === "Rejected" && !!r.dianErrors;
   return (
     <>
-      <StatusBadge status={r.status} />
+      <div className="flex flex-wrap items-center gap-1">
+        <StatusBadge status={r.status} />
+        {receipt && <Badge tone={receipt.tone} title={receipt.title} icon={<Receipt className="h-3 w-3" aria-hidden="true" />}>{receipt.text}</Badge>}
+      </div>
       {showReason && (
         <button type="button" onClick={() => onToggleReason(r.invoiceId)} aria-expanded={reasonOpen} className={LINK}>
           {reasonOpen ? "Ocultar motivo" : "Ver motivo y qué hacer"}
         </button>
       )}
       {noteLine(dianPendingNote(r, now) ?? rejectionNote(r, reasonOpen))}
-      {noteLine(receiptNote ?? null)}
     </>
   );
 }
@@ -393,7 +397,7 @@ export function InvoiceHistory({
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
                   <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, modeText(r), formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
-                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receiptNote={receiptStateNote(r)} /></div>
+                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptChip(r)} /></div>
                   {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
                   <div className="-ml-1 flex items-center gap-1">
                     <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
@@ -467,7 +471,7 @@ export function InvoiceHistory({
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.emittedByName} /></td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}><StaffName name={r.annulledByName} /></td>
                     <td className={TD}>
-                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receiptNote={receiptStateNote(r)} />
+                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receipt={receiptChip(r)} />
                     </td>
                     <td className={`${TD} text-right ${STICKY_ACTIONS}`}>
                       {(() => {

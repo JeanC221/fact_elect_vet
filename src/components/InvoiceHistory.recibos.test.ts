@@ -51,7 +51,7 @@ describe("Historial: filtro «Recibos por hacer» (Plan O · O9, R-03/R-04)", ()
     const table = html([entry("2190", { paymentMethod: "" })], { status: "Receipts", receipts: { count: 1, total: 142500 } });
     expect(table).not.toContain(">Pendiente<");
     const notice = html([entry("2190", { paymentMethod: "" })]);
-    expect(notice).toContain("Recibo de abono pendiente · FE-1-2190 · $142.500</div>");
+    expect(notice).toContain('title="Recibo de abono pendiente · FE-1-2190 · $142.500"');
     expect(notice).not.toContain("en pendiente");
   });
 

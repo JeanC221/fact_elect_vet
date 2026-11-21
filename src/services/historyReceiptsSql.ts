@@ -11,7 +11,12 @@ export const PAID_AMOUNT_SQL =
 export const RECEIPTS_PENDING_WHERE =
   "(payment_mode = 'credito' AND receipt_confirmed_at IS NULL AND status IN ('Accepted', 'Draft') AND (document_kind IS NULL OR document_kind = 'invoice'))";
 
+/** «Recibos hechos»: la misma población (factura a crédito, aceptada o esperando a la DIAN) con el «Recibo hecho» ya marcado. */
+export const RECEIPTS_DONE_WHERE =
+  "(payment_mode = 'credito' AND receipt_confirmed_at IS NOT NULL AND status IN ('Accepted', 'Draft') AND (document_kind IS NULL OR document_kind = 'invoice'))";
+
 /** Cuenta y suma de TODOS los recibos pendientes (no dependen del filtro ni de la búsqueda: alimentan el botón y la línea de suma). */
 export const RECEIPTS_COUNTS_SQL =
   `(SELECT count(*) FROM invoices WHERE ${RECEIPTS_PENDING_WHERE}) AS receipts, ` +
-  `(SELECT coalesce(sum(${PAID_AMOUNT_SQL}), 0) FROM invoices WHERE ${RECEIPTS_PENDING_WHERE}) AS receipts_total`;
+  `(SELECT coalesce(sum(${PAID_AMOUNT_SQL}), 0) FROM invoices WHERE ${RECEIPTS_PENDING_WHERE}) AS receipts_total, `+
+  `(SELECT count(*) FROM invoices WHERE ${RECEIPTS_DONE_WHERE}) AS receipts_done`;

@@ -164,8 +164,8 @@ export function formatDianCheckedAgo(checkedAt: Date, now: Date): string {
   return `hace ${Math.floor(h / 24)} d`;
 }
 
-/** Filter tabs of the history view: DIAN statuses + «Receipts» (Plan O · O9: credit invoices still waiting for their receipt). */
-export type HistoryStatusFilter = "All" | InvoiceStatus | "Receipts";
+/** Filter tabs of the history view: DIAN statuses + «Receipts» (Plan O · O9: credit invoices still waiting for their receipt) + «ReceiptsDone» (the ones whose receipt is marked). */
+export type HistoryStatusFilter = "All" | InvoiceStatus | "Receipts" | "ReceiptsDone";
 export const HISTORY_STATUS_FILTERS: HistoryStatusFilter[] = [
   "All",
   "Accepted",
