@@ -383,3 +383,20 @@ describe("toInvoiceHistoryEntry — el número que se ve es el de Siigo Nube", (
     expect(toInvoiceHistoryEntry(base, "k", new Date()).invoiceNumber).toBeUndefined();
   });
 });
+
+describe("notas crédito: el número que se ve es el nombre de Siigo («NC-1-322»), no el id interno", () => {
+  const at = new Date("2026-11-21T12:00:00Z");
+  it("anulación total: la fila de la nota guarda el nombre; sin nombre, el consecutivo; sin ninguno, nada", async () => {
+    const { buildAnnulmentHistory } = await import("@/mappers/invoiceHistory");
+    const t = { consultationId: "11260000123", invoiceId: "inv-1" };
+    expect(buildAnnulmentHistory(t, undefined, { id: "nc-uuid", status: "Accepted", cufe: "X", name: "NC-1-322", number: 322 }, at).creditNoteEntry.invoiceNumber).toBe("NC-1-322");
+    expect(buildAnnulmentHistory(t, undefined, { id: "nc-uuid", status: "Accepted", cufe: "X", number: 322 }, at).creditNoteEntry.invoiceNumber).toBe("322");
+    expect(buildAnnulmentHistory(t, undefined, { id: "nc-uuid", status: "Accepted", cufe: "X" }, at).creditNoteEntry.invoiceNumber).toBeUndefined();
+  });
+  it("nota crédito parcial: igual", async () => {
+    const { buildPartialCreditNoteEntry } = await import("@/mappers/invoiceHistory");
+    const t = { consultationId: "11260000123", provetCreditNoteId: 9, siigoInvoiceId: "inv-1" };
+    expect(buildPartialCreditNoteEntry({ id: "nc-uuid", status: "Accepted", cufe: "X", name: "NC-1-323", number: 323 }, t, undefined, at).invoiceNumber).toBe("NC-1-323");
+    expect(buildPartialCreditNoteEntry({ id: "nc-uuid", status: "Accepted", cufe: "X" }, t, undefined, at).invoiceNumber).toBeUndefined();
+  });
+});

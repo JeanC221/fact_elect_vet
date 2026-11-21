@@ -229,8 +229,8 @@ const invoicePaymentsSchema = z.object({ payments: z.array(z.object({ id: z.numb
 /** What a verified Siigo read contributes to the row. */
 type Prepared =
   | { kind: "invoice"; entry: InvoiceHistoryEntry }
-  | { kind: "annulment"; originalInvoiceId: string; response: { id: string; cufe: string; status: string } }
-  | { kind: "partial_credit_note"; response: { id: string; cufe: string; status: string } };
+  | { kind: "annulment"; originalInvoiceId: string; response: { id: string; cufe: string; status: string; name?: string; number?: number } }
+  | { kind: "partial_credit_note"; response: { id: string; cufe: string; status: string; name?: string; number?: number } };
 
 /**
  * Task 6.7 — the `invoices` row of a stamped invoice, built from ONE Siigo
@@ -285,7 +285,7 @@ async function readFromSiigo(target: Target, deps: RepairDeps): Promise<Prepared
   if (!reversed) {
     return { outcome: "mismatch", detail: `La nota crédito ${target.documentId} no indica qué factura anula (falta invoice.id).` };
   }
-  const flat = { id: response.id, cufe: response.cufe, status: response.status };
+  const flat = { id: response.id, cufe: response.cufe, status: response.status, name: response.name, number: response.number };
   if (target.kind === "partial_credit_note") {
     if (reversed !== target.siigoInvoiceId) {
       return {

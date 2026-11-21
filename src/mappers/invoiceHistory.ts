@@ -183,6 +183,15 @@ export function mapSiigoInvoiceStatus(raw: string): InvoiceStatus {
     : "Draft";
 }
 
+/**
+ * The number a document shows in the Historial: the full name Siigo gives it («FV-3-19861», «NC-1-322»: prefix + consecutive), which is what
+ * Siigo Nube shows and `GET /v1/…?name=` finds; the bare consecutive only when the response carries no name; nothing otherwise (the table
+ * then falls back to the id).
+ */
+export function siigoDocumentNumber(r: { name?: string; number?: number }): string | undefined {
+  return r.name ?? (r.number !== undefined ? String(r.number) : undefined);
+}
+
 /** Pure factory: build a persisted entry from a Siigo response + consultation link. */
 export function toInvoiceHistoryEntry(
   response: SiigoInvoiceResponse,
@@ -194,9 +203,7 @@ export function toInvoiceHistoryEntry(
 ): InvoiceHistoryEntry {
   return {
     invoiceId: response.id,
-    // The full name Siigo gives the document («FV-3-19861»: prefix + number) is what Siigo Nube shows and what `GET /v1/invoices?name=` finds;
-    // `number` alone («19861») is only its consecutive. Fall back to it when the response carries no name.
-    invoiceNumber: response.name ?? (response.number !== undefined ? String(response.number) : undefined),
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe,
     status: mapSiigoInvoiceStatus(response.status),
     consultationId,
@@ -258,6 +265,9 @@ export interface AnnulmentResponse {
   id: string;
   cufe?: string;
   status?: string;
+  /** Siigo's `name` («NC-1-322») and consecutive `number`, for the number the table shows. */
+  name?: string;
+  number?: number;
 }
 
 /** `observations` of an invoice a full credit note voided (also task 11.9's late acceptance). */
@@ -280,6 +290,7 @@ export function buildAnnulmentHistory(
   const creditNoteStatus = mapSiigoInvoiceStatus(response.status ?? "Draft");
   const creditNoteEntry: InvoiceHistoryEntry = {
     invoiceId: response.id,
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe ?? "",
     status: creditNoteStatus,
     consultationId: target.consultationId,
@@ -312,6 +323,8 @@ export interface PartialCreditNoteResponse {
   id: string;
   cufe?: string;
   status?: string;
+  name?: string;
+  number?: number;
 }
 
 /**
@@ -326,6 +339,7 @@ export function buildPartialCreditNoteEntry(
 ): InvoiceHistoryEntry {
   return {
     invoiceId: response.id,
+    invoiceNumber: siigoDocumentNumber(response),
     cufe: response.cufe ?? "",
     status: mapSiigoInvoiceStatus(response.status ?? "Draft"),
     consultationId: target.consultationId,
