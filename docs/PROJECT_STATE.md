@@ -2201,6 +2201,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### UI · Cola: tres controles siempre; «Facturar» gris con el motivo debajo ✅ (2026-11-21)
+- Por pedido de Jean se revierte la parte de 26-A que quitaba «Facturar» de las filas no listas: la fila de crédito trae siempre [Facturar] [Revisar y facturar] [⋯]. Si falta mapeo o un campo está mal, «Facturar» vuelve **gris** (`aria-disabled`, enfocable, motivos en el `title`; sigue sin emitir), «Revisar y facturar» es el sólido, y debajo un aviso ámbar con icono: «Falta mapear 1 producto» / «Faltan mapear N productos» (`rowBlockNote.ts`, nuevo; `EmitReadiness.unmappedCount` sale de D15) seguido del motivo del campo tal como lo dice la regla. Pulsar el aviso abre el panel en ese campo. La regla de emisión (`emissionEligibility.ts`) no cambia. Ayuda de «Cola» vuelve a decir «Si **Facturar** está gris…» (texto por revisar por Jean). `QueueRowActions.tsx` 148 líneas. Gates: `tsc`, `vitest` 6862 ✔, `next build`. Sin probar en navegador.
 ### UI · /settings: sin chip de modo ni «Cerrar sesión» repetidos ✅ (2026-11-21)
 - El marco de `/settings/*` (AJ3) ya trae una barra con el chip de modo y «Cerrar sesión»; `credentials/page.tsx` y `mapping/page.tsx` los repetían en su encabezado. Se quitan (con sus imports). `/settings/password` conserva su salida (con sesión temporal va sin marco). Test: `src/test/settingsNoDuplicateBar.test.ts`. Refresco del chip: el de la barra (`emissionModeSync.ts`), sin cambio. Gates: `tsc`, `vitest` 6856 ✔, `next build`.
 ### UI · Corrección de 26-A: «Ya está en Siigo» toma toda la celda ✅ (2026-11-21)

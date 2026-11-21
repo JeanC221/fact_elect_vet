@@ -26,6 +26,8 @@ export interface EmitReadiness {
   /** §5: the reasons the status cell does not already show; `note` = those that fit in one line, the rest «+N». */
   noteReasons: string[];
   note: string | null;
+  /** How many of the row's items have no Siigo product (D15): `rowBlockNote` says it under the grey «Facturar». */
+  unmappedCount: number;
   /** The drawer field the note opens on (first blocker with a target); `fiscal` = inside the folded address block. */
   focus?: { target: string; fiscal?: true };
   summary: EmitSummary;
@@ -81,7 +83,7 @@ export function rowEmitReadiness(row: ConsultationQueueRow, ctx: ReadinessContex
     ctx.documentTypeId ?? null, ctx.sellerId ?? null, ctx.fallbackItemCode ?? null,
   ]);
   return {
-    kind, blockers, reasons: distinctTexts(blockers), ...rowNote(blockers),
+    kind, blockers, reasons: distinctTexts(blockers), ...rowNote(blockers), unmappedCount: blockers.some((b) => b.code === "D15") ? ctx.unmappedItems.length : 0,
     ...(first?.target ? { focus: first.fiscal ? { target: first.target, fiscal: true as const } : { target: first.target } } : {}),
     summary, signature, detail, values,
   };

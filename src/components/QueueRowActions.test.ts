@@ -15,7 +15,7 @@ const queued = (id: string, extra: Partial<ConsultationQueueRow> = {}): Consulta
 });
 const SUMMARY: EmitSummary = { total: 62000, clientName: "Ana Ruiz", identificationType: "CC", identificationNumber: "52111222", email: "ana@correo.com", phone: "3001234567", paymentLabel: "Crédito", mode: "production" };
 const reading = (over: Partial<EmitReadiness> = {}): EmitReadiness => ({
-  kind: "ready", blockers: [], reasons: [], noteReasons: [], note: null, summary: SUMMARY, signature: "s", detail: {} as never, values: {} as never, ...over,
+  kind: "ready", unmappedCount: 0, blockers: [], reasons: [], noteReasons: [], note: null, summary: SUMMARY, signature: "s", detail: {} as never, values: {} as never, ...over,
 });
 const BLOCKED = reading({ kind: "blocked", reasons: ["Correo del cliente vacío o inválido", "Teléfono incompleto"], noteReasons: ["Correo del cliente vacío o inválido", "Teléfono incompleto"], note: "Correo del cliente vacío o inválido +1", focus: { target: "email" } });
 const noop = () => undefined;
@@ -75,24 +75,30 @@ describe("QueueRowActions — fila lista", () => {
   });
 });
 
-describe("QueueRowActions — fila no lista (mockup 26-A: sin [Facturar] apagado)", () => {
+describe("QueueRowActions — fila no lista: los tres controles; «Facturar» gris y el motivo debajo", () => {
   const m = cell(queued("a"), withReading(BLOCKED));
-  it("no hay [Facturar]: el único botón es [Revisar y facturar], sólido y activo", () => {
-    expect(labels(m)[0]).toBe("Revisar y facturar");
-    expect(labels(m)).not.toContain("Facturar");
+  it("[Facturar] gris (aria-disabled enfocable, no `disabled`) con los motivos en el title, y [Revisar y facturar] sólido y activo", () => {
+    expect(labels(m).slice(0, 2)).toEqual(["Facturar", "Revisar y facturar"]);
+    expect(m).toMatch(/<button[^>]*aria-disabled="true"[^>]*title="Correo del cliente vacío o inválido · Teléfono incompleto"[^>]*>Facturar</);
+    expect(m).not.toMatch(/<button[^>]*[^-]disabled=""[^>]*>Facturar</);
+    expect(m).not.toMatch(/bg-clinical-blue[^>]*>Facturar</);
     expect(m).toMatch(/bg-clinical-blue[^>]*>Revisar y facturar</);
-    expect(m).not.toContain("aria-disabled");
-    expect(m).not.toContain("opacity-45\"");
   });
-  it("el aviso es un botón en ámbar con icono (no un enlace subrayado), con la lista completa en su title", () => {
+  it("el aviso va debajo: botón en ámbar con icono (no un enlace subrayado) y la lista completa en su title", () => {
     expect(m).toMatch(/<button[^>]*text-status-draft-text[^>]*title="Correo del cliente vacío o inválido · Teléfono incompleto"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*Correo del cliente vacío o inválido \+1</);
     expect(m).not.toMatch(/(^|[ "])underline/);
   });
-  it("sin motivos propios (los dice el estado) no hay aviso", () => {
-    const quiet = cell(queued("a"), withReading({ ...BLOCKED, note: null, noteReasons: [], focus: undefined }));
-    expect(labels(quiet)).toEqual(["Revisar y facturar"]);
+  it("falta mapear: el aviso dice cuántos productos, aunque la regla los muestre ya en Estado", () => {
+    const one = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 1, note: null, noteReasons: [], reasons: ["«X» no tiene producto en Siigo"], focus: { target: "qe-unmapped" } }));
+    expect(labels(one)).toEqual(["Facturar", "Revisar y facturar", "Falta mapear 1 producto"]);
+    const many = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 3, note: null, noteReasons: [], focus: { target: "qe-unmapped" } }));
+    expect(labels(many)[2]).toBe("Faltan mapear 3 productos");
   });
-  it("[Revisar y facturar] usa el predicado y el title de hoy (revertida ⇒ deshabilitado y neutro, no un azul desvaído)", () => {
+  it("sin nada que decir (los motivos los da el estado) no hay aviso", () => {
+    const quiet = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 0, note: null, noteReasons: [], focus: undefined }));
+    expect(labels(quiet)).toEqual(["Facturar", "Revisar y facturar"]);
+  });
+  it("[Revisar y facturar] usa el predicado y el title de hoy (revertida ⇒ deshabilitado y neutro)", () => {
     const rev = cell(queued("a", { fullyReversed: true }), withReading(BLOCKED));
     expect(rev).toMatch(/disabled=""[^>]*title="Esta consulta fue facturada y luego revertida[^"]*"[^>]*>Revisar y facturar</);
     expect(rev).not.toMatch(/bg-clinical-blue[^>]*>Revisar y facturar</);
@@ -236,7 +242,7 @@ describe("ConsultationQueue — con `direct` encendido", () => {
   const props = (state: DirectConfirmState) => ({ direct: direct({ readings: new Map([["a", reading()], ["b", BLOCKED]]), state }) });
   it("cada fila según su lectura; un solo aria-live oculto", () => {
     const m = renderToStaticMarkup(createElement(ConsultationQueue, { rows, ...props(IDLE) }));
-    expect(m).not.toContain("aria-disabled");
+    expect(m.match(/aria-disabled="true"/g)).toHaveLength(1);
     expect(m.match(/aria-live="polite"/g)?.length).toBeGreaterThanOrEqual(1);
   });
   it("confirmando: la franja va bajo la fila confirmada y solo ahí", () => {

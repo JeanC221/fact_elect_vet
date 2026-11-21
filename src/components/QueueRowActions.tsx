@@ -8,6 +8,7 @@ import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/payment
 import { cancelAnnouncement, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
 import { canDismissRow } from "@/mappers/queueDismissClient";
+import { blockNote } from "@/mappers/rowBlockNote";
 import { DismissAction, useDismissAction } from "./QueueDismissAction";
 
 /**
@@ -130,17 +131,18 @@ export function QueueRowActions({ row, disableActions, onReview, direct, dismiss
   const ready = r.kind === "ready";
   const changed = direct.state.phase === "idle" && direct.state.last?.id === row.id && direct.state.last.reason === "changed" ? cancelAnnouncement(direct.state.last) : null;
   const reasons = r.reasons.join(" · ");
+  const note = blockNote(r);
   return (
     <div className="flex flex-col items-end gap-1" data-direct-cell={row.id}>
       <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
-        {ready && (
-          <Button size="sm" variant="primary" className="max-lg:h-9" disabled={!!disableActions} onClick={() => direct.onFacturar(row.id)}>Facturar</Button>
-        )}
+        <Button size="sm" variant={ready ? "primary" : "secondary"} className={`max-lg:h-9${ready ? "" : " cursor-not-allowed !border-grid-line !bg-cool-grey !text-muted"}`}
+          aria-disabled={ready ? undefined : true} disabled={ready ? !!disableActions : undefined} title={ready ? undefined : reasons || undefined}
+          onClick={() => { if (ready) direct.onFacturar(row.id); }}>Facturar</Button>
         {review("Revisar y facturar", undefined, ready)}
         {quit}
       </span>
       {changed && <span className="text-xs text-muted">{changed}</span>}
-      {!ready && r.note && <button type="button" className={WARN} title={reasons} onClick={() => onReview(row.id, r.focus)}><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{r.note}</button>}
+      {!ready && note && <button type="button" className={WARN} title={reasons} onClick={() => onReview(row.id, r.focus)}><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{note}</button>}
     </div>
   );
 }
