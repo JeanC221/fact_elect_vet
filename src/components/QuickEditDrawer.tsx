@@ -28,7 +28,7 @@ import { AyudaContenido } from "./AyudaContenido";
 import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
 import { pantallaPorId } from "@/content/ayuda";
 import { Badge } from "./ui/Badge";
-import { QuickEditFinalConsumer } from "./QuickEditFinalConsumer";
+import { QuickEditIdentityAids } from "./QuickEditIdentityAids";
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 
 interface QuickEditDrawerProps {
@@ -492,7 +492,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             </label>
           ))}
         </div>
-        <QuickEditFinalConsumer disabled={isSubmitting} onApply={update} />
+        <QuickEditIdentityAids values={values} disabled={isSubmitting} onApply={update} />
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {isCompany ? (
             <div className="col-span-2">

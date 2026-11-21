@@ -1877,6 +1877,15 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V4.3 ✅ (2026-11-21) — aviso «el tercero ya existe en Siigo con otros datos» (H-10)
+
+- **Qué:** `POST /api/siigo-customer {identification, isNit}` (cualquier sesión, `no-store`, 503 en español si Siigo falla): **un** `GET /v1/customers?identification=…&branch_office=0` (forma medida, `EVIDENCIA §1.14`), **0 escrituras** a Siigo y Provet. Un NIT se consulta sin DV; `222222222222` y NIT mal escritos ⇒ 400 sin llamar. Mapper puro `siigoCustomerNotice.ts` (compara solo **nombre** y **correo**: el valor de `id_type` y la ciudad no están medidos, `PV-1`); servicio `siigoCustomerLookup.ts` (0 resultados = `none`; 2+ o ilegible = error, nunca «no existe»); hook `useSiigoCustomer` y `QuickEditIdentityAids` (reemplaza a `QuickEditFinalConsumer` en el cajón; el aviso es informativo, no bloquea el botón).
+- **Refresco:** se pide al abrir el cajón y solo al cambiar el documento o su tipo (espera de 700 ms); lo que Siigo confirmó se conserva mientras el cajón vive; si falla, «Tercero en Siigo sin confirmar» y reintento al siguiente cambio. Dueño: `src/hooks/useSiigoCustomer.ts`.
+- **Evidence gate (no es un guard de emisión):** 1) Siigo documenta `GET /v1/customers`; 2) no hay campo nativo en Provet para esto; 3) posible: el caso medido (§1.14); el aviso solo aparece con diferencia real; 4) si se equivoca: un aviso de más o de menos, la emisión no cambia.
+- **Tests:** `siigoCustomerNotice.test.ts` (18), `siigoCustomerLookup.test.ts`, `siigo-customer/route.test.ts` (12), `QuickEditIdentityAids.test.ts`; RED confirmado en mapper y servicio (módulos inexistentes). La ruta y el componente se escribieron junto a su implementación (sin corrida RED separada).
+- **Gates:** `tsc` limpio, `vitest` 293 archivos ✔ / 6793 tests ✔ (236 `.pg` omitidos), `next build` ✔. `wc -l`: `QuickEditDrawer.tsx` 590 → 590 (delta 0); nuevos: mapper 104, servicio 42, hook 66, componente 33, ruta 50.
+- **Sin probar en navegador** (solo render estático), como PV-3.
+
 #### V4.2 ✅ (2026-11-21) — acción «Consumidor final» en el cajón
 - **Qué:** `src/components/QuickEditFinalConsumer.tsx` (36 líneas, nuevo): botón explícito que fija CC · `222222222222` · Persona · «Consumidor Final» (`FINAL_CONSUMER_PATCH`); no toca correo, teléfono, monto ni forma de pago. Montado en `QuickEditDrawer.tsx` bajo el selector Persona/Empresa. D28 intacta (`emissionEligibility.ts`, `quickEmitReadiness.test.ts` sin editar): «Facturar» directo sigue bloqueado, «Revisar y facturar» activo.
 - **Tests:** `QuickEditFinalConsumer.test.ts` (5): preset, esquema estricto sin reabrir la CC laxa, cajón no bloqueado, `onApply` y botón apagado al enviar, render en el cajón. RED: módulo inexistente.
@@ -2146,6 +2155,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V4.3 ✅ (2026-11-21)
+- Aviso en el cajón cuando el tercero ya existe en Siigo con otro nombre/correo (`POST /api/siigo-customer`, lectura, 0 escrituras). Gates: `tsc`, `vitest` 6793 ✔, `next build`. Siguiente: V5.1 (orden: V5 antes de V4.5); V4.4 bloqueada (sin sandbox), V4.5 es de Jean.
 ### Plan V · V4.2 ✅ (2026-11-21)
 - Botón «Consumidor final» en el cajón (preset CC · 222222222222 · «Consumidor Final»); D28 igual. Gates: `tsc`, `vitest` 6751 ✔, `next build`. Siguiente: V4.3 (Sonnet). Pendientes abiertos PV-1…PV-3 (`PLAN_VENTAS_MOSTRADOR.md`, antes de §5): valor real del tercero `222222222222`, correo obligatorio, prueba en navegador.
 ### Plan V · V4.1 ✅ (2026-11-21)

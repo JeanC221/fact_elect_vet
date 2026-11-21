@@ -233,7 +233,8 @@ Orden: **V0 → V2 → V1 (lectura, V1.1–V1.4) → V8.1–V8.5 → V1.5 (emisi
 | V3.5 | ✅ | 2026-11-21 | (este commit) |
 | V4.1 | ✅ (sin cambio de código: tests que fijan D20/D22 y que la app no escribe en Provet, validados por mutación) | 2026-11-21 | (este commit) |
 | V4.2 | ✅ (preset CC · 222222222222 · «Consumidor Final»; valor de `id_type` del tercero en Siigo sin medir por valor) | 2026-11-21 | (este commit) |
-| V4.3 – V4.5 | ⬜ | | |
+| V4.3 | ✅ (aviso de tercero distinto en Siigo; `POST /api/siigo-customer`, solo lectura; sin probar en navegador) | 2026-11-21 | (este commit) |
+| V4.4 – V4.5 | ⬜ (V4.4 bloqueada: sin sandbox; V4.5 es de Jean) | | |
 | V5.1, V5.2, V5.2b, V5.3 | ⬜ | | |
 | V6.1 – V6.3 | ⬜ | | |
 | V8.1 | ✅ medido por Jean en 2 corridas (H-17) | 2026-11-20 | (este commit) |
