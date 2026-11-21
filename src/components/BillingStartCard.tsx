@@ -146,7 +146,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
           ) : situation === "missing_test" ? (
             <Alert tone="info" icon={<Info className={ALERT_ICON} aria-hidden="true" />} title="Todavía no hay fecha de inicio">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, el administrador debe fijarla.</Alert>
           ) : (
-            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise al administrador: debe fijarla en Ajustes.</Alert>
+            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise a administración: debe fijarla en Ajustes.</Alert>
           )}
           <p className="flex flex-wrap items-center gap-1 text-muted">{WHAT_IT_DOES} <Lock className="h-3.5 w-3.5" aria-hidden="true" />Solo el administrador la cambia.</p>
         </>

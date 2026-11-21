@@ -86,7 +86,7 @@ export function ErrorBanner({
         ) : undefined
       }
       detail={isAdmin && conn?.technical ? conn.technical : undefined}
-      detailLabel="Detalle para el administrador"
+      detailLabel="Detalle para administración"
       onDismiss={onDismiss}
     >
       {error.detail}

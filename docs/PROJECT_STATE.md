@@ -2201,6 +2201,11 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Textos: las áreas, no las personas («contaduría», «administración») ✅ (2026-11-21)
+- Por pedido de Jean: los textos de la app y de la ayuda dejan de nombrar a la persona. «con la contadora» / «con el contador» → **«con contaduría»**; «avise / pida / pídale / contacte al administrador» → **«a administración»**; «Detalle para el administrador» → «Detalle para administración». 30 archivos de `src/`, `docs/ayuda/` y `GUIA_NOTAS_CREDITO.html`, con sus tests.
+- **Incluye textos ya «aprobados»** de la ayuda (`ayuda.ts`: pantalla notas, factura a crédito y término «Hacer en Siigo Nube»; `TEXTOS.md`): solo cambió el sujeto, no el sentido.
+- **No se tocó**: la palabra «administrador» como **rol** (selector de usuarios, «Solo el administrador puede cambiar la fecha», permisos), ni los planes, auditorías y maquetas históricas (`docs/PLAN_*`, `docs/audits/`, `docs/ui/mockups/`), que conservan el texto de su fecha.
+- Gates: `tsc`, `vitest` 7037 ✔, `next build`.
 ### UI · Notas crédito: propuestas 1, 2, 4, 5, 6, 7 y 9 ✅ (2026-11-21)
 - Por pedido de Jean (maqueta `mockup-notas-credito`, paleta de producción). **Antes de mergear: correr `docs/sql/SQL_NC_hechas_en_siigo.sql` en Supabase** (tabla `credit_note_outside_marks`). Sin ella `GET /api/credit-note-queue` responde 503 en español (a propósito: una tabla ilegible nunca se lee como «sin marcas»).
 - **#1** Fila vencida resaltada (`bg-status-rejected-bg/40` + borde izquierdo `danger`). *(Se había agregado «Abrir en Siigo Nube ↗» y Jean pidió quitarlo el mismo día: no queda ningún enlace a Siigo en la fila. La regla NC3 «sin botón» se cumple salvo «Ya la hice en Siigo».)*

@@ -1635,7 +1635,7 @@ describe("P4/A2 T4 — credit-mode block", () => {
     expect(res.status).toBe(409);
     const json = await res.json();
     expect(json.error.code).toBe(code);
-    expect(json.error.message).toMatch(/Anúlela en Siigo Nube con la contadora/);
+    expect(json.error.message).toMatch(/Anúlela en Siigo Nube con contaduría/);
     expect(submitMirroredCreditNote).not.toHaveBeenCalled();
     expect(movedToAnnulling()).toBe(false);
     expect(txQueryMock.mock.calls.some(([sql]) => String(sql) === "ROLLBACK")).toBe(true);

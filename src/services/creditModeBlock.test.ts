@@ -48,7 +48,7 @@ describe("assertCreditNoteAllowedByPaymentMode (signal 2, plan §5 table)", () =
     expect(err).toBeInstanceOf(CreditModeInvoiceError);
     expect((err as CreditModeInvoiceError).reason).toBe(reason);
     expect((err as CreditModeInvoiceError).code).toBe(code);
-    expect((err as CreditModeInvoiceError).message).toMatch(/Anúlela en Siigo Nube con la contadora/);
+    expect((err as CreditModeInvoiceError).message).toMatch(/Anúlela en Siigo Nube con contaduría/);
     expect((err as CreditModeInvoiceError).message).toMatch(/No se envió nada\.$/);
   });
 
@@ -60,10 +60,10 @@ describe("assertCreditNoteAllowedByPaymentMode (signal 2, plan §5 table)", () =
 
   it("the messages are the plan's §5 texts", () => {
     expect(new CreditModeInvoiceError("credit").message).toBe(
-      "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con la contadora. No se envió nada.",
+      "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con contaduría. No se envió nada.",
     );
     expect(new CreditModeInvoiceError("unknown").message).toBe(
-      "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con la contadora, o pida al administrador reparar el historial. No se envió nada.",
+      "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con contaduría, o pida a administración reparar el historial. No se envió nada.",
     );
   });
 });

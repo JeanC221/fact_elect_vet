@@ -19,7 +19,7 @@ describe("H-04 — «Esperando respuesta»", () => {
     expect(dianPendingNote(draft(H, 1 * MIN), NOW)?.tone).toBe("muted"); // exactamente 1 h todavía no es «más de»
   });
   it("72 h o más: la app dejó de preguntar y dice qué hacer", () => {
-    expect(dianPendingNote(draft(72 * H, 26 * H), NOW)).toEqual({ tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con la contadora." });
+    expect(dianPendingNote(draft(72 * H, 26 * H), NOW)).toEqual({ tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con contaduría." });
     expect(dianPendingNote(draft(72 * H - MIN, 26 * H), NOW)?.text).toContain("Más de 1 h");
   });
   it("sin envío pedido la app NO pregunta sola: no lo promete, queda la nota de antes", () => {

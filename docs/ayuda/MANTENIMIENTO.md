@@ -26,7 +26,7 @@ Regla: la ayuda se edita **en el mismo PR** que el cambio de la app que la desac
 
 ## Estados de un texto
 
-- `"aprobado"`: se muestra. Lo aprueba **solo Jean** (no hace falta contadora: son explicaciones de uso).
+- `"aprobado"`: se muestra. Lo aprueba **solo Jean** (no hace falta contaduría: son explicaciones de uso).
 - `"porRevisar"`: **no se renderiza** (panel y `/ayuda` dicen «Texto en revisión»; el globo «?» desaparece). Usarlo si un cambio de la app deja un texto dudoso mientras se corrige.
 - `pendienteMotivo`: la decisión sigue abierta (hoy, pagos): se muestra «Ayuda pendiente».
 - `fiscal: true`: marca los textos que antes llevaban ⚑ (solo informativo, para saber cuáles tocar con más cuidado).

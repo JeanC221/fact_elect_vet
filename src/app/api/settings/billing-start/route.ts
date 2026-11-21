@@ -27,7 +27,7 @@ function errorResponse(status: number, code: string, message: string): NextRespo
 }
 
 const SETTINGS_MISSING_MESSAGE =
-  "Falta la configuración de la fecha de corte en la base de datos (docs/sql/SQL_F_fecha_corte.sql). Avise al administrador.";
+  "Falta la configuración de la fecha de corte en la base de datos (docs/sql/SQL_F_fecha_corte.sql). Avise a administración.";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireSession(req);

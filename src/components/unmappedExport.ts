@@ -1,6 +1,6 @@
 /**
  * Ítems de Provet sin producto de Siigo, para decidir fuera de la app (Excel,
- * contadora) si se crea el producto en Siigo o se mapea a un genérico. Puro:
+ * contaduría) si se crea el producto en Siigo o se mapea a un genérico. Puro:
  * todo sale de las filas y el catálogo que la pantalla ya tiene, sin red.
  * Solo catálogo: ningún dato de cliente ni de paciente.
  */

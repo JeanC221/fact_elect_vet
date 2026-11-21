@@ -9,7 +9,7 @@ Alcance: sin cambios de lógica fiscal, rutas API ni esquema. **Pagos y formas d
 | Pantalla / zona | Recepción (employee) | Administración (admin) |
 |---|---|---|
 | Login, Mi perfil, Cambiar contraseña | Sí | Sí |
-| Inicio: Cola, Historial, Notas crédito (pestañas) | Sí (todo, incluida emitir y anular) | Sí + «Detalle para el administrador» en avisos (`ErrorBanner.tsx:87`, `QueueStateBadge.tsx` «Detalle técnico») |
+| Inicio: Cola, Historial, Notas crédito (pestañas) | Sí (todo, incluida emitir y anular) | Sí + «Detalle para administración» en avisos (`ErrorBanner.tsx:87`, `QueueStateBadge.tsx` «Detalle técnico») |
 | Panel «Facturar consulta» | Sí. Solo cambian 2 avisos (líneas sin producto y falta de configuración de Siigo): recepción ve «avise a administración»; admin ve el enlace al Catálogo (`QuickEditDrawer.tsx:418-439`) | Sí |
 | Ajustes → «Conexiones» | Sí | Sí |
 | Ajustes → «Inicio de la app» | Ve la fecha, **no la cambia** (`BillingStartCard.tsx:144-150`) | La cambia |
@@ -95,7 +95,7 @@ Catálogo completo de mensajes de error traducidos: `services/errorTranslator.ts
 ### 2.5 Notas crédito (`CreditNoteQueuePanel.tsx`, `PartialCreditNoteDrawer.tsx`, `mappers/creditNoteQueue.ts`)
 
 - Lista las **devoluciones registradas en Provet** que falta emitir como nota crédito parcial. Se carga al abrir, tras emitir y con «Actualizar» (no se actualiza sola).
-- **Plazo:** 3 días hábiles (lunes–viernes, sin descontar festivos) desde la fecha de la devolución, configurable por `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (`creditNoteQueue.ts:378`). **Es una alerta interna de la clínica, el código no cita norma DIAN** → texto «por revisar» con la contadora.
+- **Plazo:** 3 días hábiles (lunes–viernes, sin descontar festivos) desde la fecha de la devolución, configurable por `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (`creditNoteQueue.ts:378`). **Es una alerta interna de la clínica, el código no cita norma DIAN** → texto «por revisar» con contaduría.
 - Estados: Lista para emitir · Falta la factura (→ «Ir a la cola») · Factura bloqueada · Es devolución total (→ anular desde el Historial) · Revisar en Provet · Emisión en curso · Resultado incierto · Rechazada por la DIAN.
 - Nota crédito parcial: un solo intento, sin reintento automático; motivo DIAN sugerido por defecto (1), el 2 está deshabilitado (anulación total). **No marca la factura como Anulada.**
 - Pestaña oculta en celular.

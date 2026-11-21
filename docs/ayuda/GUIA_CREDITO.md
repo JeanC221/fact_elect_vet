@@ -1,7 +1,7 @@
 # Factura a crédito con recibo de abono: guía por persona · aprobada por Jean 2026-11-16
 
 Plan A2 (`docs/PLAN_A2_FACTURA_CREDITO.md`). Textos de pantalla verificados en `src/`. **⚑ Contable:** lo que lleva ⚑
-lo confirma la contadora antes del primer día. Copiado a la ayuda de la app (`src/content/ayuda.ts`: pantalla `pagos`,
+lo confirma contaduría antes del primer día. Copiado a la ayuda de la app (`src/content/ayuda.ts`: pantalla `pagos`,
 nota del Historial y glosario «Factura a crédito», «Recibo hecho», «Forma de pago sin confirmar»).
 
 ---
@@ -16,7 +16,7 @@ forma real del pago. «Crédito» es solo el nombre contable: la deuda dura hora
 | :--- | :--- | :--- |
 | Recibo de caja | Recepción, **antes** de la factura (anticipo) | La dueña, **después** de la factura (abono) |
 | Factura | A mano en Siigo Nube, cruzando el anticipo | La app, a crédito |
-| Anular una factura | App o Siigo Nube | **Solo** Siigo Nube, con la contadora |
+| Anular una factura | App o Siigo Nube | **Solo** Siigo Nube, con contaduría |
 
 ---
 
@@ -30,7 +30,7 @@ siempre.
 - En el Historial, bajo la factura: **«Haga el recibo de abono a la FV-3-… en Siigo Nube»** (amarillo), con el botón
   **Recibo hecho**. El recibo lo hace la dueña y ella pulsa el botón; usted no tiene que hacer nada.
 - **Anular** y **Emitir nota crédito** salen apagados en esas facturas, con el motivo escrito. Si hay que anular,
-  avise a administración: se hace en Siigo Nube con la contadora.
+  avise a administración: se hace en Siigo Nube con contaduría.
 
 **No haga**
 - Recibos de anticipo en Siigo Nube para consultas que se facturan en la app: el pago quedaría registrado dos veces.
@@ -41,7 +41,7 @@ siempre.
 
 ## 2. Dueña (administración)
 
-### Activar (una sola vez, con la contadora)
+### Activar (una sola vez, con contaduría)
 1. **Ajustes → Catálogo**. Si el desplegable de forma de pago está vacío, pulse **Sincronizar catálogos** primero.
 2. En **Forma de pago de la factura**, elija **«Crédito, con abono posterior en Siigo Nube»** → **Confirmar cambio**.
 3. En **Forma de pago de crédito en Siigo**, elija **Clientes Nacionales** ⚑. No elija «Anticipo de clientes» ni
@@ -67,7 +67,7 @@ crédito siguen sin poder anularse desde la app.
 
 ---
 
-## 3. Contadora ⚑
+## 3. Contaduría ⚑
 
 - **Qué emite la app:** factura electrónica de venta (FV-3), timbrada en la DIAN, con **un** pago: la forma
   **Clientes Nacionales** (cuenta 13050501, medio DIAN «Otro»), por el total y con vencimiento = fecha de la factura.
@@ -95,6 +95,6 @@ pulsar cualquier usuario con sesión y queda en **Auditoría** como «Recibo de 
 ---
 
 ## NO LO SÉ
-- La ruta exacta de menús en Siigo Nube para el recibo de abono (los nombres cambian): que la contadora la confirme.
+- La ruta exacta de menús en Siigo Nube para el recibo de abono (los nombres cambian): que contaduría la confirme.
 - Si Siigo Nube deja hacer el abono el mismo día de una factura con vencimiento ese día (debería; lo confirma la
   primera factura).

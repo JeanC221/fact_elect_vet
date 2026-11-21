@@ -97,7 +97,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 1. Pulse **Actualizar**. La lista no se actualiza sola.
 2. Empiece por las que dicen **Vencida**.
 3. Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.
-4. Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el contador. No la emita aquí.
+4. Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con contaduría. No la emita aquí.
 5. En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.
 
 **Si algo sale mal**
@@ -274,7 +274,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Sincronizar catálogos** | Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**. |
 | **Emisiones bloqueadas** ⚑ | Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura. |
 | **Puesto** | Cada computador que usa la app a la vez. |
-| **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí. |
+| **Hacer en Siigo Nube** ⚑ *(NC4, aprobado)* | La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con contaduría; no la emita aquí. |
 | **Recargar** ⚑ *(PC3, aprobado)* | Administración cambió Ajustes mientras usted tenía abierta la consulta. Pulse Recargar y vuelva a emitir: no se envió nada y la consulta sigue libre. |
 | **Usted la tiene abierta** *(PC7, por revisar)* | Es su propia sesión, abierta en otro computador. Ciérrela allá o siga aquí: si emite desde los dos, solo vale la primera. |
 

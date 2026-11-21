@@ -15,10 +15,10 @@ describe("ErrorBanner · avisos de conexión (Q-06)", () => {
     expect(html).toContain("Reintentar ahora");
     expect(html).not.toContain("HTTP 502");
   });
-  it("administración: texto técnico plegado en «Detalle para el administrador»", () => {
+  it("administración: texto técnico plegado en «Detalle para administración»", () => {
     const html = render(true, () => {});
     expect(html).toContain("<details");
-    expect(html).toContain("Detalle para el administrador");
+    expect(html).toContain("Detalle para administración");
     expect(html).toContain("HTTP 502");
   });
   it("sin onRetry no hay botón", () => expect(render(false)).not.toContain("Reintentar"));

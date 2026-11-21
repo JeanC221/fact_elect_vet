@@ -33,14 +33,14 @@ export function summarizeHealth(services: ServiceHealth[]): HealthSummary {
     return {
       tone: "err",
       title: "Siigo no responde: por ahora no se pueden emitir facturas ni notas crédito",
-      hint: "La cola de Provet sigue funcionando. Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise al administrador.",
+      hint: "La cola de Provet sigue funcionando. Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise a administración.",
     };
   }
   if (bad("provet", "offline")) {
     return {
       tone: "warn",
       title: "Provet no responde: la cola puede estar desactualizada",
-      hint: "Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise al administrador.",
+      hint: "Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise a administración.",
     };
   }
   if (services.some((s) => s.state === "degraded")) {

@@ -182,7 +182,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Pulse **Actualizar**. La lista no se actualiza sola.",
       "Empiece por las que dicen **Vencida**.",
       "Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.",
-      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el contador. No la emita aquí.",
+      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con contaduría. No la emita aquí.",
       "En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.",
     ],
     fallas: [
@@ -321,7 +321,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     ],
     fallas: [
       "La cartera del cliente no queda en 0: falta un recibo. Busque las facturas que aún piden **Recibo hecho**.",
-      "Una factura a crédito mal hecha no se anula aquí. La anula la contadora en Siigo Nube.",
+      "Una factura a crédito mal hecha no se anula aquí. La anula contaduría en Siigo Nube.",
       "Para volver atrás: elija **Contado (forma de pago de Provet)** y pulse **Guardar**.",
     ],
     nota: "No elija «Anticipo de clientes» ni «Clientes Extranjero»: van a otras cuentas contables.",
@@ -395,7 +395,7 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "quitar-bloqueo", termino: "Quitar bloqueo", globo: "Tras 5 claves malas la cuenta se bloquea 15 minutos y se libera sola. Este botón la libera ya; si nadie entra desde ese computador, espere los 15 minutos.", estado: "aprobado", fiscal: false },
   { id: "editar-nombre", termino: "Editar nombre", globo: "Cambia solo el nombre que se ve en pantalla, no el correo. La persona lo ve nuevo al volver a entrar.", estado: "aprobado", fiscal: false },
   { id: "ocultar-desactivadas", termino: "Ocultar desactivadas", globo: "Esconde las cuentas desactivadas para ver solo al personal activo. Desmárquela para verlas y reactivarlas.", estado: "aprobado", fiscal: false },
-  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
+  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con contaduría; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 
 // ── Consulta (todo lo que la interfaz muestra pasa por aquí: los «porRevisar» nunca salen) ──────────────────────
