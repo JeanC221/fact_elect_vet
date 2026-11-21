@@ -267,7 +267,7 @@ NP7 son más de 1–3 líneas en cuatro documentos con términos aprobados: **So
 | Tarea | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- |
 | NP0 | ✅ | 2026-11-21 | `caff5a2` |
-| NP1 | Pendiente | — | — |
+| NP1 | ✅ | 2026-11-21 | `b0850ef` |
 | NP2 | Pendiente | — | — |
 | NP3 | Pendiente | — | — |
 | NP4 | Pendiente | — | — |
