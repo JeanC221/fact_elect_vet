@@ -1,84 +1,100 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown } from "lucide-react";
-import { SegmentedControl, segmentClasses } from "@/components/ui/SegmentedControl";
+import { useState } from "react";
+import { AlertTriangle, CheckCircle2, Clock, Loader2, Pencil, type LucideIcon } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { QueueDocKind } from "./QueueDocKind";
+import { FilterMenu, MenuHeading, MenuItem } from "./QueueFilterMenu";
 import { fixedFilterOptions, menuFilterChoices, moreButtonLabel } from "@/mappers/queueFilterGroups";
+import { KIND_FACETS, STATE_FACET_GROUPS, STATE_FACET_LABEL, STATE_FACET_TONE, type FacetCounts, type KindFacet, type StateFacet } from "@/mappers/queueFacets";
 import type { QueueFilter } from "@/mappers/queueFilters";
 
-/**
- * Plan O · O10 (mockup 19) — the queue's filter bar: four filters always visible and «Otras (N) ▾» with the three that only
- * explain why a row has no button. The same filter state as before; only the drawing changes. Menu: Enter/Space/↓ opens, arrows
- * move, Esc closes and gives the focus back, a click outside closes (same pattern as «⋯ Más acciones» of the Historial).
- */
+const STATE_ICON: Record<StateFacet, LucideIcon> = { ready: CheckCircle2, unmapped: AlertTriangle, siigoCheck: AlertTriangle, creditNote: AlertTriangle, open: Clock, editing: Pencil, emitting: Loader2 };
+type MenuId = "otras" | "estado" | "tipo";
+
+/** Los filtros de Estado y Tipo con lo que marcó la persona; los números ya vienen contados dentro de la vista. */
+export interface QueueFacetControls {
+  states: ReadonlySet<StateFacet>;
+  kinds: ReadonlySet<KindFacet>;
+  counts: FacetCounts;
+  onToggleState: (state: StateFacet) => void;
+  onToggleKind: (kind: KindFacet) => void;
+  onClear: () => void;
+}
+
 interface QueueFilterBarProps {
   filter: QueueFilter;
   counts: Record<QueueFilter, number>;
   /** `false` while the first read is loading: labels without numbers. */
   withCounts: boolean;
   onChange: (filter: QueueFilter) => void;
-  /** Tests (static markup): render the menu open. */
-  defaultOpen?: boolean;
+  facets: QueueFacetControls;
+  /** Tests (static markup): render a menu open. */
+  defaultOpen?: MenuId | null;
 }
 
-export function QueueFilterBar({ filter, counts, withCounts, onChange, defaultOpen = false }: QueueFilterBarProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+const SEGMENT = "min-h-[30px] border-r border-row-line px-3 text-[13px] font-semibold max-sm:rounded-md max-sm:border max-sm:border-clinical-blue";
+const suffix = (n: number) => (n > 0 ? ` (${n})` : "");
+
+/**
+ * La barra de filtros de la cola: vistas (Listas por facturar · Todas · Otras ▾) y, aparte, Estado ▾ y Tipo ▾ con «Quitar filtros».
+ * Estado y Tipo se aplican dentro de la vista. Menús: un clic afuera los oculta y solo hay uno abierto (`QueueFilterMenu.tsx`).
+ */
+export function QueueFilterBar({ filter, counts, withCounts, onChange, facets, defaultOpen = null }: QueueFilterBarProps) {
+  const [open, setOpen] = useState<MenuId | null>(defaultOpen);
+  const control = (id: MenuId) => (v: boolean) => setOpen((cur) => (v ? id : cur === id ? null : cur));
+  const views = fixedFilterOptions(counts, filter, withCounts);
   const choices = menuFilterChoices(counts, filter, withCounts);
   const moreLabel = moreButtonLabel(counts, filter, withCounts);
   const moreSelected = choices.some((c) => c.id === filter);
-
-  const close = (refocus: boolean) => { setOpen(false); if (refocus) trigger.current?.focus(); };
-
-  useEffect(() => {
-    if (!open) return;
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const away = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
-
-  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") { e.preventDefault(); close(true); return; }
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const next = e.key === "ArrowDown" ? (at + 1) % items.length : e.key === "ArrowUp" ? (at - 1 + items.length) % items.length : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
-    if (next === null) return;
-    e.preventDefault();
-    items[next]?.focus();
-  };
+  const n = (v: number) => (withCounts ? v : null);
+  const active = facets.states.size > 0 || facets.kinds.size > 0;
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <SegmentedControl label="Filtrar la cola" value={filter} onChange={onChange} options={fixedFilterOptions(counts, filter, withCounts)} />
-      {moreLabel !== null && (
-        <span ref={wrap} className="relative">
-          <button
-            ref={trigger}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={open}
-            aria-pressed={moreSelected}
-            onClick={() => setOpen((v) => !v)}
-            className={`${segmentClasses(moreSelected)} flex items-center gap-1 rounded-md border`}
-          >
-            {moreLabel}
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
+    <div className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Vista de la cola" className="inline-flex rounded-md border border-clinical-blue max-sm:flex-wrap max-sm:gap-1 max-sm:border-0">
+        {views.map((o, i) => (
+          <button key={o.value} type="button" aria-pressed={o.value === filter} onClick={() => { setOpen(null); onChange(o.value); }}
+            className={`${SEGMENT} ${i === 0 ? "rounded-l-[5px]" : ""} ${moreLabel === null && i === views.length - 1 ? "rounded-r-[5px] border-r-0" : ""} ${o.value === filter ? "bg-clinical-blue text-pure-white" : "bg-pure-white text-slate-text hover:bg-row-hover"}`}>
+            {o.label}
           </button>
-          {open && (
-            <div ref={menu} role="menu" aria-label="Otras vistas de la cola" onKeyDown={onMenuKey} className="absolute left-0 top-full z-40 mt-1 min-w-[292px] rounded-md border border-input-border bg-pure-white py-1 shadow-[0_2px_6px_rgba(26,32,44,0.12)]">
-              {choices.map((c) => (
-                <button key={c.id} type="button" role="menuitem" onClick={() => { onChange(c.id); close(true); }} className="block w-full px-3 py-1.5 text-left text-[13px] font-semibold text-slate-text hover:bg-cool-grey focus:bg-cool-grey focus:outline-none">
-                  {c.label}
-                  <span className="block text-xs font-normal text-muted">{c.hint}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </span>
-      )}
+        ))}
+        {moreLabel !== null && (
+          <FilterMenu variant="segment" className="rounded-r-[5px]" label={moreLabel} menuLabel="Otras vistas de la cola" pressed={moreSelected} open={open === "otras"} onOpenChange={control("otras")}>
+            {choices.map((c) => <MenuItem key={c.id} count={n(c.count)} hint={c.hint} onSelect={() => { setOpen(null); onChange(c.id); }}>{c.label.replace(/ \(\d+\)$/, "")}</MenuItem>)}
+          </FilterMenu>
+        )}
+      </div>
+
+      <FilterMenu variant="button" label={`Estado${suffix(facets.states.size)}`} menuLabel="Filtrar por estado" pressed={facets.states.size > 0} open={open === "estado"} onOpenChange={control("estado")}>
+        {STATE_FACET_GROUPS.map((g) => (
+          <div key={g.title} role="group" aria-label={g.title}>
+            <MenuHeading>{g.title}</MenuHeading>
+            {g.ids.map((id) => {
+              const Icon = STATE_ICON[id];
+              const checked = facets.states.has(id);
+              return (
+                <MenuItem key={id} checked={checked} disabled={withCounts && !checked && facets.counts.states[id] === 0} count={n(facets.counts.states[id])} onSelect={() => facets.onToggleState(id)}>
+                  <Badge tone={STATE_FACET_TONE[id]} icon={<Icon className="h-3 w-3" aria-hidden="true" />}>{STATE_FACET_LABEL[id]}</Badge>
+                </MenuItem>
+              );
+            })}
+          </div>
+        ))}
+      </FilterMenu>
+
+      <FilterMenu variant="button" label={`Tipo${suffix(facets.kinds.size)}`} menuLabel="Filtrar por tipo" pressed={facets.kinds.size > 0} open={open === "tipo"} onOpenChange={control("tipo")}>
+        {KIND_FACETS.map((k) => {
+          const checked = facets.kinds.has(k);
+          return (
+            <MenuItem key={k} checked={checked} disabled={withCounts && !checked && facets.counts.kinds[k] === 0} count={n(facets.counts.kinds[k])} onSelect={() => facets.onToggleKind(k)}>
+              <QueueDocKind sale={k === "venta"} />
+            </MenuItem>
+          );
+        })}
+      </FilterMenu>
+
+      {active && <button type="button" onClick={facets.onClear} className="text-[13px] font-semibold text-clinical-blue underline-offset-2 hover:underline">Quitar filtros</button>}
     </div>
   );
 }

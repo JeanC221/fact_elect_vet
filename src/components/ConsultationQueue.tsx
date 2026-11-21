@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { QueueFilterBar } from "@/components/QueueFilterBar";
 import { QueueEmpty } from "@/components/QueueEmptyState";
+import { QueueFacetEmpty } from "@/components/QueueFacetEmpty";
+import { NO_KINDS, NO_STATES, applyFacets, facetCounts as computeFacetCounts, toggleIn, type KindFacet, type StateFacet } from "@/mappers/queueFacets";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
@@ -110,19 +112,31 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
+  const [facetStates, setFacetStates] = useState<ReadonlySet<StateFacet>>(NO_STATES);
+  const [facetKinds, setFacetKinds] = useState<ReadonlySet<KindFacet>>(NO_KINDS);
   const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT);
 
   // Provet sends «Pendiente» until the payment is registered (the real method is chosen when billing): a column of only that says nothing.
   const showPayment = useMemo(() => rows.some((r) => r.paymentMethod !== "" && r.paymentMethod !== "Pendiente"), [rows]);
   const pairNotes = useMemo(() => externalPairNotes(rows), [rows]);
-  const counts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
+  // Estado y Tipo se aplican dentro de la vista, y las cuentas (pestañas, subtítulo) siguen a los dos; `rawCounts` es lo que hay sin filtros.
+  const facetRows = useMemo(() => applyFacets(rows, facetStates, facetKinds, unmappedByRow), [rows, facetStates, facetKinds, unmappedByRow]);
+  const counts = useMemo(() => countByQueueFilter(facetRows, unmappedByRow), [facetRows, unmappedByRow]);
+  const rawCounts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
+  const facetsActive = facetStates.size > 0 || facetKinds.size > 0;
+  const facetControls = useMemo(() => ({
+    states: facetStates, kinds: facetKinds, counts: computeFacetCounts(rows, queueFilter, facetStates, facetKinds, unmappedByRow),
+    onToggleState: (s: StateFacet) => { setFacetStates((c) => toggleIn(c, s)); setPage(1); },
+    onToggleKind: (k: KindFacet) => { setFacetKinds((c) => toggleIn(c, k)); setPage(1); },
+    onClear: () => { setFacetStates(NO_STATES); setFacetKinds(NO_KINDS); setPage(1); },
+  }), [rows, queueFilter, facetStates, facetKinds, unmappedByRow]);
   // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
   const siigoNotice = siigoIndexNotice(siigoIndex, Date.now());
 
   const filtered = useMemo(() => {
-    const scoped = filterByQueueFilter(rows, queueFilter, unmappedByRow);
+    const scoped = filterByQueueFilter(facetRows, queueFilter, unmappedByRow);
     return search.trim() ? scoped.filter((r) => matchesDocumentSearch(r, search)) : scoped;
-  }, [rows, queueFilter, search]);
+  }, [facetRows, queueFilter, search, unmappedByRow]);
 
   const sorted = useMemo(
     () => sortRows(filtered, sort, (r, col) => SORT_EXTRACT[col](r)),
@@ -201,7 +215,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       )}
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
-        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty} onChange={(id) => { setQueueFilter(id); setPage(1); }} />
+        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -281,7 +295,9 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           pairNotes={pairNotes} unmappedByRow={unmappedByRow} isAdmin={isAdmin} onReview={openDrawer} onView={setViewId} direct={direct} disableActions={disableActions} loading={loadingEmpty}
         />
         )}
-        {showEmpty && <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
+        {showEmpty && (facetsActive && !connectionIssue
+          ? <QueueFacetEmpty onClear={facetControls.onClear} />
+          : <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={rawCounts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />)}
       </div>
 
       <ConsultationReadOnlySummary row={viewRow} isAdmin={isAdmin} mobile={readOnly} onClose={() => setViewId(null)} />

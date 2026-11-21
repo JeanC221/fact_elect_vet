@@ -13,6 +13,7 @@ import { effectiveDate, finalizedDate, formatQueueDate, formatQueueWhen } from "
 import type { SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { NO_UNMAPPED, filterByQueueFilter, isUnmappedBillable } from "@/mappers/queueFilters";
+import { rowStateFacets } from "@/mappers/queueFacets";
 
 /** Plan V · V5.2 (mockup 24, V-05): the queue's desktop table. `compact` = a view of «Otras»: no Finalizada, no Estado, no buttons, only the eye (the reason lives in the eye, V5.2b). */
 export type QueueSortColumn = "id" | "clientName" | "clientDoc" | "patientName" | "total" | "paymentMethod" | "createdAt" | "finalizedAt";
@@ -105,7 +106,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
                   {showPayment && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}>{row.paymentMethod}</td>}
                   {compact && <td className={`${TD} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>}
                   {full && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>}
-                  {full && <td className={TD}>{!eyeOnly && <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />}</td>}
+                  {full && <td className={TD}>{(!eyeOnly || rowStateFacets(row, unmappedByRow).length > 0) && <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />}</td>}
                   <td className={`${TD} ${W.action} text-center`}>
                     {eyeOnly ? <QueueViewButton id={row.id} onView={onView} /> : <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={onReview} dismiss />}
                   </td>
