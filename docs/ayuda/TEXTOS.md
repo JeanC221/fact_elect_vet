@@ -90,14 +90,14 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 ---
 
-## Notas crédito ⚑ *(NC4, aprobado por Jean 2026-11-18)*
+## Notas crédito ⚑ *(NC4, aprobado por Jean 2026-11-18; paso 4 y términos de NP7, aprobados 2026-11-21)*
 **Para qué sirve:** aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.
 
 **Cómo se usa**
 1. Pulse **Actualizar**. La lista no se actualiza sola.
 2. Empiece por las que dicen **Vencida**.
 3. Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.
-4. Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el área que corresponde. No la emita aquí.
+4. Si dice **Hacer en Siigo Nube** (factura anterior al inicio), **Factura a crédito** o **Forma de pago sin confirmar**: la nota crédito se hace en Siigo Nube con el área que corresponde. No la emita aquí; luego pulse **Ya la hice en Siigo**.
 5. En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.
 
 **Si algo sale mal**
@@ -206,7 +206,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 | **Estado DIAN** | Ver rechazados y documentos sin respuesta. | Solo consulta. |
 | **Emisiones bloqueadas** ⚑ | Rescatar una consulta trabada por una emisión que falló a medias. | **Peligro.** Primero busque la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace. |
 | **Reparar historial** | Agregar al historial un documento ya emitido que no aparece. | No emite ni anula nada. |
-| **Facturas revertidas en Provet y vigentes aquí** | Avisar devoluciones totales cuya factura sigue vigente. | Solo consulta. Anule desde el **Historial**. |
+| **Facturas revertidas en Provet y vigentes aquí** | Avisar devoluciones totales cuya factura sigue vigente. | Solo consulta. Si es de contado, anule desde el **Historial**; si no, en Siigo Nube con el área que corresponde *(NP7, aprobado 2026-11-21)*. |
 | **Pendientes antiguos** | Buscar emisiones sin confirmar y consultas nunca facturadas. | Solo consulta. |
 | **Auditoría** | Ver quién emitió, anuló o cambió algo, y cuándo. | Solo consulta. |
 
@@ -216,6 +216,31 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 Aprobado por Jean el 2026-11-16 (A2, factura a crédito). Fuente: `docs/ayuda/GUIA_CREDITO.md`; texto exacto de la app en
 `src/content/ayuda.ts` (pantalla `pagos`, nota del Historial y glosario «Factura a crédito», «Recibo hecho», «Forma de
 pago sin confirmar»).
+
+---
+
+# APROBADO · Notas crédito según la forma de pago (Plan NP) — «sí» de Jean, 2026-11-21
+
+Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md`. La regla de cada fila sale de la forma de pago guardada de **su** factura
+(`creditNoteRowPolicy.ts`); el selector de Ajustes solo decide el aviso. Términos reutilizados, ya aprobados: «Factura a
+crédito», «Forma de pago sin confirmar», «Hacer en Siigo Nube», `annulShort` y `creditNote` de `creditModeView.ts`.
+
+**Aviso sobre la tabla** (NP4, `creditNoteQueueNotice`, solo con el selector en crédito; aprobado en NP7):
+«Hay que emitir la nota crédito antes de N días hábiles. Modo actual: crédito. Las notas de facturas a crédito se hacen en
+Siigo Nube con el área que corresponde; márquelas con «Ya la hice en Siigo».»
+
+**Chip** (NP4): «N a crédito: hacer en Siigo Nube».
+
+**Diálogo «Ya la hice en Siigo» por motivo** (NP5, `outsideMarkDialogCopy`; aprobado por Jean el 2026-11-21):
+
+| Motivo | Texto |
+|---|---|
+| Antes de la app (`outside_app`) | Esta devolución dejará de aparecer en la lista. La app no puede comprobar que la nota crédito exista en Siigo: queda guardado quién la marcó y cuándo. *(sin cambios)* |
+| Factura a crédito | La factura se emitió a crédito: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube. Esta devolución dejará de aparecer en la lista. La app no puede comprobarlo: queda guardado quién la marcó y cuándo. |
+| Forma de pago sin confirmar | No se pudo confirmar cómo se emitió esta factura: confirme que la nota crédito de esta devolución ya está hecha en Siigo Nube. Esta devolución dejará de aparecer en la lista. La app no puede comprobarlo: queda guardado quién la marcó y cuándo. |
+| Pista del número (crédito y sin confirmar) | Anótelo si lo tiene a mano: así se encuentra la nota en Siigo si hay que revisarla. |
+
+Ningún texto menciona el recibo de abono (decisión 3, K-P4 sin respuesta).
 
 ---
 

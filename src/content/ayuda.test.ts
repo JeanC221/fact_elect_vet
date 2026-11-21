@@ -156,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: «paneles», por AJ5)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: ninguna; «notas» y «paneles» aprobadas en NP7, 2026-11-21)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:paneles"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {
@@ -204,6 +204,18 @@ describe("ayuda · textos por revisar", () => {
     expect(notas.terminos).toContain("hacer-en-siigo");
     expect(terminoPorId("hacer-en-siigo")?.termino).toBe("Hacer en Siigo Nube");
     expect(CODIGO).toContain("Hacer en Siigo Nube");
+  });
+
+  it("Plan NP · NP7: «Notas crédito» y «Paneles» dicen qué hacer según la forma de pago", () => {
+    const notas = PANTALLAS.find((p) => p.id === "notas")!;
+    const pasos = notas.pasos.join(" ");
+    expect(pasos).toMatch(/\*\*Factura a crédito\*\*.*\*\*Forma de pago sin confirmar\*\*.*Siigo Nube.*\*\*Ya la hice en Siigo\*\*/);
+    expect(notas.terminos).toEqual(expect.arrayContaining(["factura-credito", "forma-sin-confirmar"]));
+    // Decisión 3 (K-P4): nada sobre el recibo en la pestaña.
+    expect([...notas.pasos, ...notas.fallas].join(" ")).not.toMatch(/recibo|abono/i);
+    const revertidas = PANTALLAS.find((p) => p.id === "paneles")!.pasos.find((s) => s.includes("Facturas revertidas"))!;
+    expect(revertidas).toMatch(/contado.*\*\*Historial\*\*.*Siigo Nube/);
+    expect(notas.estado).toBe("aprobado");
   });
 
   it("Plan D · D7: los globos nuevos están aprobados y salen en la cola", () => {

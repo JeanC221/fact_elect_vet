@@ -174,7 +174,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "notas",
     audiencia: "recepcion",
     titulo: "Notas crédito",
-    // NC4: textos nuevos, aprobados por Jean el 2026-11-18.
+    // NC4: aprobado por Jean el 2026-11-18. NP7: paso 4 y términos según la forma de pago, aprobados por Jean el 2026-11-21.
     estado: "aprobado",
     fiscal: true,
     paraQue: "Aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.",
@@ -182,7 +182,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Pulse **Actualizar**. La lista no se actualiza sola.",
       "Empiece por las que dicen **Vencida**.",
       "Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.",
-      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el área que corresponde. No la emita aquí.",
+      "Si dice **Hacer en Siigo Nube** (factura anterior al inicio), **Factura a crédito** o **Forma de pago sin confirmar**: la nota crédito se hace en Siigo Nube con el área que corresponde. No la emita aquí; luego pulse **Ya la hice en Siigo**.",
       "En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.",
     ],
     fallas: [
@@ -190,7 +190,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise al área que corresponde.",
       "Dice **Rechazada por la DIAN**: avise al área que corresponde.",
     ],
-    terminos: ["nota-credito", "vencida", "hacer-en-siigo"],
+    terminos: ["nota-credito", "vencida", "hacer-en-siigo", "factura-credito", "forma-sin-confirmar"],
   },
   {
     id: "entrar",
@@ -287,8 +287,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "paneles",
     audiencia: "admin",
     titulo: "Paneles de Ajustes",
-    // AJ5 — la ruta cambió (Ajustes → Herramientas): «porRevisar» hasta el «sí» de Jean.
-    estado: "porRevisar",
+    // AJ5 (ruta Ajustes → Herramientas) y NP7 (revertidas según la forma de pago): aprobados por Jean el 2026-11-21.
+    estado: "aprobado",
     fiscal: true,
     paraQue: "Seis paneles de solo administración, en **Ajustes → Herramientas**, con su cuidado cada uno.",
     listaEnVezDePasos: "Los paneles",
@@ -296,7 +296,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "**Estado DIAN**: ver rechazados y documentos sin respuesta. Solo consulta.",
       "**Emisiones bloqueadas**: rescatar una consulta trabada por una emisión que falló a medias.",
       "**Reparar historial**: agregar al historial un documento ya emitido que no aparece. No emite ni anula nada.",
-      "**Facturas revertidas en Provet y vigentes aquí**: avisar devoluciones totales cuya factura sigue vigente. Anule desde el **Historial**.",
+      "**Facturas revertidas en Provet y vigentes aquí**: avisar devoluciones totales cuya factura sigue vigente. Si es de contado, anule desde el **Historial**; si no, en Siigo Nube con el área que corresponde.",
       "**Pendientes antiguos** y **Auditoría**: solo consulta (emisiones sin confirmar; quién hizo qué y cuándo).",
     ],
     fallas: [

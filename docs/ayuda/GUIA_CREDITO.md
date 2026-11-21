@@ -29,8 +29,12 @@ siempre.
 - En el panel, la forma de pago dice **«Crédito — abono en Siigo Nube»** y no se puede cambiar. Es normal.
 - En el Historial, bajo la factura: **«Haga el recibo de abono a la FV-3-… en Siigo Nube»** (amarillo), con el botón
   **Recibo hecho**. El recibo lo hace la dueña y ella pulsa el botón; usted no tiene que hacer nada.
-- **Anular** y **Emitir nota crédito** salen apagados en esas facturas, con el motivo escrito. Si hay que anular,
-  avise al área que corresponde: se hace en Siigo Nube con el área que corresponde.
+- En el Historial, **Anular** sale apagado en esas facturas, con el motivo escrito. Si hay que anular, avise al área
+  que corresponde: se hace en Siigo Nube.
+- En **Notas crédito**, sus devoluciones dicen **Factura a crédito** y no tienen **Emitir nota crédito** ni **Ir a la
+  factura**. La nota (o la anulación) la hace el área que corresponde en Siigo Nube; cuando esté hecha, pulse **Ya la
+  hice en Siigo** para sacarla de la lista. Si la tiene a mano, anote el número de la nota en Siigo (opcional). Con la
+  clínica en crédito, el aviso sobre la tabla dice «Modo actual: crédito» *(Plan NP, 2026-11-21)*.
 
 **No haga**
 - Recibos de anticipo en Siigo Nube para consultas que se facturan en la app: el pago quedaría registrado dos veces.
@@ -63,7 +67,8 @@ siempre.
 
 ### Volver atrás
 **Ajustes → Catálogo → Forma de pago de la factura → Contado → Confirmar cambio → Guardar.** Las facturas ya emitidas a
-crédito siguen sin poder anularse desde la app.
+crédito siguen sin poder anularse desde la app: cada devolución sigue la forma de pago de **su** factura, así que en
+**Notas crédito** conviven filas de contado (con **Emitir nota crédito**) y de crédito (con **Ya la hice en Siigo**).
 
 ---
 
@@ -73,6 +78,8 @@ crédito siguen sin poder anularse desde la app.
   **Clientes Nacionales** (cuenta 13050501, medio DIAN «Otro»), por el total y con vencimiento = fecha de la factura.
 - **Recibos:** los hace la dueña en Siigo Nube, como abono a esa factura. La app no hace recibos.
 - **Anulación y notas crédito de una factura a crédito:** la app las **bloquea**. Se hacen en Siigo Nube por usted.
+  La pestaña **Notas crédito** las lista con su plazo y se cierran con **Ya la hice en Siigo**: es solo una marca en la
+  app (queda en **Auditoría** quién y cuándo), no comprueba nada en Siigo y **no dice nada del recibo de abono** (K-P4).
 - **Control diario:** cartera 13050501 de los clientes facturados en el día = 0.
 - **Primera factura (antes de seguir):** plan §12, paso 5. Con usted presente: emisión → revisar FV en Siigo Nube
   (forma, vencimiento, DIAN, cartera) → recibo de abono → saldo 0. Si algo no cuadra: volver a Contado y anular en
