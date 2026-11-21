@@ -28,6 +28,7 @@ import { AyudaContenido } from "./AyudaContenido";
 import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
 import { pantallaPorId } from "@/content/ayuda";
 import { Badge } from "./ui/Badge";
+import { QuickEditFinalConsumer } from "./QuickEditFinalConsumer";
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 
 interface QuickEditDrawerProps {
@@ -199,8 +200,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // silently with no review at all for exactly the consultations that most
   // need one.
   const hasCreditNote = detail?.hasCreditNote ?? false;
-  // gate.canEmit is part of canSubmit so the button is genuinely disabled,
-  // not merely refused after the click as the old modeNotReady check was.
+  // gate.canEmit is part of canSubmit: the button is genuinely disabled, not merely refused after the click.
   // C-15: a totalMismatch no longer hard-blocks by itself: the clinic confirms the neto (checkbox below) after reviewing
   // the invoice + credit-note lines. The server re-verifies a real credit note backs it (consultationInvoiceTotal.ts's
   // hasRealCreditNote), so this checkbox is never, on its own, sufficient to emit.
@@ -475,8 +475,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <span>Revisé las líneas: el valor a facturar es <b>{money(itemsTotal)}</b></span>
         </label>
       )}
-      {/* C-16: own message — no hay descuadre que revisar, ambos importes de Provet son correctos. No
-          reutiliza el texto de totalMismatch, que aquí sería falso. */}
+      {/* C-16: mensaje propio — no hay descuadre que revisar; no reutiliza el texto de totalMismatch (aquí sería falso). */}
       {fullyReversed && (
         <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No hay factura que emitir">
           Esta consulta fue facturada por {formatCOP(detail.total)} y luego revertida por completo con una nota crédito por el mismo importe. No hay factura que emitir: ambos importes de Provet son correctos y suman cero.
@@ -493,6 +492,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             </label>
           ))}
         </div>
+        <QuickEditFinalConsumer disabled={isSubmitting} onApply={update} />
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
           {isCompany ? (
             <div className="col-span-2">

@@ -1877,6 +1877,14 @@ Siigo/Provet reales.
 
 ### Resolved — Plan V
 
+#### V4.2 ✅ (2026-11-21) — acción «Consumidor final» en el cajón
+- **Qué:** `src/components/QuickEditFinalConsumer.tsx` (36 líneas, nuevo): botón explícito que fija CC · `222222222222` · Persona · «Consumidor Final» (`FINAL_CONSUMER_PATCH`); no toca correo, teléfono, monto ni forma de pago. Montado en `QuickEditDrawer.tsx` bajo el selector Persona/Empresa. D28 intacta (`emissionEligibility.ts`, `quickEmitReadiness.test.ts` sin editar): «Facturar» directo sigue bloqueado, «Revisar y facturar» activo.
+- **Tests:** `QuickEditFinalConsumer.test.ts` (5): preset, esquema estricto sin reabrir la CC laxa, cajón no bloqueado, `onApply` y botón apagado al enviar, render en el cajón. RED: módulo inexistente.
+- **Pendiente de medir:** el *valor* de `id_type`/`name` del tercero `222222222222` en Siigo solo se midió por claves (`EVIDENCIA_APIS §1.14`). Se usó el valor por defecto de `AUDIT_REPORT §11.2-E` (CC/13, «Consumidor Final»). Siigo ignora el `customer` del cuerpo para un tercero existente, así que no cambia lo que Siigo guarda. El correo sigue obligatorio en el formulario (fuera del alcance de V4.2).
+- **Compuerta de evidencia:** sin guard nuevo.
+- **Gates:** `tsc` ✔ · `vitest` 289 archivos, 6751 ✔ (236 `.pg` omitidos) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l`:** `QuickEditDrawer.tsx` 590 → 590 (delta 0; un comentario se compactó para compensar el import y el montaje).
+
 #### V4.1 ✅ (2026-11-21) — cliente nuevo con datos de Provet incompletos; la app no escribe en Provet
 - **Qué:** solo tests (`src/test/ventasClienteIncompleto.test.ts`, 111 líneas, 8 casos). Venta de mostrador sin correo ni calle (7 % [MEDIDO]): «Facturar» directo sale bloqueado con D20 y D22 (nada inventado); el cajón nombra qué falta y el campo (`qe-email`, bloque fiscal); al teclear correo, dirección y ciudad los bloqueos desaparecen; solo falta correo ⇒ solo D20; correo inválido ⇒ D20. Vigilante: ningún `src/services/provet*.ts` declara `method:` salvo el POST del token OAuth, `provetRequest.ts` no contiene PUT/PATCH/DELETE/POST y el resto no llama `fetch`.
 - **RED:** no aplica (no hay código nuevo). Validado por mutación: `method: "PUT"` en `provetCounterSales.ts` ⇒ 1 fallo; desactivar D20 ⇒ 4 fallos; ambas revertidas.
@@ -2138,6 +2146,8 @@ Siigo/Provet reales.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
 ## Last Update
+### Plan V · V4.2 ✅ (2026-11-21)
+- Botón «Consumidor final» en el cajón (preset CC · 222222222222 · «Consumidor Final»); D28 igual. Gates: `tsc`, `vitest` 6751 ✔, `next build`. Siguiente: V4.3 (Sonnet).
 ### Plan V · V4.1 ✅ (2026-11-21)
 - Tests de cliente incompleto (sin correo ni calle ⇒ D20/D22, el cajón deja completarlos) y vigilante de que la app no escribe en Provet. Sin cambio de código. Gates: `tsc`, `vitest` 6746 ✔, `next build`. Siguiente: V4.2 (Sonnet).
 ### Plan V · V3.5 ✅ (2026-11-21)
