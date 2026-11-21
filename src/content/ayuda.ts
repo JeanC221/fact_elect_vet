@@ -78,7 +78,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Aquí aparecen las consultas y ventas que ya se cerraron en Provet y están listas para facturar.",
     pasos: [
       "Busque por cliente, paciente o número de factura.",
-      "Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Por facturar**.",
+      "Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Lista**.",
       "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
       "Si **Facturar** está gris, falta algo: la nota amarilla de abajo dice qué (por ejemplo, cuántos productos faltan por mapear). Púlsela y el panel se abre en ese campo.",
       "**Revisar y facturar** abre el panel siempre, esté lista o no.",

@@ -27,7 +27,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 **Cómo se usa**
 1. Busque por cliente, paciente o número de factura.
-2. Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Por facturar**.
+2. Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Lista**.
 3. Pulse **Facturar**.
 
 **Si algo sale mal**

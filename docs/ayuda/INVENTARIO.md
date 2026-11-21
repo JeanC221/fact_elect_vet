@@ -38,11 +38,12 @@ Estados de la columna «Estado» (precedencia en `queueState.ts`; textos en `Que
 
 | Insignia | Cuándo | ¿Se puede facturar? | Qué hacer |
 |---|---|---|---|
-| **Por facturar** | Sin bloqueo ni factura | Sí | Facturar |
+| **Lista** (verde; antes «Por facturar») | Sin bloqueo ni factura, y nada que atender | Sí | Facturar |
 | Por facturar + «Factura anulada · puede refacturarse» | La app la facturó y luego se anuló con nota crédito | Sí | Facturar de nuevo si hace falta |
 | **Sin finalizar en Provet** | La venta sigue abierta en Provet (`provetStatus="pending"`) | No | Buscarla en «Otras»; finalizarla en Provet, pasa sola a «Listas por facturar» |
 | **Ya facturada en Siigo · FV-…** | Coincide con una factura hecha a mano en Siigo Nube (mismo cliente y total; `externalMatchView.ts`) | No (sin «Facturar») | No emitir; está en Siigo Nube |
-| «Posible factura en Siigo» | Coincidencia dudosa (varias) | Sí, con aviso | Revisar Siigo Nube antes de emitir |
+| **Revisar en Siigo** (antes «Posible FV en Siigo»), con «Mismo valor que FV-3-…» debajo | Coincidencia dudosa (varias) | Sí, con aviso | Revisar Siigo Nube antes de emitir |
+| **Nota crédito** (roja; antes un aviso bajo el total) | Provet ya devolvió parte de la consulta (`hasCreditNote`) | Revisar | Revisar antes de emitir la factura ordinaria |
 | **Anterior al inicio de la app** | Finalizada en Provet antes de la fecha «Inicio de la app» | No | Se factura en Siigo Nube |
 | «Sin fecha de finalización en Provet» | Provet no dice cuándo se finalizó | No | Avisar a administración |
 | La está revisando {nombre} / otro puesto | Otro equipo tiene el panel abierto (aviso suave, 90 s de caducidad) | Sí | Preguntarle antes; si las dos emiten solo vale la primera |

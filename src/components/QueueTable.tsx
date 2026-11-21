@@ -9,7 +9,7 @@ import { AyudaGlobo } from "@/components/AyudaGlobo";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { displayName } from "@/mappers/displayName";
-import { effectiveDate, finalizedDate, formatQueueDate } from "@/mappers/queueDates";
+import { effectiveDate, finalizedDate, formatQueueDate, formatQueueWhen } from "@/mappers/queueDates";
 import type { SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { NO_UNMAPPED, filterByQueueFilter, isUnmappedBillable } from "@/mappers/queueFilters";
@@ -44,20 +44,19 @@ const TH = TH_CLASS.replace("text-[13px]", TEXT_SIZE);
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
 const LG_ONLY = "hidden lg:table-cell";
 const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
-/** Documento en su propia columna desde 1280 px; antes va bajo el nombre. Creada solo desde 1500 px. */
+/** Documento en su propia columna desde 1280 px; antes va bajo el nombre. */
 const XL_ONLY = "hidden xl:table-cell";
-const WIDE_ONLY = "hidden min-[1500px]:table-cell";
 
-/** «21 oct 2026 · 16:20» en una sola línea, o «—» cuando no hay fecha. */
-export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet" }: { date: Date | null; missingTitle?: string }) {
+/** «16:20 Ayer» en una sola línea (la hora en negrita, el día relativo), o «—» cuando no hay fecha. `now` solo lo fijan las pruebas. */
+export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet", now }: { date: Date | null; missingTitle?: string; now?: Date }) {
   if (!date) return <span className="text-muted" title={missingTitle}>—</span>;
-  const d = formatQueueDate(date);
-  return <>{d.day}<span className="text-muted"> · {d.time}</span></>;
+  const d = formatQueueWhen(date, now);
+  return <><b className="font-semibold">{d.time}</b> <span>{d.day}</span></>;
 }
 
 export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes, unmappedByRow = NO_UNMAPPED, isAdmin, onReview, onView, direct, disableActions, loading = false }: QueueTableProps) {
   const full = !compact;
-  const columns = 6 + (showPayment ? 1 : 0) + (full ? 3 : 1);
+  const columns = 5 + (showPayment ? 1 : 0) + (full ? 3 : 2);
   return (
     <table className={`w-full border-collapse ${TEXT_SIZE}`}>
       <thead className={THEAD_CLASS}>
@@ -68,7 +67,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
           <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />
           <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={`${TH} text-right ${W.total}`} align="right" />
           {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />}
-          <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={onSort} align="center" className={`${TH} ${WIDE_ONLY} text-center`} />
+          {compact && <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={onSort} align="center" className={`${TH} text-center`} />}
           {full && <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={onSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />}
           {full && <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>}
           <th className={`${TH} ${W.action}`}><span className="sr-only">Acción</span></th>
@@ -104,8 +103,8 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
                     {showPayment && <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>}
                   </td>
                   {showPayment && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}>{row.paymentMethod}</td>}
-                  <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
-                  {full && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}>{!eyeOnly && <DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} />}</td>}
+                  {compact && <td className={`${TD} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>}
+                  {full && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>}
                   {full && <td className={TD}>{!eyeOnly && <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />}</td>}
                   <td className={`${TD} ${W.action} text-center`}>
                     {eyeOnly ? <QueueViewButton id={row.id} onView={onView} /> : <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={onReview} dismiss />}

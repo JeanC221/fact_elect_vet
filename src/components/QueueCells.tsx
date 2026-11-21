@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, Receipt } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Receipt } from "lucide-react";
 import { QueueDocKind } from "./QueueDocKind";
 import { externalMarkView } from "@/mappers/externalMatchView";
 import { QueueStateBadge } from "./QueueStateBadge";
@@ -59,48 +59,53 @@ export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQue
             Revertida (nota crédito)
           </div>
         )}
-        {/* C-18: not a mismatch either — items/total agree exactly
-            (items are the ordinaria's rows alone), but Provet
-            already refunded part of this consultation, so it
-            still needs review before the ordinaria can be
-            emitted at its gross amount. */}
-        {row.hasCreditNote && !row.totalMismatch && !row.fullyReversed && (
-          <div
-            className={`${note} text-xs font-medium text-status-rejected-text`}
-            title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria."
-          >
-            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-            Nota crédito asociada
-          </div>
-        )}
     </>
   );
 }
 
-/** Estado de la fila: «Sin finalizar en Provet» o el estado de facturación del servidor. Una sola fuente para la tabla y las tarjetas. */
+/** C-18: Provet ya devolvió parte de esta consulta. No es un desajuste (los ítems cuadran con el total); revísela antes de emitir la ordinaria. Mismo criterio que antes tenía el total. */
+const showsCreditNote = (row: ConsultationQueueRow): boolean => row.hasCreditNote && !row.totalMismatch && !row.fullyReversed;
+
+/**
+ * Estado de la fila: «Lista» en verde cuando no hay nada que atender; si lo hay, solo etiquetas cortas («Nota crédito»,
+ * «Revisar en Siigo», «Falta mapear»). Los demás estados del servidor (en proceso, error, anulada…) se dicen como siempre.
+ * Una sola fuente para la tabla, las tarjetas del celular y el cajón.
+ */
 export function QueueStatusContent({ row, isAdmin, unmappedCount, pairNote }: { row: ConsultationQueueRow; isAdmin: boolean; unmappedCount?: number; pairNote?: string }) {
   // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
   const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
-  // F.7: the Siigo verdict replaces «Por facturar» (never a state that says more).
+  // F.7: the Siigo verdict replaces the plain state (never a state that says more).
   const mark = openInProvet ? null : externalMarkView(row, pairNote);
+  const creditNote = !openInProvet && showsCreditNote(row);
+  const unmapped = unmappedCount !== undefined && (
+    <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise a administración para mapearlo antes de facturar.`}>Falta mapear</Badge>
+  );
+  const creditBadge = creditNote && (
+    <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria.">Nota crédito</Badge>
+  );
+  const plain = row.queueState?.state === "PENDIENTE" && row.queueState.reason === null;
   return (
     <>
-        {mark ? (
-          <div className="flex flex-col items-start gap-1">
-            <Badge tone={mark.tone} icon={mark.kind === "one" ? <Receipt className="h-3 w-3" aria-hidden="true" /> : <AlertTriangle className="h-3 w-3" aria-hidden="true" />}>{mark.label}</Badge>
-            <span className="text-xs text-muted">{mark.note}</span>
-          </div>
-        ) : openInProvet ? (
+        {openInProvet ? (
           <div className="flex flex-col items-start gap-1">
             <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>Sin finalizar en Provet</Badge>
             <span className="text-xs text-muted">Finalícela en Provet para facturar</span>
           </div>
+        ) : mark ? (
+          <div className="flex flex-col items-start gap-1">
+            <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
+              {creditBadge}
+              <Badge tone={mark.tone === "warn" ? "warn" : "neutral"} icon={mark.kind === "one" ? <Receipt className="h-3 w-3" aria-hidden="true" /> : <AlertTriangle className="h-3 w-3" aria-hidden="true" />}>{mark.label}</Badge>
+            </div>
+            <span className="text-xs text-muted">{mark.note}</span>
+          </div>
         ) : (
           <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
-            <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
-            {unmappedCount !== undefined && (
-              <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise a administración para mapearlo antes de facturar.`}>Falta mapear</Badge>
-            )}
+            {creditBadge}
+            {plain && !creditNote && unmappedCount === undefined
+              ? <Badge tone="ok" icon={<CheckCircle2 className="h-3 w-3" aria-hidden="true" />}>Lista</Badge>
+              : !plain && <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />}
+            {unmapped}
             {row.provetStatus === "pending" && (
               <span className="inline-flex items-center gap-0.5 text-xs text-muted">
                 <Clock className="h-3 w-3" aria-hidden="true" />

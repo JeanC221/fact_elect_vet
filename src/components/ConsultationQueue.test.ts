@@ -50,7 +50,8 @@ describe("ConsultationQueue — server billing state per row (5.7)", () => {
 
   it("shows a badge and the server's message for each state", () => {
     // T14 14.5 (Q-03): the badge says who and the line under it says what to do, in 12 px; the server's own texts are untouched.
-    expect(tr(markup, "PENDIENTE")).toContain("Por facturar");
+    expect(tr(markup, "PENDIENTE")).toContain("Lista");
+    expect(tr(markup, "PENDIENTE")).not.toContain("Por facturar");
     expect(tr(markup, "REBILL")).toContain("puede refacturarse");
     expect(tr(markup, "EDITING")).toContain("La está revisando otro puesto");
     expect(tr(markup, "EDITING")).toContain("desde las 10:30 · puede abrirla igual");
@@ -363,7 +364,7 @@ describe("Filas de la cola — nombres, estado y columna Pago", () => {
   });
 });
 
-describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
+describe("Columnas de la cola — Documento y Finalizada (sin Creada)", () => {
   const closed = { ...row("F1"), createdAt: new Date("2026-10-20T14:00:00Z"), finalizedAt: "2026-10-21T21:35:00Z" };
   const open = { ...row("O1"), provetStatus: "pending" as const, createdAt: new Date("2026-10-20T14:00:00Z"), finalizedAt: null };
 
@@ -375,19 +376,20 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
     expect(finalizedDate({ ...closed, finalizedAt: "no es fecha" })).toBeNull();
   });
 
-  it("orden y títulos: Documento, Creada y Finalizada, cada una con su visibilidad por ancho", () => {
+  it("orden y títulos: Factura, Cliente, Documento, Paciente, Total, Finalizada y Estado; sin columna Creada", () => {
     const out = html([closed]);
-    for (const t of ["Factura", "Cliente", "Documento", "Paciente", "Total", "Creada", "Finalizada", "Estado"]) expect(out).toContain(t);
+    for (const t of ["Factura", "Cliente", "Documento", "Paciente", "Total", "Finalizada", "Estado"]) expect(out).toContain(t);
     expect(out.indexOf("Documento")).toBeLessThan(out.indexOf("Paciente"));
-    expect(out.indexOf("Creada")).toBeLessThan(out.indexOf("Finalizada"));
-    expect(out).toContain("min-[1500px]:table-cell");
+    expect(out.indexOf("Total")).toBeLessThan(out.indexOf("Finalizada"));
+    expect(out).not.toContain(">Creada<");
   });
 
-  it("fecha y hora en una sola línea; «—» en finalizada si la consulta sigue abierta", () => {
-    const out = html([closed]);
-    expect(out).toContain("21 oct 2026<span class=\"text-muted\"> · 16:35</span>");
-    expect(out).toContain("20 oct 2026<span class=\"text-muted\"> · 09:00</span>");
-    expect(renderToStaticMarkup(createElement(DateCell, { date: finalizedDate(open) }))).toContain('title="Aún sin finalizar en Provet">—');
+  it("la hora va en negrita y primero, con el día relativo; «—» en finalizada si la consulta sigue abierta", () => {
+    const now = new Date("2026-11-21T15:00:00Z");
+    const cell = (d: Date | null) => renderToStaticMarkup(createElement(DateCell, { date: d, now }));
+    expect(cell(new Date("2026-11-21T01:07:00Z"))).toBe('<b class="font-semibold">20:07</b> <span>Ayer</span>');
+    expect(html([closed])).toContain('<b class="font-semibold">16:35</b>');
+    expect(cell(finalizedDate(open))).toContain('title="Aún sin finalizar en Provet">—');
   });
 });
 
@@ -460,8 +462,8 @@ describe("F.7 — marca de Siigo en la fila", () => {
     // «Ya facturada» no se lista en «Por facturar»: vive en su filtro.
     expect(markup).not.toContain('title="A1"');
     expect(markup).toContain("Otras (1)"); // O10: su filtro vive en «Otras ▾»
-    expect(tr(markup, "A2")).toContain("Posible FV en Siigo · FV-3-20422 (+1)");
-    expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
+    expect(tr(markup, "A2")).toContain("Revisar en Siigo");
+    expect(tr(markup, "A2")).toContain("Mismo valor que FV-3-20422, 20425");
     expect(tr(markup, "A2")).toContain("Facturar");
     expect(tr(markup, "A3")).not.toContain("Siigo");
   });
