@@ -39,7 +39,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
               : "Todo lo finalizado en Provet ya está facturado."}
             {waiting > 0 && ` Hay ${waiting} ${waiting === 1 ? "consulta sin finalizar" : "consultas sin finalizar"} en Provet.`}
           </span>
-          <span>Si esperaba ver consultas, avise a administración.</span>
+          <span>Si esperaba ver consultas, avise al área que corresponde.</span>
           <span className="text-xs">{auto}</span>
         </span>
       </EmptyState>
@@ -108,7 +108,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
   return (
     <EmptyState icon={<Info />} title="No hay consultas">
       <span className="flex flex-col gap-1">
-        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise a administración.</span>
+        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise al área que corresponde.</span>
         <span className="text-xs">{auto}</span>
       </span>
     </EmptyState>

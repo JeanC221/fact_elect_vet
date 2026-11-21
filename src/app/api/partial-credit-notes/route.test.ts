@@ -523,7 +523,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(409);
       const json = await res.json();
       expect(json.error.code).toBe(code);
-      expect(json.error.message).toMatch(/Anúlela en Siigo Nube con la contadora/);
+      expect(json.error.message).toMatch(/Anúlela en Siigo Nube con el área que corresponde/);
       expect(submitCreditNote).not.toHaveBeenCalled();
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });

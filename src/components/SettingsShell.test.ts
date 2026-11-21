@@ -40,9 +40,9 @@ describe("SettingsShell", () => {
   it("reception never gets an administration link, and sees the note instead", () => {
     const html = render("/settings", { role: "employee", mcp: false });
     for (const label of ["Credenciales", "Catálogo", "Usuarios", "Herramientas"]) {
-      expect(html.replace("Credenciales, catálogo y usuarios: solo el administrador.", ""), label).not.toContain(label);
+      expect(html.replace("Credenciales, catálogo y usuarios: solo administración.", ""), label).not.toContain(label);
     }
-    expect(html).toContain("Credenciales, catálogo y usuarios: solo el administrador.");
+    expect(html).toContain("Credenciales, catálogo y usuarios: solo administración.");
     expect(html).toContain("Mi perfil");
   });
 

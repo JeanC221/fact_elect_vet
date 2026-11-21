@@ -39,7 +39,7 @@ describe("provetFailureMessage (audit 2026-11-04, F-02)", () => {
   it("replaces anything else (a bug, a TypeError) with a Spanish text and logs it", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const message = provetFailureMessage("cola", new TypeError("Cannot read properties of undefined (reading 'id')"));
-    expect(message).toBe("Error inesperado al consultar Provet. Reintente; si persiste, avise al administrador.");
+    expect(message).toBe("Error inesperado al consultar Provet. Reintente; si persiste, avise al área que corresponde.");
     expect(log).toHaveBeenCalled();
   });
 });

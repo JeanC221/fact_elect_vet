@@ -88,7 +88,7 @@ export function DianStatusPanel() {
 
       {loadError && (
         <Alert tone="err" icon={<OctagonX className={alertIcon} aria-hidden="true" />} title={loadError}>
-          Por eso no se muestra el estado DIAN: una lista a medias podría parecer «todo bien». Pulse «Actualizar» en un minuto; si sigue igual, avise a soporte técnico.
+          Por eso no se muestra el estado DIAN: una lista a medias podría parecer «todo bien». Pulse «Actualizar» en un minuto; si sigue igual, avise al área que corresponde.
         </Alert>
       )}
 

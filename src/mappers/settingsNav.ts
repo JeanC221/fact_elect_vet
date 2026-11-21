@@ -39,7 +39,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 
 export const ADMIN_SECTION_IDS: readonly SettingsSectionId[] = SETTINGS_SECTIONS.filter((s) => s.admin).map((s) => s.id);
 
-export const RECEPTION_ADMIN_NOTE = "Credenciales, catálogo y usuarios: solo el administrador.";
+export const RECEPTION_ADMIN_NOTE = "Credenciales, catálogo y usuarios: solo administración.";
 
 export interface SettingsMenuGroup {
   label: SettingsGroupLabel;

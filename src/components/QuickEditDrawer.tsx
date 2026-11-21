@@ -353,7 +353,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         {errorMessage && !rejected && outcomeUnknown && (
           <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={splitFirstSentence(errorMessage).title}>
             {splitFirstSentence(errorMessage).rest}
-            <p className="mt-1.5"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise a administración.</p>
+            <p className="mt-1.5"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise al área que corresponde.</p>
           </Alert>
         )}
         {errorMessage && !rejected && !outcomeUnknown && (
@@ -412,7 +412,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           >
             {isAdmin
               ? <>Sin producto de Siigo válido: {unmappedCodes}. Mapee cada ítem y sincronice el catálogo en {catalogLink} antes de emitir.</>
-              : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise a administración para que lo configure; después vuelva a abrir esta consulta."}
+              : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise al área que corresponde para que lo configure; después vuelva a abrir esta consulta."}
           </Alert>
         </div>
       )}
@@ -421,7 +421,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={isAdmin ? "Falta configurar Siigo" : "Falta una configuración de Siigo"}>
           {isAdmin
             ? <>Falta configurar {!documentTypeId && !sellerId ? "el tipo de documento y el vendedor" : !documentTypeId ? "el tipo de documento" : "el vendedor"} de Siigo en {catalogLink} antes de poder emitir.</>
-            : "Avise a administración; usted no puede arreglarlo desde aquí."}
+            : "Avise al área que corresponde; usted no puede arreglarlo desde aquí."}
         </Alert>
         </div>
       )}

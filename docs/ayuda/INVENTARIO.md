@@ -9,8 +9,8 @@ Alcance: sin cambios de lógica fiscal, rutas API ni esquema. **Pagos y formas d
 | Pantalla / zona | Recepción (employee) | Administración (admin) |
 |---|---|---|
 | Login, Mi perfil, Cambiar contraseña | Sí | Sí |
-| Inicio: Cola, Historial, Notas crédito (pestañas) | Sí (todo, incluida emitir y anular) | Sí + «Detalle para el administrador» en avisos (`ErrorBanner.tsx:87`, `QueueStateBadge.tsx` «Detalle técnico») |
-| Panel «Facturar consulta» | Sí. Solo cambian 2 avisos (líneas sin producto y falta de configuración de Siigo): recepción ve «avise a administración»; admin ve el enlace al Catálogo (`QuickEditDrawer.tsx:418-439`) | Sí |
+| Inicio: Cola, Historial, Notas crédito (pestañas) | Sí (todo, incluida emitir y anular) | Sí + «Detalle para administración» en avisos (`ErrorBanner.tsx:87`, `QueueStateBadge.tsx` «Detalle técnico») |
+| Panel «Facturar consulta» | Sí. Solo cambian 2 avisos (líneas sin producto y falta de configuración de Siigo): recepción ve «avise al área que corresponde»; admin ve el enlace al Catálogo (`QuickEditDrawer.tsx:418-439`) | Sí |
 | Ajustes → «Conexiones» | Sí | Sí |
 | Ajustes → «Inicio de la app» | Ve la fecha, **no la cambia** (`BillingStartCard.tsx:144-150`) | La cambia |
 | Ajustes → Herramientas: 6 paneles (Estado DIAN, Emisiones bloqueadas, Reparar historial, Facturas revertidas…, Pendientes antiguos, Auditoría) | No se montan (`settings/tools/page.tsx`) | Sí (bajo 640 px: solo un aviso) |
@@ -45,13 +45,13 @@ Estados de la columna «Estado» (precedencia en `queueState.ts`; textos en `Que
 | **Revisar en Siigo** (antes «Posible FV en Siigo»), con «Mismo valor que FV-3-…» debajo | Coincidencia dudosa (varias) | Sí, con aviso | Revisar Siigo Nube antes de emitir |
 | **Nota crédito** (roja; antes un aviso bajo el total) | Provet ya devolvió parte de la consulta (`hasCreditNote`) | Revisar | Revisar antes de emitir la factura ordinaria |
 | **Anterior al inicio de la app** | Finalizada en Provet antes de la fecha «Inicio de la app» | No | Se factura en Siigo Nube |
-| «Sin fecha de finalización en Provet» | Provet no dice cuándo se finalizó | No | Avisar a administración |
+| «Sin fecha de finalización en Provet» | Provet no dice cuándo se finalizó | No | Avisar al área que corresponde |
 | La está revisando {nombre} / otro puesto | Otro equipo tiene el panel abierto (aviso suave, 90 s de caducidad) | Sí | Preguntarle antes; si las dos emiten solo vale la primera |
 | Emitiendo / Anulando · {nombre} | Hay una emisión o anulación en curso | No | Esperar |
 | Facturada | Ya tiene factura | No | — (+ «Facturada · pendiente de la DIAN» si la DIAN no ha respondido) |
-| **Resultado sin confirmar** | No se supo si la factura se creó | No | **No facturar de nuevo**; la revisión automática lo resuelve; si pasan 30 min, avisar a administración |
+| **Resultado sin confirmar** | No se supo si la factura se creó | No | **No facturar de nuevo**; la revisión automática lo resuelve; si pasan 30 min, avisar al área que corresponde |
 | **Rechazada por la DIAN** | La DIAN rechazó el documento | No | Corregir y reenviar **desde Siigo Nube**, no aquí |
-| Anulación sin confirmar / Estado no reconocido | Anulación a medias o estado desconocido | No | Avisar a administración |
+| Anulación sin confirmar / Estado no reconocido | Anulación a medias o estado desconocido | No | Avisar al área que corresponde |
 | Sin verificar | El servidor no pudo clasificar la fila | No | Esperar o recargar |
 
 ### 2.2 Panel «Facturar consulta #N» (`QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `ExternalInvoiceMatchDialog.tsx`, `errorTranslator.ts`)
@@ -90,12 +90,12 @@ Catálogo completo de mensajes de error traducidos: `services/errorTranslator.ts
 - «Anular la factura N»: crea una **nota crédito por el total** que va a la DIAN; «Esto no se puede deshacer». Motivo obligatorio (Error de facturación, Cancelación del servicio, Factura duplicada, Solicitud del cliente, Otro); siempre se envía el código DIAN 2 y el motivo va en observaciones.
 - Se envía **con envío a la DIAN siempre**, aunque el modo sea Pruebas (`page.tsx:327-331`).
 - Resultado: NC Aceptada → factura «Anulada», la consulta vuelve a «Por facturar». NC «Esperando» → la factura **sigue vigente** hasta que la DIAN acepte. NC Rechazada → la factura **no** queda anulada.
-- Si no se sabe si se creó: «No sabemos si la nota crédito se creó» → cerrar, esperar 1 min; si a los 5 min sigue igual, avisar a administración.
+- Si no se sabe si se creó: «No sabemos si la nota crédito se creó» → cerrar, esperar 1 min; si a los 5 min sigue igual, avisar al área que corresponde.
 
 ### 2.5 Notas crédito (`CreditNoteQueuePanel.tsx`, `PartialCreditNoteDrawer.tsx`, `mappers/creditNoteQueue.ts`)
 
 - Lista las **devoluciones registradas en Provet** que falta emitir como nota crédito parcial. Se carga al abrir, tras emitir y con «Actualizar» (no se actualiza sola).
-- **Plazo:** 3 días hábiles (lunes–viernes, sin descontar festivos) desde la fecha de la devolución, configurable por `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (`creditNoteQueue.ts:378`). **Es una alerta interna de la clínica, el código no cita norma DIAN** → texto «por revisar» con la contadora.
+- **Plazo:** 3 días hábiles (lunes–viernes, sin descontar festivos) desde la fecha de la devolución, configurable por `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (`creditNoteQueue.ts:378`). **Es una alerta interna de la clínica, el código no cita norma DIAN** → texto «por revisar» con el área que corresponde.
 - Estados: Lista para emitir · Falta la factura (→ «Ir a la cola») · Factura bloqueada · Es devolución total (→ anular desde el Historial) · Revisar en Provet · Emisión en curso · Resultado incierto · Rechazada por la DIAN.
 - Nota crédito parcial: un solo intento, sin reintento automático; motivo DIAN sugerido por defecto (1), el 2 está deshabilitado (anulación total). **No marca la factura como Anulada.**
 - Pestaña oculta en celular.
@@ -124,7 +124,7 @@ Fecha y hora de corte. Lo que Provet finalizó **antes** sale de «Por facturar�
 - Pruebas (por defecto): se crean en Siigo **sin enviar a la DIAN**, sin validez legal. Producción: cada factura y nota crédito va a la DIAN. Misma cuenta Siigo en ambos modos; solo cambia el envío (`stampSendFor`).
 - Cambiar modo: elegir + «Guardar modo de emisión» + confirmación («¿Pasar a Producción?» / «¿Volver a Pruebas?»). No exige las llaves de Siigo (el servidor no las recibe). Aplica a todos los puestos al recargar. Se audita.
 - «Probar conexión con Siigo»: es lo único que exige las 3 llaves escritas; no guarda.
-- Las llaves reales de Siigo y de Provet viven en el servidor (variables de entorno); las configura el técnico.
+- Las llaves reales de Siigo y de Provet viven en el servidor (variables de entorno); las configura el área que corresponde.
 
 ### 3.4 Catálogo (mapeo) — **efecto fiscal (impuestos del documento)**
 - Une cada ítem de Provet con un producto de Siigo; el producto decide código, IVA, cuenta e inventario. Sin producto → no se puede facturar esa consulta.

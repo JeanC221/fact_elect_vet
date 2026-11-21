@@ -260,7 +260,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
     const row = queueRowState(input({ claim: claim({ status }), lock: MINE }));
     expect(row.state).toBe("ERROR");
     expect(row.reason).toBe("unknown_status");
-    expect(row.message).toBe("Estado desconocido: no la facture; avise a administración");
+    expect(row.message).toBe("Estado desconocido: no la facture; avise al área que corresponde");
     expect(row.message).not.toContain(status || "\u0000");
     expect(canBill(row.state)).toBe(false);
   });

@@ -78,7 +78,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el técnico en el servidor.">
+      <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el área que corresponde en el servidor.">
         Este formulario no las guarda. Solo se piden para «Probar conexión con Siigo». Para cambiar el modo no hace falta escribirlas.
       </Alert>
 
@@ -159,7 +159,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
         tone={toProduction ? "primary" : "danger"}
         summary={<ModeChangeSummary toProduction={toProduction} />}
         consequence={toProduction ? undefined : (
-          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si un técnico se lo pidió.</>
+          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si el área que corresponde se lo pidió.</>
         )}
         confirmLabel={toProduction ? "Pasar a Producción" : "Volver a Pruebas"}
         busyLabel="Guardando…"

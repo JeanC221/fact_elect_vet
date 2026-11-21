@@ -55,7 +55,7 @@ export function AnnulmentDetectorPanel() {
         setFailure(
           panelFailure(status, {
             title: status === 502 ? "No se pudo consultar Provet" : "No se pudo leer la lista",
-            text: "No sabemos si hay facturas por anular. Pulse «Actualizar» en un minuto; si sigue igual, avise a soporte técnico.",
+            text: "No sabemos si hay facturas por anular. Pulse «Actualizar» en un minuto; si sigue igual, avise al área que corresponde.",
           }),
         );
         return;
@@ -114,7 +114,7 @@ export function AnnulmentDetectorPanel() {
         <PanelFailureAlert
           failure={failure}
           sessionText="Vuelva a entrar para ver esta lista; no se perdió nada."
-          forbiddenText="Si necesita revisar estas facturas, pídaselo a administración."
+          forbiddenText="Si necesita revisar estas facturas, pídaselo al área que corresponde."
         />
       )}
 

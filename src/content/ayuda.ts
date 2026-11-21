@@ -48,7 +48,7 @@ export const TEXTO_EN_REVISION = "Texto en revisión";
 export const AYUDA_PENDIENTE = "Ayuda pendiente";
 
 export const REGLA_DE_ORO =
-  "Si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise a administración.";
+  "Si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise al área que corresponde.";
 
 export const DIA_RECEPCION: string[] = [
   "Entre con su correo y contraseña.",
@@ -86,7 +86,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fallas: [
       "Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.",
       "En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.",
-      "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.",
+      "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise al área que corresponde.",
     ],
     nota: "Celular: solo se puede mirar. Para facturar, use un computador.",
     terminos: [
@@ -123,8 +123,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     ],
     fallas: [
       "El botón está apagado: lea **Para emitir falta:** y pulse lo que indica.",
-      "Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise a administración.",
-      "Ve **Sin producto en Siigo**: avise a administración. Recepción no puede arreglarlo.",
+      "Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise al área que corresponde.",
+      "Ve **Sin producto en Siigo**: avise al área que corresponde. Recepción no puede arreglarlo.",
     ],
     terminos: ["cuadra", "direccion-ciudad"],
   },
@@ -142,9 +142,9 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.",
     ],
     fallas: [
-      "Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise a administración.",
-      "Lleva más de 1 hora en **Esperando respuesta**: avise a administración.",
-      "Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise a administración.",
+      "Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise al área que corresponde.",
+      "Lleva más de 1 hora en **Esperando respuesta**: avise al área que corresponde.",
+      "Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise al área que corresponde.",
     ],
     nota: "Factura a crédito: la insignia amarilla **Recibo pendiente** pasa a **Recibo hecho** (azul) cuando pulsa **Recibo hecho**, con el recibo de abono ya en Siigo Nube. El filtro **Recibos hechos** las junta.",
     terminos: ["estado-dian", "aceptada", "esperando-respuesta", "anulada", "cufe", "factura-credito", "recibo-hecho", "forma-sin-confirmar"],
@@ -163,9 +163,9 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Pulse **Anular factura**.",
     ],
     fallas: [
-      "Dice «No sabemos si la nota crédito se creó»: cierre y espere 1 minuto. A los 5 minutos, avise a administración.",
+      "Dice «No sabemos si la nota crédito se creó»: cierre y espere 1 minuto. A los 5 minutos, avise al área que corresponde.",
       "Mientras la DIAN no acepte la nota crédito, la factura **sigue vigente**.",
-      "Si la DIAN la rechaza, la factura **no** quedó anulada. Avise a administración.",
+      "Si la DIAN la rechaza, la factura **no** quedó anulada. Avise al área que corresponde.",
     ],
     nota: "Para devolver solo una parte, no use Anular: use la pestaña **Notas crédito**.",
     terminos: ["nota-credito"],
@@ -182,13 +182,13 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Pulse **Actualizar**. La lista no se actualiza sola.",
       "Empiece por las que dicen **Vencida**.",
       "Si dice **Falta la factura** (consulta posterior al inicio de la app), pulse **Ir a la cola** y facture primero.",
-      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el contador. No la emita aquí.",
+      "Si dice **Hacer en Siigo Nube**, la factura es anterior al inicio: la nota crédito se hace en Siigo con el área que corresponde. No la emita aquí.",
       "En las demás, pulse **Emitir nota crédito**, revise el motivo y confirme.",
     ],
     fallas: [
       "Dice **Es devolución total**: anule la factura desde el **Historial**.",
-      "Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise a administración.",
-      "Dice **Rechazada por la DIAN**: avise a administración.",
+      "Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise al área que corresponde.",
+      "Dice **Rechazada por la DIAN**: avise al área que corresponde.",
     ],
     terminos: ["nota-credito", "vencida", "hacer-en-siigo"],
   },
@@ -205,7 +205,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Al terminar, pulse **Cerrar sesión**.",
     ],
     fallas: [
-      "No recuerda la contraseña: pida una temporal a administración. No existe «olvidé mi contraseña».",
+      "No recuerda la contraseña: pida una temporal al área que corresponde. No existe «olvidé mi contraseña».",
       "Dice **Entrada en pausa por seguridad**: espere el tiempo indicado. No siga probando.",
       "La sesión dura 8 horas. Si termina, pulse **Iniciar sesión**. Las facturas ya emitidas no se pierden.",
     ],
@@ -219,7 +219,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Mostrar si Provet y Siigo responden.",
     pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que ambos responden."],
     fallas: [
-      "Provet o Siigo dicen «No responde»: avise al técnico.",
+      "Provet o Siigo dicen «No responde»: avise al área que corresponde.",
       "«DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.",
     ],
   },
@@ -240,7 +240,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fallas: [
       "Sin fecha, en **Producción** nadie puede facturar.",
       "Mover la fecha hacia adelante deja ventas sin emitir fuera de la cola.",
-      "Para fijarla más de 1 día atrás, avise al técnico.",
+      "Para fijarla más de 1 día atrás, avise al área que corresponde.",
     ],
     terminos: ["inicio-app", "anterior-inicio"],
   },
@@ -321,7 +321,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     ],
     fallas: [
       "La cartera del cliente no queda en 0: falta un recibo. Busque las facturas que aún piden **Recibo hecho**.",
-      "Una factura a crédito mal hecha no se anula aquí. La anula la contadora en Siigo Nube.",
+      "Una factura a crédito mal hecha no se anula aquí. La anula el área que corresponde en Siigo Nube.",
       "Para volver atrás: elija **Contado (forma de pago de Provet)** y pulse **Guardar**.",
     ],
     nota: "No elija «Anticipo de clientes» ni «Clientes Extranjero»: van a otras cuentas contables.",
@@ -334,7 +334,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     titulo: "Usuarios",
     estado: "aprobado",
     fiscal: false,
-    paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda al técnico.",
+    paraQue: "Crear cuentas, restablecer contraseñas y desactivar personal sin pedir ayuda al área que corresponde.",
     pasos: [
       "En **Ajustes**, abra **Usuarios**.",
       "Para una persona nueva, pulse **Crear usuario**, escriba su nombre y correo, y elija el rol.",
@@ -345,7 +345,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fallas: [
       "No se puede desactivar la propia cuenta ni a la última persona de Administración: cree otra primero.",
       "Si se perdió la contraseña temporal, pulse **Restablecer contraseña**: la anterior ya no sirve.",
-      "Si nadie de Administración puede entrar, avise al técnico: tiene un respaldo de emergencia.",
+      "Si nadie de Administración puede entrar, avise al área que corresponde: tiene un respaldo de emergencia.",
     ],
     terminos: ["quitar-bloqueo", "editar-nombre", "ocultar-desactivadas"],
   },
@@ -363,7 +363,7 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "facturada", termino: "Facturada", globo: "La consulta ya tiene factura. No hay nada más que hacer.", estado: "aprobado", fiscal: false },
   { id: "sin-confirmar", termino: "Resultado sin confirmar", globo: "No sabemos si la factura quedó creada. No la repita; la app lo revisa sola.", estado: "aprobado", fiscal: false },
   { id: "sin-verificar", termino: "Sin verificar", globo: "La app no pudo revisar esta fila. Espere o recargue la página.", estado: "aprobado", fiscal: false },
-  { id: "rechazada-dian", termino: "Rechazada por la DIAN", globo: "La DIAN no aceptó el documento. No lo emita de nuevo aquí; avise a administración.", estado: "aprobado", fiscal: true },
+  { id: "rechazada-dian", termino: "Rechazada por la DIAN", globo: "La DIAN no aceptó el documento. No lo emita de nuevo aquí; avise al área que corresponde.", estado: "aprobado", fiscal: true },
   { id: "estado-dian", termino: "Estado en la DIAN", globo: "Dice si la DIAN ya aceptó el documento. Solo una factura **Aceptada** vale.", estado: "aprobado", fiscal: true },
   { id: "aceptada", termino: "Aceptada", globo: "La DIAN la aceptó. Es válida.", estado: "aprobado", fiscal: true },
   { id: "esperando-respuesta", termino: "Esperando respuesta", globo: "La DIAN aún no contesta. La app vuelve a preguntar sola.", estado: "aprobado", fiscal: true },
@@ -381,7 +381,7 @@ export const GLOSARIO: AyudaTermino[] = [
   // P4/A2 — aprobados por Jean el 2026-11-16 (docs/ayuda/GUIA_CREDITO.md).
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Cambia la insignia a «Recibo hecho» y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
-  { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise a administración.", estado: "aprobado", fiscal: true },
+  { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise al área que corresponde.", estado: "aprobado", fiscal: true },
   // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16.
   { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
   { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
@@ -395,7 +395,7 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "quitar-bloqueo", termino: "Quitar bloqueo", globo: "Tras 5 claves malas la cuenta se bloquea 15 minutos y se libera sola. Este botón la libera ya; si nadie entra desde ese computador, espere los 15 minutos.", estado: "aprobado", fiscal: false },
   { id: "editar-nombre", termino: "Editar nombre", globo: "Cambia solo el nombre que se ve en pantalla, no el correo. La persona lo ve nuevo al volver a entrar.", estado: "aprobado", fiscal: false },
   { id: "ocultar-desactivadas", termino: "Ocultar desactivadas", globo: "Esconde las cuentas desactivadas para ver solo al personal activo. Desmárquela para verlas y reactivarlas.", estado: "aprobado", fiscal: false },
-  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el contador; no la emita aquí.", estado: "aprobado", fiscal: true },
+  { id: "hacer-en-siigo", termino: "Hacer en Siigo Nube", globo: "La factura es anterior al inicio de la app: se hizo en Siigo Nube. La nota crédito se hace allí con el área que corresponde; no la emita aquí.", estado: "aprobado", fiscal: true },
 ];
 
 // ── Consulta (todo lo que la interfaz muestra pasa por aquí: los «porRevisar» nunca salen) ──────────────────────

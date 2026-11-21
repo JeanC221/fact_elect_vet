@@ -61,13 +61,13 @@ describe("buildCreditNoteQueue — states", () => {
     expect(u.state).toBe("unknown");
     expect(u.message).toMatch(/timeout Siigo/);
     // M-28: recepción no ve el panel; se le manda a administración.
-    expect(u.message).toMatch(/avise a administración \(Ajustes → Emisiones bloqueadas\)/);
+    expect(u.message).toMatch(/avise al área que corresponde \(Ajustes → Emisiones bloqueadas\)/);
     expect(u.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
   });
 
   it("M-28 — in_progress also points to administración, not to a panel recepción cannot open", () => {
     const m = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "pending", lastError: null }] })).message;
-    expect(m).toMatch(/avise a administración \(Ajustes → Emisiones bloqueadas\)/);
+    expect(m).toMatch(/avise al área que corresponde \(Ajustes → Emisiones bloqueadas\)/);
     expect(m).not.toMatch(/revise el panel/);
   });
 

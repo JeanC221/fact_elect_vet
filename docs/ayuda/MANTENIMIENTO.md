@@ -20,13 +20,13 @@ Regla: la ayuda se edita **en el mismo PR** que el cambio de la app que la desac
 | Catálogo: botones, «Código de respaldo», «Guardar» | Pantalla «catalogo» y glosario | Parcial |
 | Un panel de administración nuevo o renombrado (`settings/tools/page.tsx`; el menú: `mappers/settingsNav.ts`) | Pantalla «paneles» | Parcial |
 | Duración de sesión (8 h, `sessionCookies.ts`), 10 caracteres de contraseña, pausa de login | Pantalla «entrar» | No |
-| Quién ve qué (`proxy.ts`, `routeAuthz.ts`) | Cualquier texto que diga «avise a administración» | No |
+| Quién ve qué (`proxy.ts`, `routeAuthz.ts`) | Cualquier texto que diga «avise al área que corresponde» | No |
 | Se decide pagos/formas de pago (C1/C2) | Escribir la pantalla «pagos» y pasarla a `"aprobado"` | `pendientesDeRevision()` la lista |
 | Pantalla nueva | Entrada en `PANTALLAS`, `<AyudaBoton pantalla="id" />` en su cabecera y fila en esta tabla | Sí (cada pantalla debe tener su botón montado) |
 
 ## Estados de un texto
 
-- `"aprobado"`: se muestra. Lo aprueba **solo Jean** (no hace falta contadora: son explicaciones de uso).
+- `"aprobado"`: se muestra. Lo aprueba **solo Jean** (no hace falta contaduría: son explicaciones de uso).
 - `"porRevisar"`: **no se renderiza** (panel y `/ayuda` dicen «Texto en revisión»; el globo «?» desaparece). Usarlo si un cambio de la app deja un texto dudoso mientras se corrige.
 - `pendienteMotivo`: la decisión sigue abierta (hoy, pagos): se muestra «Ayuda pendiente».
 - `fiscal: true`: marca los textos que antes llevaban ⚑ (solo informativo, para saber cuáles tocar con más cuidado).

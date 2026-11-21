@@ -32,7 +32,7 @@ describe("settingsMenuFor", () => {
     for (const id of ADMIN_SECTION_IDS) expect(ids(m)).not.toContain(id);
     expect(m.groups.map((g) => g.label)).toEqual(["General", "Mi cuenta"]);
     expect(m.note).toBe(RECEPTION_ADMIN_NOTE);
-    expect(RECEPTION_ADMIN_NOTE).toBe("Credenciales, catálogo y usuarios: solo el administrador.");
+    expect(RECEPTION_ADMIN_NOTE).toBe("Credenciales, catálogo y usuarios: solo administración.");
   });
 
   it("an unknown or missing role is treated as reception (fail closed)", () => {

@@ -21,7 +21,7 @@ const TAB = (activa: boolean) =>
 /**
  * /ayuda — guía de recepción y guía de administración (misma fuente que los paneles: src/content/ayuda.ts).
  * Server component sin estado: la guía activa viaja en `?guia=admin`. Lo ve cualquiera con sesión (el proxy ya lo exige;
- * recepción solo ve avisos «avise a administración»).
+ * recepción solo ve avisos «avise al área que corresponde»).
  */
 export default async function AyudaPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const guia: Audiencia = (await searchParams).guia === "admin" ? "admin" : "recepcion";

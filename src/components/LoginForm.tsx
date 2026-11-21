@@ -47,7 +47,7 @@ function noticeFor(res: LoginActionResult & { error: string }): Notice {
       icon: "clock",
       title: "Entrada en pausa por seguridad",
       text: res.error,
-      hint: "Si no recuerda la contraseña, pídale al administrador una temporal en vez de seguir probando.",
+      hint: "Si no recuerda la contraseña, pídale al área que corresponde una temporal en vez de seguir probando.",
     };
   }
   const wrongCredentials = res.error === authErrorToSpanish("invalid_credentials");
@@ -56,7 +56,7 @@ function noticeFor(res: LoginActionResult & { error: string }): Notice {
     icon: "stop",
     title: "No pudo entrar",
     text: res.error,
-    hint: wrongCredentials ? "¿Olvidó la contraseña? Pídale al administrador una contraseña temporal." : undefined,
+    hint: wrongCredentials ? "¿Olvidó la contraseña? Pídale al área que corresponde una contraseña temporal." : undefined,
   };
 }
 

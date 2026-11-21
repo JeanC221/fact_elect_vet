@@ -77,7 +77,7 @@ export default async function ProfilePage() {
               <Link href={PASSWORD_CHANGE_PATH} className="font-semibold text-clinical-blue underline">
                 Cambie su contraseña
               </Link>
-              : se cierran todas las demás. Si perdió un equipo, avise al administrador.
+              : se cierran todas las demás. Si perdió un equipo, avise al área que corresponde.
             </p>
           </div>
         </section>

@@ -163,7 +163,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   invalid_total_payments: {
     message:
-      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise al administrador; no hay nada que corregir en los pagos.",
+      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise al área que corresponde; no hay nada que corregir en los pagos.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -224,7 +224,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     retryable: false,
   },
   invalid_payload: {
-    message: "El formato de los datos enviados no es válido. Contacte soporte técnico si persiste.",
+    message: "El formato de los datos enviados no es válido. Contacte al área que corresponde si persiste.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -402,7 +402,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   invalid_partner_id: {
     // 10.5. SIIGO_PARTNER_ID is not a valid Partner-Id header (3–100 alphanumerics).
     message:
-      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise al administrador para corregir SIIGO_PARTNER_ID. No se envió nada a Siigo.",
+      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise al área que corresponde para corregir SIIGO_PARTNER_ID. No se envió nada a Siigo.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -410,7 +410,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   header_required: {
     // Siigo rejected the request for a missing required header (e.g. Partner-Id).
     message:
-      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise al administrador; reintentar no lo soluciona.",
+      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise al área que corresponde; reintentar no lo soluciona.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -418,7 +418,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   siigo_base_url_conflict: {
     // 10.2. SIIGO_API_BASE_URL and SIIGO_BASE_URL differ: refused before any request.
     message:
-      "La configuración de la URL de Siigo es contradictoria (SIIGO_API_BASE_URL y SIIGO_BASE_URL difieren). Avise al administrador. No se envió nada a Siigo.",
+      "La configuración de la URL de Siigo es contradictoria (SIIGO_API_BASE_URL y SIIGO_BASE_URL difieren). Avise al área que corresponde. No se envió nada a Siigo.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -426,7 +426,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   catalog_truncated: {
     // 10.18. Catalog paging hit the page cap; the sync is incomplete and is not saved.
     message:
-      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise al administrador.",
+      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise al área que corresponde.",
     severity: "error",
     quickAction: "none",
     retryable: false,
