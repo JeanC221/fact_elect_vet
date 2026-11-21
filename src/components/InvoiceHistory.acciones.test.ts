@@ -164,4 +164,33 @@ describe("InvoiceHistory — recibo de abono en la fila (botones junto al ojo)",
     expect(writeText).toHaveBeenCalledWith("FV-1");
     expect(btns("1")[0]).toBe("Copiado");
   });
+  it("sin permiso de portapapeles lo dice, no falla en silencio", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => { throw new Error("denied"); }) }, configurable: true });
+    render([credit("1")], { onConfirmReceipt: async () => true });
+    await act(async () => { [...row("1").querySelectorAll("button")].find((b) => b.textContent === "Copiar número")!.click(); });
+    expect(btns("1")[0]).toBe("No se pudo copiar");
+  });
+});
+
+describe("InvoiceHistory — «Anular» apagado: una línea y el detalle al pasar el cursor", () => {
+  it("a crédito: texto corto visible y el texto completo en el título", () => {
+    render([entry("F", { documentKind: "invoice", paymentMode: "credito" })]);
+    const note = host.querySelector('[data-testid="annul-blocked-note"]')!;
+    expect(note.textContent).toBe("A crédito: anúlela en Siigo Nube con la contadora.");
+    expect(note.getAttribute("title")).toContain("tiene (o tendrá) un recibo de abono en Siigo");
+  });
+  it("forma de pago sin confirmar: texto corto propio", () => {
+    render([entry("F", { documentKind: "invoice" })]);
+    expect(host.querySelector('[data-testid="annul-blocked-note"]')!.textContent).toBe("Forma de pago sin confirmar: anúlela en Siigo Nube con la contadora.");
+  });
+});
+
+describe("InvoiceHistory — celular (tarjetas): el recibo pendiente se ve", () => {
+  it("la tarjeta de una factura a crédito aceptada sin recibo trae la línea de pendiente (sin botones de recibo)", () => {
+    (window as unknown as { matchMedia: unknown }).matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+    act(() => root.unmount()); root = createRoot(host);
+    render([entry("1", { documentKind: "invoice", paymentMode: "credito", invoiceNumber: "FV-1" })]);
+    expect(host.textContent).toContain("Recibo de abono pendiente · FV-1");
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Recibo hecho");
+  });
 });

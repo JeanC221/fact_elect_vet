@@ -389,7 +389,7 @@ export function InvoiceHistory({
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
                   <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, r.paymentMethod, formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
-                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} /></div>
+                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} now={now ?? new Date()} receiptNote={receiptStateNote(r)} /></div>
                   {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
                   <div className="-ml-1 flex items-center gap-1">
                     <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
@@ -477,7 +477,7 @@ export function InvoiceHistory({
                           ? <ReceiptRowActions invoiceNumber={r.invoiceNumber ?? r.invoiceId} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
                           : <div className="flex items-center justify-end gap-1">{buttons}</div>;
                       })()}
-                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[260px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note">{creditBlock.annul}</p>}
+                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
                     </td>
                   </tr>,
                   reasonOpen && (

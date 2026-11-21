@@ -10,6 +10,7 @@ describe("creditModeView (P4/A2 · T9)", () => {
   it("crédito: etiqueta y textos de anular y de nota crédito, en español", () => {
     const b = creditModeBlockView("credito");
     expect(b?.label).toBe("Factura a crédito");
+    expect(b?.annulShort).toBe("A crédito: anúlela en Siigo Nube con la contadora.");
     expect(b?.annul).toContain("se emitió a crédito");
     expect(b?.annul).toContain("Anúlela en Siigo Nube con la contadora");
     expect(b?.creditNote).toContain("Siigo Nube");
@@ -18,6 +19,7 @@ describe("creditModeView (P4/A2 · T9)", () => {
   it.each([undefined, null])("modo desconocido (%s): bloquea y manda a Siigo Nube", (mode) => {
     const b = creditModeBlockView(mode);
     expect(b?.label).toBe("Forma de pago sin confirmar");
+    expect(b?.annulShort).toBe("Forma de pago sin confirmar: anúlela en Siigo Nube con la contadora.");
     expect(b?.annul).toContain("No se pudo confirmar cómo se emitió");
     expect(b?.annul).toContain("Siigo Nube");
   });

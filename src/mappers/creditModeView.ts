@@ -15,18 +15,22 @@ export interface CreditModeBlockView {
   label: string;
   /** Why «Anular» is off (the 409 text of plan §5, without «No se envió nada»). */
   annul: string;
+  /** The same reason in one line, for the row; `annul` goes in its title. */
+  annulShort: string;
   /** Why «Emitir nota crédito» is off. */
   creditNote: string;
 }
 
 const CREDIT: CreditModeBlockView = {
   label: "Factura a crédito",
+  annulShort: "A crédito: anúlela en Siigo Nube con la contadora.",
   annul: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con la contadora.",
   creditNote: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. La nota crédito se hace en Siigo Nube con la contadora.",
 };
 
 const UNKNOWN: CreditModeBlockView = {
   label: "Forma de pago sin confirmar",
+  annulShort: "Forma de pago sin confirmar: anúlela en Siigo Nube con la contadora.",
   annul: "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con la contadora, o pida al administrador reparar el historial.",
   creditNote: "No se pudo confirmar cómo se emitió esta factura. Haga la nota crédito en Siigo Nube con la contadora, o pida al administrador reparar el historial.",
 };
@@ -40,6 +44,7 @@ export function creditModeBlockView(mode: InvoicePaymentMode | null | undefined)
 /** Sin enlace a Siigo Nube (Jean, 2026-11-21): la API no entrega el número para abrir una factura (`EVIDENCIA_APIS.md` §1.21), así que el enlace solo llevaba al inicio. */
 export const COPY_NUMBER_LABEL = "Copiar número";
 export const COPIED_LABEL = "Copiado";
+export const COPY_FAILED_LABEL = "No se pudo copiar";
 
 /**
  * The persistent reminder under a credit invoice (plan §6, `AUDIT_REPORT.md` §20.10). With `data` (Plan O · O8, mockup R-02)

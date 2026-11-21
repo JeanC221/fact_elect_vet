@@ -45,6 +45,7 @@ import {
 } from "@/services/errorTranslator";
 import { saveBlob } from "@/services/browserDownload";
 import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/apiClient";
+import { downloadFailureHint } from "@/mappers/downloadFailure";
 import { annulmentToastTone } from "@/components/toastTones";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
@@ -406,7 +407,7 @@ export default function HomePage() {
       showToast(`${format.toUpperCase()} de la ${isCreditNote ? "nota crédito" : "factura"} ${readableName} descargado con éxito.`, "ok");
     } catch {
       // M-33: the translator's «No se pudo emitir la factura…» is about emitting, not downloading: say what failed.
-      showToast(`No se pudo descargar el ${format.toUpperCase()} de ${readableName}.`, "err", "Intente de nuevo en un minuto.");
+      showToast(`No se pudo descargar el ${format.toUpperCase()} de ${readableName}.`, "err", downloadFailureHint(entry?.status, format));
     } finally {
       setBusyDownload(null);
     }
