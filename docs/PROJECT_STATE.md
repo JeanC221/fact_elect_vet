@@ -2200,7 +2200,13 @@ Siigo/Provet reales.
 - **`wc -l` antes → después:** `InvoiceHistory.tsx` 533 → 532 · `InvoiceSnapshotDrawer.tsx` 89 → 89.
 - **Evidence gate:** no aplica (no es guard de emisión; solo presentación).
 
+### Resolved — Plan NP
+Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md` (pestaña «Notas crédito» según la forma de pago), **aprobado por Jean el 2026-11-21** («sí a todo lo recomendado»). Tareas NP0…NP7 en §13, estado en §14.
+- **NP0 ✅ (2026-11-21)** — Plan registrado: hallazgos H1–H6 verificados en el código y H7–H9 nuevos (§9), decisiones 1–8 de Jean (§10), evidence gate de «Ya la hice en Siigo» en filas a crédito (§11), tamaños (§12), tabla de microtareas con modelo, skill y `/code-review` (§13). Prefijo NP añadido a `.claude/skills/subtarea/SKILL.md` (plan, orden, modelo Opus para NP1/NP2, sin SQL, textos `porRevisar`, reglas que no se negocian). Solo documentación. Gates: `tsc`, `vitest` 7037 ✔, `next build`. Siguiente: NP1 (Opus).
+
 ## Last Update
+### Plan NP (notas crédito según contado/crédito): NP0 ✅ (2026-11-21)
+- Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md` aprobado por Jean y registrado en `/subtarea` (prefijo NP). Detalle en `### Resolved — Plan NP`. Sin código ni SQL. Gates: `tsc`, `vitest` 7037 ✔, `next build`. Siguiente: `/subtarea NP1` (Opus).
 ### Textos: las áreas, no las personas («contaduría», «administración») ✅ (2026-11-21)
 - Por pedido de Jean: los textos de la app y de la ayuda dejan de nombrar a la persona. «con la contadora» / «con el contador» → **«con contaduría»**; «avise / pida / pídale / contacte al administrador» → **«a administración»**; «Detalle para el administrador» → «Detalle para administración». 30 archivos de `src/`, `docs/ayuda/` y `GUIA_NOTAS_CREDITO.html`, con sus tests.
 - **Incluye textos ya «aprobados»** de la ayuda (`ayuda.ts`: pantalla notas, factura a crédito y término «Hacer en Siigo Nube»; `TEXTOS.md`): solo cambió el sujeto, no el sentido.
