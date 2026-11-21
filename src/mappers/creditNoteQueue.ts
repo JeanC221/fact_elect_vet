@@ -14,6 +14,7 @@ import {
 } from "@/mappers/creditNoteOriginal";
 import { analyzeProvetCreditNote, type PartialCreditLine } from "@/mappers/partialCreditNote";
 import { findFullReversalOfInvoice } from "@/mappers/creditNoteReversal";
+import { parseFinalizedAt } from "@/mappers/billingCutoff";
 
 /**
  * C-19 — the credit-note queue: every Provet credit note that still needs a
@@ -65,6 +66,10 @@ export interface CreditNoteQueueItem {
   suggestedReason: number | null;
   /** The credit note's own date as Provet reports it, verbatim. */
   detectedAt: string | null;
+  /** #5 — the original invoice's `invoice_date` as an ISO instant; `null` when unresolved or unreadable. Display only. */
+  originalDate?: string | null;
+  /** «Ya la hice en Siigo»: a person marked this `outside_app` row. It stays in the response (to undo it) but is no longer pending. */
+  outsideMarked?: boolean;
   /** Business days since `detectedAt`; `null` when the date is unknown. */
   businessDaysPending: number | null;
   alert: CreditNoteAlert;
@@ -99,6 +104,12 @@ export interface CreditNoteQueueInput {
   billingStart?: Date | null;
   /** Business days after which a pending credit note turns `overdue`. */
   alertBusinessDays: number;
+  /**
+   * #2 — Provet credit-note ids a person marked «Ya la hice en Siigo». It only flags `outside_app` rows (the ones the
+   * app can never emit) as `outsideMarked`; on any other state a mark is ignored, so it can never touch something the
+   * app should handle.
+   */
+  outsideMarkedIds?: readonly string[];
 }
 
 export { businessDaysElapsed };
@@ -129,6 +140,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
   const claimByNc = new Map(input.creditNoteClaims.map((c) => [c.provetCreditNoteId, c]));
   const invoiceClaimByKey = new Map(input.invoiceClaims.map((c) => [c.consultationId, c]));
   const byId = indexInvoicesById(input.invoices);
+  const outsideMarked = new Set(input.outsideMarkedIds ?? []);
   const items: CreditNoteQueueItem[] = [];
 
   for (const creditNote of input.invoices) {
@@ -160,6 +172,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       lines: [] as PartialCreditLine[],
       suggestedReason: null as number | null,
       detectedAt,
+      originalDate: resolved ? parseFinalizedAt((resolved.original as unknown as Record<string, unknown>).invoice_date) : null,
       businessDaysPending,
       alert: (businessDaysPending === null || businessDaysPending >= input.alertBusinessDays ? "overdue" : "pending") as CreditNoteAlert,
     };
@@ -188,8 +201,9 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (!invoiceClaim) {
-      if (isInvoicedBeforeAppStart([resolved.original], input.billingStart)) push("outside_app", outsideAppMessage(resolved));
-      else push("needs_invoice", `Facture primero ${originLabel(resolved)}.`);
+      if (isInvoicedBeforeAppStart([resolved.original], input.billingStart)) {
+        push("outside_app", outsideAppMessage(resolved), outsideMarked.has(provetCreditNoteId) ? { outsideMarked: true } : {});
+      } else push("needs_invoice", `Facture primero ${originLabel(resolved)}.`);
       continue;
     }
     if (invoiceClaim.status !== "emitted") {
@@ -212,6 +226,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
   }
 
   return items.sort((a, b) => {
+    if (Boolean(a.outsideMarked) !== Boolean(b.outsideMarked)) return a.outsideMarked ? 1 : -1;
     if (a.alert !== b.alert) return a.alert === "overdue" ? -1 : 1;
     const ta = a.detectedAt ? Date.parse(a.detectedAt) : -Infinity;
     const tb = b.detectedAt ? Date.parse(b.detectedAt) : -Infinity;

@@ -1,13 +1,14 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import { CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
-import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
-import { alertLabel, creditNoteStatePresentation, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
-import { formatCOP } from "@/mappers/consultationQueue";
-import { CreditNoteOriginCell } from "@/components/CreditNoteOriginCell";
+import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
+import { creditNoteAmount, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
 import type { CreditModeBlockView } from "@/mappers/creditModeView";
+import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
+import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
+import { useNow } from "@/hooks/useNow";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -50,38 +51,29 @@ interface Props {
   onGoToInvoice?: (item: CreditNoteQueueItem) => void;
   /** «Falta la factura»: takes the user to the queue. */
   onGoToQueue?: () => void;
+  /** #2 — «Ya la hice en Siigo» on a row the app can never emit; absent = the button is not offered. */
+  onMarkOutside?: (item: CreditNoteQueueItem) => void;
+  /** #2 — «Deshacer» on a row marked «Ya la hice en Siigo»; `unmarkingId` = the one being undone. */
+  onUnmarkOutside?: (item: CreditNoteQueueItem) => void;
+  unmarkingId?: string | null;
+  /** #9 — when the list was last read from the server (ms); drives «Actualizado hace X». */
+  loadedAt?: number | null;
 }
 
 const COLUMNS = 7;
 const TH = TH_CLASS;
-const TD = "px-2.5 py-1.5 align-middle";
 /** T16 (R-07): bajo 1024 px «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan como nota bajo «Devolución». */
 const LG_ONLY = "hidden lg:table-cell";
+const CHIP_TONE: Record<SummaryTone, BadgeTone> = { danger: "err", ok: "ok", warn: "warn", neutral: "neutral" };
 
-const STATE_TONE: Record<ReturnType<typeof creditNoteStatePresentation>["tone"], BadgeTone> = { ok: "ok", warning: "warn", danger: "err", neutral: "neutral" };
-const ICON = "h-3 w-3";
+// Re-exported: the tests and the page import them from here.
+export { creditNoteAmount, creditNoteBadgeTone };
 
-function stateIcon(tone: BadgeTone): ReactNode {
-  if (tone === "ok") return <CheckCircle2 className={ICON} aria-hidden="true" />;
-  if (tone === "err") return <OctagonAlert className={ICON} aria-hidden="true" />;
-  if (tone === "warn") return <AlertTriangle className={ICON} aria-hidden="true" />;
-  return <Info className={ICON} aria-hidden="true" />;
-}
-
-/** Tone of the «Estado» badge: a full reversal is not a problem, it is a pointer to «Anular» (H-11). */
-export function creditNoteBadgeTone(item: Pick<CreditNoteQueueItem, "state">): BadgeTone {
-  if (item.state === "full_reversal") return "info";
-  return STATE_TONE[creditNoteStatePresentation(item.state).tone];
-}
-
-/** «− $ 35.000» (the value the credit note takes off the invoice). */
-export function creditNoteAmount(totalCents: number | null): string | null {
-  return totalCents === null ? null : `− ${formatCOP(totalCents / 100).replace("$", "$ ")}`;
-}
-
-export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue }: Props) {
-  const items = data?.items ?? [];
-  const overdue = data?.meta.overdue ?? 0;
+export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null }: Props) {
+  const all = data?.items ?? [];
+  const items = all.filter((i) => !i.outsideMarked);
+  const marked = all.filter((i) => i.outsideMarked);
+  const now = useNow();
   const threshold = data?.meta.alertBusinessDays ?? 3;
   const initialLoading = isLoading && data === null && !loadError;
   const empty = !loadError && data !== null && items.length === 0;
@@ -90,13 +82,9 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex shrink-0 items-center gap-3 border-b border-grid-line px-4 py-2.5">
         <h2 className="text-sm font-semibold text-slate-text">Notas crédito pendientes</h2>
-        {items.length > 0 && (
-          <span className="text-[13px] text-muted">
-            {items.length} por emitir
-            {overdue > 0 && <> · <b className="font-semibold text-status-rejected-text">{overdue} vencida{overdue === 1 ? "" : "s"}</b></>}
-          </span>
-        )}
+        {creditNoteQueueSummary(all).map((chip) => <Badge key={chip.key} tone={CHIP_TONE[chip.tone]}>{chip.label}</Badge>)}
         <span className="flex-1" />
+        {loadedAt !== null && !loadError && <span className="text-xs text-muted">{refreshAgeLabel(loadedAt, now)}</span>}
         <AyudaBoton pantalla="notas" />
         <Button variant="secondary" size="sm" className="max-lg:h-9" onClick={onRefresh} disabled={isLoading} aria-label="Actualizar notas crédito pendientes">
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar
@@ -153,54 +141,15 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
               <TableSkeleton rows={4} columns={COLUMNS} label="Consultando notas crédito…" />
             ) : (
               <tbody>
-                {items.map((item) => {
-                  const p = creditNoteStatePresentation(item.state);
-                  const ctx = context?.(item) ?? {};
-                  // P4/A2 · T9 — a «ready» credit note whose invoice is on credit / unknown mode is not issued from the app.
-                  const block = p.actionable ? ctx.creditBlock ?? null : null;
-                  const tone: BadgeTone = block ? "warn" : creditNoteBadgeTone(item);
-                  const amount = creditNoteAmount(item.totalCents);
-                  const clientPatient = [ctx.client, ctx.patient].filter(Boolean).join(" · ");
-                  return (
-                    <tr key={item.provetCreditNoteId} className="border-b border-grid-line hover:bg-cool-grey">
-                      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}
-                        <span className="mt-0.5 block max-w-[230px] whitespace-normal text-xs font-normal text-muted lg:hidden">
-                          <CreditNoteOriginCell item={item} siigoNumber={ctx.invoiceNumber} />{clientPatient && <> · {clientPatient}</>}
-                        </span>
-                      </td>
-                      <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
-                        <CreditNoteOriginCell item={item} siigoNumber={ctx.invoiceNumber} />
-                      </td>
-                      <td className={`${TD} ${LG_ONLY} text-slate-text`}>
-                        {clientPatient ? clientPatient : <span className="text-muted">—</span>}
-                      </td>
-                      <td className={`${TD} whitespace-nowrap text-right tabular-nums text-slate-text`}>{amount ?? <span className="text-muted">—</span>}</td>
-                      <td className={`${TD} max-lg:max-w-[150px] lg:whitespace-nowrap`}>
-                        <Badge tone={item.alert === "overdue" ? "err" : "neutral"} icon={<Clock className={ICON} aria-hidden="true" />}>
-                          {alertLabel(item, threshold)}
-                        </Badge>
-                      </td>
-                      <td className={`${TD} min-w-[180px] max-w-[200px] lg:max-w-[22rem]`}>
-                        <Badge tone={tone} icon={stateIcon(tone)}>{block ? block.label : p.label}</Badge>
-                        {block ? <span className="mt-0.5 block whitespace-normal text-xs text-muted">{block.creditNote}</span> : item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
-                      </td>
-                      <td className={`${TD} whitespace-nowrap text-right`}>
-                        {p.actionable ? (
-                          <Button variant="primary" size="sm" className="max-lg:h-9" disabled={block !== null} onClick={() => onEmit(item)}>Emitir nota crédito</Button>
-                        ) : item.state === "full_reversal" && onGoToInvoice ? (
-                          <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{ctx.invoiceNumber ? `Ir a ${ctx.invoiceNumber}` : "Ir a la factura"}</Button>
-                        ) : item.state === "needs_invoice" && onGoToQueue ? (
-                          <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={onGoToQueue}>Ir a la cola</Button>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {items.map((item) => (
+                  <CreditNoteQueueRow key={item.provetCreditNoteId} item={item} threshold={threshold} now={new Date(now)} ctx={context?.(item) ?? {}} onEmit={onEmit} onGoToInvoice={onGoToInvoice} onGoToQueue={onGoToQueue} onMarkOutside={onMarkOutside} />
+                ))}
               </tbody>
             )}
           </table>
         </div>
       )}
+      <CreditNoteMarkedList items={marked} ctx={(i) => context?.(i) ?? {}} onUnmark={onUnmarkOutside} busyId={unmarkingId} />
       {isLoading && data !== null && <span className="sr-only" role="status"><Loader2 aria-hidden="true" /> Actualizando…</span>}
     </section>
   );

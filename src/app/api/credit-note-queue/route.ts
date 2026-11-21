@@ -5,6 +5,7 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
 import { readBillingStart } from "@/services/billingStartStore";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
+import { listOutsideMarkedIds } from "@/services/creditNoteOutsideMarks";
 import { alertBusinessDays, buildCreditNoteQueue, creditNoteToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { creditNoteInScope, indexInvoicesById, missingOriginalIds, originalInvoiceIdOf } from "@/mappers/creditNoteOriginal";
 import { fetchInvoicesByIdOneByOne } from "@/services/provetInvoiceDetail";
@@ -51,6 +52,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   let invoiceClaims: InvoiceClaimLookup[];
   let creditNoteClaims: CreditNoteClaimLookup[];
   let billingStart: Date | null;
+  let outsideMarkedIds: string[];
   try {
     const result = await getPool().query<{ consultation_id: string; status: string; invoice_id: string | null }>(
       "SELECT consultation_id, status, invoice_id FROM invoice_claims",
@@ -65,8 +67,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // NC2 — an unreadable start throws (→ 503 below): never read as "no start saved".
     const { billingStartAt } = await readBillingStart();
     billingStart = billingStartAt === null ? null : new Date(billingStartAt);
+    // «Ya la hice en Siigo»: an unreadable table is a 503 below, never read as «no marks» (that would re-list them).
+    outsideMarkedIds = await listOutsideMarkedIds();
   } catch (err) {
-    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos (notas crédito o fecha de inicio de la app) para armar la cola de notas crédito. Reintente.");
+    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos (notas crédito, devoluciones marcadas como hechas en Siigo o fecha de inicio de la app) para armar la cola de notas crédito. Reintente.");
   }
 
   try {
@@ -107,10 +111,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       windowStart,
       billingStart,
       alertBusinessDays: threshold,
+      outsideMarkedIds,
     });
     return NextResponse.json({
       items,
-      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue").length },
+      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue" && !i.outsideMarked).length },
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
