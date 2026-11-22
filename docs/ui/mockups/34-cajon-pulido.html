@@ -123,6 +123,12 @@ table.it .n{text-align:right;white-space:nowrap}
 .sum .chev{margin-left:auto;color:var(--p-blue);font-size:12px;font-weight:600;white-space:nowrap}
 .sum.er{border-color:var(--er-br);background:#FFF7F8}
 .cust-body[hidden]{display:none}
+.stk{display:flex;flex-direction:column;gap:6px}
+.stk-r{display:flex;flex-direction:column;gap:1px;padding:6px 8px;border-radius:4px;background:var(--p-white);border:1px solid var(--p-grid)}
+.stk-r.use{background:#FFF8DC;border-color:var(--wa-br)}
+.stk-l{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--p-muted)}
+.stk-v{font-size:13px;overflow-wrap:anywhere;word-break:break-word}
+.stk-r.use .stk-v{font-weight:700}
 .box.in{height:auto;display:flex;align-items:stretch;overflow:visible;white-space:normal;padding:9px 10px}
 .pill.in{height:auto;display:inline-flex;overflow:visible;white-space:nowrap;padding:1px 6px}
 .box>.pill{align-self:flex-start}
@@ -223,10 +229,12 @@ const S={
   why:'<p><b>Con un campo en rojo se abre solo</b> y el chip dice ✗ Dirección. «Corregir…» del pie también lo abre. El botón sigue apagado hasta corregirlo.</p>',
   body:()=>custNew(true)+pay+foldClosed(6)+tot('$ 212.800'),foot:()=>foot('Crear cliente y emitir','dirección del cliente')},
  b:{inv:'11260011766',sub:'SONIA PERALTA BETANCOURT · NUCITA PERALTA · 2026-11-22',
-  why:'<p><b>Correo largo:</b> la columna parte la línea (<code>overflow-wrap:anywhere</code>); ya no aparece barra de scroll horizontal. La nota «solo con su documento» se mantiene.</p>',
+  why:'<p><b>Correo largo:</b> la comparación pasa de tabla de 3 columnas a dos filas apiladas (Provet / Sale en la factura), cada dato a todo el ancho; un correo muy largo parte la línea y no aparece barra de scroll horizontal. Con varios datos distintos (otros campos) se repite el mismo bloque apilado. La nota «solo con su documento» se mantiene.</p>',
   body:()=>`${seg}<div class="box wa"><div class="row"><span class="pill wa">Cliente existente · correo distinto</span></div>
    <dl class="kv"><dt>Documento</dt><dd>CC 1140866741 <span class="lnk">✎</span></dd></dl>
-   <table class="cmp"><tr><th></th><th>Provet</th><th>Sale en la factura</th></tr><tr class="d"><td>Correo</td><td>SONIAPBETANCOURT@HOTMAIL.COM</td><td class="use">soniapbetancourt.facturacion.clinica.veterinaria@hotmail.com</td></tr></table>
+   <div class="stk"><div class="k">Correo</div>
+   <div class="stk-r"><span class="stk-l">Provet</span><span class="stk-v">SONIAPBETANCOURT@HOTMAIL.COM</span></div>
+   <div class="stk-r use"><span class="stk-l">Sale en la factura</span><span class="stk-v">soniapbetancourt.facturacion.clinica.veterinaria@hotmail.com</span></div></div>
    <div class="note">Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa sus datos y su correo.</div></div>`+pay+foldClosed(2)+tot('$ 106.000'),foot:()=>foot('Emitir factura')},
  c:{inv:'11260011764',sub:'DOMINGO ORTIZ ARRIETA · BOSS · 2026-11-18',
   why:'<p><b>Un aviso corto en vez de 20 ítems repetidos dos veces.</b> Los ítems se agrupan por nombre (<code>Medicamento Recetado ×14</code>). El detalle <b>queda cerrado</b> aunque haya ítems sin producto; al abrirlo cada fila lleva su insignia. El botón sigue bloqueado y el pie dice cuántos faltan.</p>',
