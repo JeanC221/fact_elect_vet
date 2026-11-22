@@ -124,6 +124,21 @@ describe("translateSiigoError", () => {
     expect(r.message).toMatch(/corr[ií]jalo|agr[eé]gue|cree/i);
   });
 
+  it("CE6 — un 4xx de cliente (inexistente o inactivo) nombra Siigo Nube y ofrece recargar", () => {
+    for (const code of ["invalid_reference", "parameter_inactive"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "x"));
+      expect(r).toMatchObject({ code, severity: "error", quickAction: "reload", retryable: false });
+      expect(r.message).toMatch(/cliente/i);
+      expect(r.message).toContain("Siigo Nube");
+      expect(r.message).toMatch(/activo/i);
+    }
+  });
+
+  it("CE6 — customer_id_only_disabled muestra el texto del servidor, sin «verifique los datos»", () => {
+    const r = translateSiigoError(new SiigoApiError("customer_id_only_disabled", "Recargue la página."));
+    expect(r).toMatchObject({ code: "customer_id_only_disabled", message: "Recargue la página.", quickAction: "none", retryable: false });
+  });
+
   it("10.19 — requests_limit no promete reintento automático", () => {
     const r = translateSiigoError(new SiigoApiError("requests_limit", "x"));
     expect(r).toMatchObject({ severity: "warning", quickAction: "none", retryable: true });

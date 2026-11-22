@@ -177,9 +177,9 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   invalid_reference: {
     message:
-      "Un código o ID enviado no existe en Siigo (producto, forma de pago, vendedor o tipo de documento). Verifique el mapeo de catálogos en Ajustes.",
+      "Siigo no encontró algo de lo enviado. Si es el cliente: debe existir y estar activo en Siigo Nube; revíselo allá, recargue la cola y vuelva a emitir. Si no, verifique el mapeo de catálogos en Ajustes (producto, forma de pago, vendedor o tipo de documento).",
     severity: "error",
-    quickAction: "none",
+    quickAction: "reload",
     retryable: false,
   },
   invalid_date: {
@@ -198,9 +198,9 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   parameter_inactive: {
     message:
-      "El parámetro enviado (forma de pago, vendedor, etc.) está inactivo en Siigo Nube. Actívelo o use otro.",
+      "Algo de lo enviado está inactivo en Siigo Nube (forma de pago, vendedor o el cliente, que debe estar activo). Actívelo allá, recargue la cola y vuelva a emitir, o use otro.",
     severity: "error",
-    quickAction: "none",
+    quickAction: "reload",
     retryable: false,
   },
   customer_settings: {
@@ -244,9 +244,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     retryable: false,
   },
   unhandled_error: {
-    // The server now reconciles this against Siigo before surfacing it, so by
-    // the time the staff member sees it the document has been confirmed absent
-    // and a retry has already failed too.
+    // The server reconciles this against Siigo first: the document is confirmed absent and a retry failed too.
     message:
       "Siigo falló de forma inesperada y, tras verificar, la factura no llegó a generarse. " +
       "Intente nuevamente en unos minutos; si persiste, contacte a soporteapi@siigo.com.",
@@ -546,6 +544,7 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // to do exactly the wrong thing when the consultation is already invoiced.
     if (
       error.code === "consultation_already_claimed" ||
+      error.code === "customer_id_only_disabled" || // CE6 — «recargue»: the drawer rebuilds the full body
       // F-03 — the document exists (2xx, unreadable body): the server names its id and says not to re-emit.
       error.code === "emission_created_unreadable" ||
       error.code === "annulment_created_unreadable" ||

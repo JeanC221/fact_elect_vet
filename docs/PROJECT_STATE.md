@@ -2394,7 +2394,21 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
   - Suben: `siigo.ts` 423 → 425 (bajo los 458 de referencia del plan), `invoiceEmissionClient.ts` 130 → 136.
 - **Siguiente:** CE6 (Sonnet) si no está hecha, luego `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
 
+#### CE6 ✅ (2026-11-22)
+- **Qué:** mensajes humanos cuando Siigo rechaza el cliente o el servidor rechaza la variante (solo texto; sin lógica de emisión).
+  - `invalid_reference` y `parameter_inactive`: el texto nombra al cliente («debe existir y estar activo en Siigo Nube»), pide recargar la cola y volver a emitir; `quickAction` pasa de `none` a `reload`. El texto de catálogos (Ajustes) se conserva como segunda lectura, porque estos códigos también los usa el catálogo y la nota crédito.
+  - `customer_id_only_disabled` (400 del servidor con la bandera apagada, CE2): se muestra el texto del servidor («recargue; el panel enviará los datos completos»), nunca «verifique los datos».
+  - No se inventó el código con el que Siigo rechaza un tercero inexistente: no está medido (clase A′). Los dos códigos de arriba son los documentados para referencia inexistente o inactiva; lo confirma CE8.
+- **Evidence gate:** no hay guard nuevo; solo texto y acción de UI. Blast radius: un texto más largo y un botón «recargar»; no bloquea ni habilita emisiones.
+- **Tests (RED confirmado):** `errorTranslator.test.ts` +2 (cliente en `invalid_reference`/`parameter_inactive`; `customer_id_only_disabled` con texto del servidor).
+- **Gates:** `tsc` ✔, `vitest` 335 archivos / 7302 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** `errorTranslator.ts` 654 → 653.
+- **Siguiente:** `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE6 ✅ (2026-11-22)
+- Si Siigo rechaza el cliente (inexistente o inactivo) o el servidor rechaza la variante con la bandera apagada, el panel dice qué pasó, nombra Siigo Nube y ofrece recargar. Solo textos. Gates: `tsc` ✔, `vitest` 7302 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE4` (**Opus**).
+
 ### Plan CE (cliente existente, solo documento): CE3 ✅ (2026-11-22)
 - Con la bandera encendida y un cliente que Siigo tiene con nombre y correo, el cuerpo que arma el cliente lleva solo la referencia (`src/mappers/customerRef.ts`); en todo otro caso es el de hoy, byte a byte. El cajón todavía no la activa (CE5). Gates: `tsc` ✔, `vitest` 7300 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE6` (Sonnet) y luego `/subtarea CE4` (**Opus**).
 
