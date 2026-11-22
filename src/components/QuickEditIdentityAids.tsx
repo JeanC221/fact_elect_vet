@@ -12,7 +12,7 @@ import { QuickEditFinalConsumer } from "./QuickEditFinalConsumer";
  * party, `EVIDENCIA_APIS.md §1.14`). The notice is informative only: it never disables the button and writes nothing.
  */
 export function QuickEditIdentityAids({ values, onApply, disabled }: { values: QuickEditFormValues; onApply: (patch: Partial<QuickEditFormValues>) => void; disabled?: boolean }) {
-  const state = useSiigoCustomer(values.identificationNumber, values.identificationType === "NIT", !disabled);
+  const { state } = useSiigoCustomer(values.identificationNumber, values.identificationType === "NIT", !disabled);
   const view = customerNoticeView(state, { name: values.name, email: values.email });
   const warn = view?.tone === "warn";
   return (

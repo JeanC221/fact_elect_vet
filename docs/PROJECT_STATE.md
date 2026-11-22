@@ -2270,7 +2270,20 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Pendiente de Jean:** el texto entra como propuesta; su «sí» al copy no se pidió en esta sesión.
 - **Siguiente:** CF4, CF6 (Sonnet, cualquier orden), luego CF5.
 
+
+#### CF4 ✅ (2026-11-22)
+- **Qué:** `useSiigoCustomer` devuelve `{ state, retry }`. `retry()` borra la caché de **ese** documento (`forgetCustomer`) y repite la consulta sin debounce. Lógica pura movida a `src/hooks/siigoCustomerLookup.ts` (43 líneas, nuevo: `readSiigoCustomer`, `forgetCustomer`, `customerKey`); solo se guarda lo que Siigo confirmó (`found`/`not_found`); un fallo, red caída o respuesta ilegible ⇒ `unavailable`, nunca otro estado; `invalid_document` ⇒ `idle`.
+- **Refresco:** sin cambio de contrato: al abrir, al cambiar documento (700 ms) y ahora «Reintentar». Dueño: `useSiigoCustomer.ts`.
+- **Tests:** `siigoCustomerLookup.test.ts` (5; RED confirmado antes: módulo inexistente). Único consumidor actual (`QuickEditIdentityAids.tsx`) adaptado a `{ state }`; CF7 lo retira.
+- **Gates:** `tsc` ✔ · `vitest` 326 archivos / 7160 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `useSiigoCustomer.ts` 66 → 56; `siigoCustomerLookup.ts` 0 → 43.
+- **Evidence gate:** no aplica (no es guard; no bloquea nada).
+- **Siguiente:** CF6 o CF5 (CF5 requiere CF1, CF2, CF4 ✅: ya cumple), luego CF7 (Opus).
+
 ## Last Update
+### Plan CF (cajón Facturar): CF4 ✅ (2026-11-22)
+- `useSiigoCustomer` gana `retry()`; lógica pura en `siigoCustomerLookup.ts` (5 tests). Gates: `tsc` ✔, `vitest` 7160 ✔ (326 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF6` (Sonnet; luego CF5).
+
 ### Plan CF (cajón Facturar): CF3 ✅ (2026-11-22)
 - `customer_settings` ⇒ acción `reload` y texto «agréguele un contacto con correo en Siigo Nube». Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF4` (Sonnet).
 
