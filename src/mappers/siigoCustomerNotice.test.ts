@@ -56,6 +56,27 @@ describe("customerDifferences", () => {
     expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toEqual([]);
   });
 
+  // Medición 2026-11-22 (60 terceros reales de Siigo): 12 de 13 «distintos» eran la misma persona con errores de digitación.
+  it.each([
+    ["una letra cambiada", "LUISA FERNANDA TORRES", "LUISSA FERNANDA TORRES"],
+    ["una letra de más en el apellido", "SANDRA ROMERO", "SANDRA GROMERO"],
+    ["dos letras de diferencia en una palabra larga", "KATTY ROJAS", "KATIE ROJAS"],
+    ["falta un nombre y otra letra distinta", "PABLO RUIZ HENAO", "PABLO ANDRES RUIZ JENAO"],
+    ["falta un nombre y plural en el apellido", "ELENA MARIA CARDENASS", "ELENA CARDENAS"],
+    ["orden cambiado y una letra distinta", "MARIA ISABELLE CORREA", "ISABEL CORREA MARIA"],
+  ])("tolera errores de digitación: %s → sin diferencias", (_t, typed, siigoName) => {
+    expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toEqual([]);
+  });
+
+  it.each([
+    ["razón social distinta", "EPS SURA", "SEGUROS GENERALES SURAMERICANA SA"],
+    ["nombre propio distinto", "JUAN PEREZ", "JAIME PEREZ"],
+    ["apellido distinto", "ANA MARIA GOMEZ", "ANA MARIA RUEDA"],
+    ["palabras cortas deben ser exactas", "LUZ MAR DIAZ", "LUZ MAS DIAZ"],
+  ])("sigue marcando: %s", (_t, typed, siigoName) => {
+    expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toHaveLength(1);
+  });
+
   it("una inicial que no corresponde a ninguna palabra sigue marcando", () => {
     expect(customerDifferences({ name: "Sara X. Medina", email: "" }, { kind: "one", name: "Sara Daniela Medina", emails: [] })).toHaveLength(1);
   });
