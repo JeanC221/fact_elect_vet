@@ -1,4 +1,4 @@
-import { buildQuickEditDetailFromQueueRow, isQueueCustomerCompany, quickEditFormSchema, sumQuickEditItems, type ConsultationQueueRow, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
+import { buildQuickEditDetailFromQueueRow, isQueueCustomerCompany, sumQuickEditItems, type ConsultationQueueRow, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
 import { toCents } from "@/schemas/provet";
 import { buildSiigoName } from "@/mappers/customerNormalizer";
 import { DEFAULT_FISCAL_RESPONSIBILITY, initialCityKey } from "@/mappers/customerFiscalCatalog";
@@ -9,6 +9,8 @@ import { canBillState, type QueueStateStatus, type QueueStateWire } from "@/mapp
 import { isExternallyInvoiced } from "@/mappers/externalMatchView";
 import { GENERIC_DOCUMENT } from "@/mappers/siigoExternalMatch";
 import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
+import { eligibilityErrors } from "@/mappers/idOnlyEligibility";
+import type { CustomerRefInput } from "@/mappers/customerRef";
 
 /**
  * E.1 (`docs/AUDIT_REPORT.md` §22.1) — the one emission rule. The drawer's «Emitir» is on iff
@@ -55,23 +57,20 @@ export function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {})
 /** P4/A2 · T9: in credit the method is A2's fixed label (the server decides, T6); otherwise the form as typed. Drawer and direct (V-3). */
 export const withPaymentMode = (v: QuickEditFormValues, mode?: InvoicePaymentMode): QuickEditFormValues => (mode === "credito" ? { ...v, paymentMethod: CREDIT_PAYMENT_LABEL } : v);
 
-/** Field → first message of the strict form schema; empty when the form parses. */
-export function formErrors(values: QuickEditFormValues): Record<string, string> {
-  const parsed = quickEditFormSchema.safeParse(values);
-  return parsed.success ? {} : Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message]));
-}
+/** Plan CE · CE4: the form errors live in `idOnlyEligibility.ts` (today's, or the «solo documento» variant's). */
+export { formErrors } from "@/mappers/idOnlyEligibility";
 
 /** C-3(a): the lines Siigo will be charged against what is paid, never Provet's raw header (C-11/C-15). */
 export function isBalanced(detail: QuickEditDetail, paidAmount: number): boolean {
   return Math.abs(toCents(sumQuickEditItems(detail.items)) - toCents(paidAmount)) < ROUNDING_TOLERANCE_CENTS;
 }
 
-/** `emissionBlocked` = M.4 (outcome unknown here); `rowState` counts only with `queueStateStatus` "ok" (M.5); `rejected` = E-08. */
+/** `emissionBlocked` = M.4; `rowState` counts only with `queueStateStatus` "ok" (M.5); `rejected` = E-08; `customerRef` = CE4, as `submitEmission` gets it. */
 export interface EmissionInput {
   detail: QuickEditDetail; values: QuickEditFormValues; gate: EmissionGate; isSubmitting?: boolean;
   fallbackItemCode?: string; unmappedItems?: readonly UnmappedItem[]; documentTypeId?: number; sellerId?: number;
   emissionBlocked?: boolean; rowState?: QueueStateWire | null; queueStateStatus?: QueueStateStatus | null;
-  providerChanged?: boolean; rejected?: boolean;
+  providerChanged?: boolean; rejected?: boolean; customerRef?: CustomerRefInput | null;
 }
 
 const FORM_KEYS = new Set(["name", "firstName", "lastName", "identificationType", "identificationNumber", "email", "phone", "address", "cityKey", "fiscalResponsibility", "paymentMethod", "paidAmount"]);
@@ -80,7 +79,7 @@ const FISCAL_FIELDS = [["address", "dirección"], ["cityKey", "ciudad"], ["fisca
 /** Every condition of the drawer's old `canSubmit`, in the order of the E-02 reasons after what no form edit fixes. */
 export function emissionBlockers(i: EmissionInput): Blocker[] {
   const { detail: d, values: v, gate } = i;
-  const errors = formErrors(v);
+  const errors = eligibilityErrors(v, i.customerRef);
   const unmapped = i.unmappedItems ?? [];
   const rowStatus = drawerRowStatus(i.rowState, i.queueStateStatus ?? null);
   const company = v.personType === "Company";
@@ -114,7 +113,7 @@ export function emissionBlockers(i: EmissionInput): Blocker[] {
 }
 
 /** `viewOnly` = T16, the phone-width look-only queue (D1). `paymentMode` = the clinic's (Ajustes → Mapeo), as the drawer gets it. */
-export interface DirectContext extends Omit<EmissionInput, "detail" | "values" | "rowState" | "queueStateStatus">, FiscalDefaults { viewOnly?: boolean; paymentMode?: InvoicePaymentMode }
+export interface DirectContext extends Omit<EmissionInput, "detail" | "values" | "rowState" | "queueStateStatus" | "customerRef">, FiscalDefaults { viewOnly?: boolean; paymentMode?: InvoicePaymentMode }
 
 /** D28: the DIAN's «consumidor final» — F.8's live search does not cover it (§19.17 #4). */
 const isFinalConsumer = (doc: string): boolean => doc.replace(/\D/g, "") === GENERIC_DOCUMENT;

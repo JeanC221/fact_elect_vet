@@ -2405,7 +2405,38 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **`wc -l`:** `errorTranslator.ts` 654 → 653.
 - **Siguiente:** `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
 
+#### CE4 ✅ (2026-11-22)
+- **Qué:** la regla del botón (`emissionBlockers`) deja de pedir lo que la variante no envía.
+  - `src/mappers/idOnlyEligibility.ts` (nuevo, 28), puro: `formErrors` movido aquí sin cambios (reexportado desde `emissionEligibility.ts`, los importadores no cambian). `eligibilityErrors(values, customerRef?)`: sin variante, `formErrors` de hoy. Con variante (`customerRefSource`, la misma regla de CE3, sin copiarla), valida el formulario que se guarda (`idOnlySnapshot`: nombre y correo de Siigo) y descarta `firstName`, `lastName`, `address`, `cityKey` y `fiscalResponsibility`. Quedan off D18, D20 y D22. Siguen activos D19 (documento), D21 (teléfono, que el snapshot guarda), D23 y D24.
+  - `emissionEligibility.ts`: `EmissionInput.customerRef?: CustomerRefInput` (el mismo objeto que recibe `submitEmission`). `DirectContext` lo excluye: el camino directo no envía la variante, así que el botón directo no puede divergir del envío. Nadie lo pasa todavía: lo conecta CE5.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: sin `customerRef`, con la bandera apagada, o con un cliente nuevo, sin confirmar, sin correo, sin nombre o consumidor final, los bloqueos son los de hoy (test de igualdad). Con la variante, el botón se habilita solo cuando `submitEmission` arma la referencia (test de acuerdo botón ↔ envío).
+- **Tests (RED confirmado, 4/17 con stub):** `idOnlyEligibility.test.ts` (17).
+  - Reexportación idéntica.
+  - Existente + dirección, ciudad y nombres vacíos ⇒ sin D18/D20/D22.
+  - Nuevo + dirección vacía ⇒ D22.
+  - 6 estados sin variante ⇒ bloqueos idénticos a hoy.
+  - Consumidor final.
+  - D19, D21, D23, D24, D16 y D17 siguen.
+  - Sin bloqueos ⇒ `submitEmission` envía la referencia exacta.
+  - `emissionEligibility.test.ts`, golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 3 hallazgos, todos para CE5 (fuera de los archivos de CE4):
+  - `useSiigoCustomer` no expone el documento consultado: tras ✎, un `found` viejo habilitaría la variante con otro documento. CE5 debe pasar `customerRef` solo si coincide con `values.identificationNumber`.
+  - `QuickEditDrawer.tsx:44` muestra los errores de campo con `formErrors`: CE5 debe usar `eligibilityErrors` para que los campos y el botón coincidan.
+  - Un teléfono inválido sigue dando D21: CE5 debe dejarlo visible (`drawerCustomerView` ya muestra los campos marcados).
+- **Gates:** `tsc` ✔, `vitest` 336 archivos / 7319 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:**
+  - Bajan: `emissionEligibility.ts` 150 → 149.
+  - Sin cambio: `provetToSiigo.ts` 463, `consultationQueue.ts` 599, `errorTranslator.ts` 653.
+  - Nuevo: `idOnlyEligibility.ts` 28.
+- **Siguiente:** `/clear` y `/subtarea CE5` (Sonnet + `frontend-stack`), con los 3 puntos de arriba.
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE4 ✅ (2026-11-22)
+- Con la variante activa para el cliente, el botón ya no pide nombre, dirección, ciudad ni responsabilidad fiscal (`src/mappers/idOnlyEligibility.ts`). En todo otro estado, los bloqueos son los de hoy. El cajón todavía no la pasa: lo hace CE5. Gates: `tsc` ✔, `vitest` 7319 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE5` (Sonnet).
 ### Plan CE (cliente existente, solo documento): CE6 ✅ (2026-11-22)
 - Si Siigo rechaza el cliente (inexistente o inactivo) o el servidor rechaza la variante con la bandera apagada, el panel dice qué pasó, nombra Siigo Nube y ofrece recargar. Solo textos. Gates: `tsc` ✔, `vitest` 7302 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE4` (**Opus**).
 
