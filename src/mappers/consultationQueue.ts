@@ -11,7 +11,7 @@ import {
   type Consultation,
   type Patient,
 } from "@/schemas/provet";
-import type { SiigoFullInvoicePayload } from "@/schemas/siigo";
+import type { SiigoCustomer, SiigoInvoicePayload, SiigoInvoicePayloadWith } from "@/schemas/siigo";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
 import type { ExternalMatch } from "@/mappers/siigoExternalMatch";
 import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
@@ -525,11 +525,11 @@ export interface QuickEditPayloadOptions {
   enforceTotalMatch?: boolean;
 }
 
-export function buildInvoicePayloadFromQuickEdit(
+export function buildInvoicePayloadFromQuickEdit<C extends SiigoInvoicePayload["customer"] = SiigoCustomer>(
   consultations: Consultation[], clients: Client[], patients: Patient[],
-  id: string, values: QuickEditFormValues, options?: ProvetToSiigoOptions, fallbackDetail?: QuickEditDetail,
+  id: string, values: QuickEditFormValues, options?: ProvetToSiigoOptions<C>, fallbackDetail?: QuickEditDetail,
   payloadOptions: QuickEditPayloadOptions = {},
-): SiigoFullInvoicePayload | undefined {
+): SiigoInvoicePayloadWith<C> | undefined {
   const consultation = consultations.find((c) => c.id === id);
   const client = consultation ? clients.find((c) => c.id === consultation.client_id) : undefined;
   const patient = consultation ? patients.find((p) => p.id === consultation.patient_id) : undefined;

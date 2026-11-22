@@ -2362,7 +2362,42 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **`wc -l`:** `siigo.ts` 458 → 423, `route.ts` 1139 → 1145 (solo la comprobación), `emission-mode/route.ts` 148 → 151 (`src/app` fuera de la regla de 150), `provetToSiigo.ts` 466 → 466, `consultationQueue.ts` 599 → 599, `auditEvent.ts` 829 → 829. `emissionEligibility.ts` (150) y `errorTranslator.ts` (654) no se tocaron.
 - **Siguiente:** `/clear` y `/subtarea CE3` (**Opus**, `/code-review high`) o CE6 (Sonnet).
 
+#### CE3 ✅ (2026-11-22)
+- **Qué:** el cuerpo que arma el cliente lleva la referencia cuando aplica; en cualquier otro caso es el de hoy, byte a byte.
+  - `src/mappers/customerRef.ts` (nuevo, 74), puro:
+    - `customerRefSource`: la regla única que CE4/CE5 deben reutilizar, sin copiarla. Exige bandera encendida, Siigo `found` con nombre (≤ 100, el límite del `formSnapshot` guardado) y un correo válido (el primero válido), y que no sea consumidor final. Si no se cumple, `null`: cuerpo completo.
+    - `buildCustomerRef`: `id_type`, `identification` y `check_digit` (solo NIT) con las mismas funciones del bloque completo (`mapIdentificationType`, `splitNitCheckDigit`), más `branch_office: 0` y el único contacto.
+    - `idOnlySnapshot` (P-CE3): el historial guarda el nombre y el correo de Siigo, sin dirección, ciudad, responsabilidad ni nombres/apellidos tecleados.
+  - `provetToSiigo.ts` y `consultationQueue.ts`: opción genérica `customer?` en `ProvetToSiigoOptions`; si no se pasa, se usa `buildSiigoCustomer` como hoy. Hacía falta porque el bloque completo **lanza** si falta dirección, ciudad o nombre: la variante no puede ser «armar completo y reemplazar». `siigo.ts`: tipo `SiigoInvoicePayloadWith<C>`.
+  - `invoiceEmissionClient.ts`: `submitEmission(…, { customerRef })`. Sin él (camino directo y cajón hasta CE5) nada cambia. El hook y el cajón **aún no lo pasan**: eso lo conecta CE5.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: con la bandera apagada, o con un cliente nuevo, sin confirmar, sin correo, sin nombre o consumidor final, el cuerpo es el de hoy (test byte a byte). El tercero facturado no cambia (H2).
+- **Tests (RED confirmado):**
+  - `customerRef.test.ts` (17).
+  - `invoiceEmissionClient.test.ts` (+9):
+    - variante exacta y validada por `siigoInvoicePayloadSchema`;
+    - se arma sin dirección, ciudad ni nombres;
+    - en producción `mail.send: true` por el contacto;
+    - 5 estados con el cuerpo de hoy byte a byte;
+    - sin variante, una dirección vacía sigue frenando antes de enviar.
+  - Golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 6 hallazgos.
+  - Corregidos (3): nombre de Siigo > 100 ⇒ 400 del historial (ahora cae al cuerpo completo), comentario huérfano en `siigo.ts`, teléfono del snapshot documentado como solo visualización.
+  - Para CE4/CE5 (3): la regla de «existente» del cajón debe ser `customerRefSource` (un correo malformado hoy cuenta como existente en `drawerCustomerView`); `useSiigoCustomer` no expone el documento consultado; el cast `as C` del genérico.
+- **Gates:** `tsc` ✔, `vitest` 335 archivos / 7300 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:**
+  - Bajan: `provetToSiigo.ts` 466 → 463.
+  - Sin cambio: `consultationQueue.ts` 599, `emissionEligibility.ts` 150, `errorTranslator.ts` 654.
+  - Suben: `siigo.ts` 423 → 425 (bajo los 458 de referencia del plan), `invoiceEmissionClient.ts` 130 → 136.
+- **Siguiente:** CE6 (Sonnet) si no está hecha, luego `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE3 ✅ (2026-11-22)
+- Con la bandera encendida y un cliente que Siigo tiene con nombre y correo, el cuerpo que arma el cliente lleva solo la referencia (`src/mappers/customerRef.ts`); en todo otro caso es el de hoy, byte a byte. El cajón todavía no la activa (CE5). Gates: `tsc` ✔, `vitest` 7300 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE6` (Sonnet) y luego `/subtarea CE4` (**Opus**).
+
 ### Plan CE (cliente existente, solo documento): CE2 ✅ (2026-11-22)
 - El servidor acepta el cliente «solo referencia» (documento + el correo de Siigo) solo con `CUSTOMER_ID_ONLY_ENABLED=true`; apagada (default) responde 400 antes de leer nada. `GET /api/emission-mode` expone `customerIdOnly`. El cuerpo completo no cambia (golden verde sin editar). Gates: `tsc` ✔, `vitest` 7274 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE3` (**Opus**) o CE6 (Sonnet).
 

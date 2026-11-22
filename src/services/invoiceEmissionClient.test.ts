@@ -3,7 +3,7 @@ import { buildQuickEditDetailFromQueueRow, type ConsultationQueueRow, type Quick
 import { snapshotMapping, type CatalogMapping } from "@/mappers/catalogMapping";
 import { initialValues } from "@/mappers/emissionEligibility";
 import type { EmissionGate } from "@/mappers/emissionModeState";
-import type { SiigoProduct } from "@/schemas/siigo";
+import { siigoInvoicePayloadSchema, type SiigoProduct } from "@/schemas/siigo";
 import type { ApiRequestOptions } from "@/services/apiClient";
 import { EMISSION_RESPONSE_LOST_CODE } from "@/services/errorTranslator";
 import { emissionBody, emissionToast, gateRefusal, submitEmission, type EmissionDeps, type EmissionSettings, type EmissionTarget } from "@/services/invoiceEmissionClient";
@@ -250,6 +250,59 @@ describe("nothing is sent", () => {
   it("the mapper refusing (unmapped line) ⇒ failed, 0 requests", async () => {
     const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
     const out = await submitEmission(deps, drawer, values, { settings: { ...settings(), mapping: { ...mapping, items: [] } } });
+    expect(calls).toHaveLength(0);
+    expect(out.kind).toBe("failed");
+  });
+});
+
+// Plan CE · CE3 — the «solo referencia» customer, only with the flag on and Siigo `found` with a name and an email.
+describe("customerRef (CE3: existing customer ⇒ only the document)", () => {
+  const FOUND = { status: "found" as const, name: "PEREZ GOMEZ MARIA JOSE", emails: ["siigo@correo.co"] };
+  const REF_PAYLOAD = DRAWER_BODY.replace(/"customer":\{.*?\]\},"seller"/, '"customer":{"id_type":"13","identification":"123456789","branch_office":0,"contacts":[{"email":"siigo@correo.co"}]},"seller"');
+  const REF_SNAPSHOT = '"formSnapshot":{"name":"PEREZ GOMEZ MARIA JOSE","personType":"Person","identificationType":"CC","identificationNumber":"123456789","email":"siigo@correo.co","phone":"3105550101","paymentMethod":"Efectivo","paidAmount":85000,"netConfirmed":false}';
+  const REF_BODY = REF_PAYLOAD.replace(/"formSnapshot":\{.*?\},"patientName"/, `${REF_SNAPSHOT},"patientName"`);
+
+  it("flag on + existing with email ⇒ exactly the variant; the rest of the body unchanged", async () => {
+    const { deps, bodies } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    await submitEmission(deps, drawer, values, { settings: settings(), customerRef: { enabled: true, siigo: FOUND } });
+    expect(REF_BODY).not.toBe(DRAWER_BODY); // the fixtures really replaced something
+    expect(bodies()[0]).toBe(REF_BODY);
+    const sent = JSON.parse(bodies()[0]).payload;
+    expect(siigoInvoicePayloadSchema.safeParse(sent).success).toBe(true);
+  });
+
+  it("builds without street, city, responsibility or names (the drawer stops asking for them)", async () => {
+    const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    const bare = { ...values, address: "", cityKey: undefined, fiscalResponsibility: undefined, firstName: "", lastName: "", name: "" };
+    const out = await submitEmission(deps, drawer, bare, { settings: settings(), customerRef: { enabled: true, siigo: FOUND } });
+    expect(out.kind).toBe("accepted");
+    expect(JSON.stringify((calls[0].opts.body as { payload: unknown }).payload)).toBe(JSON.stringify(JSON.parse(REF_BODY).payload));
+  });
+
+  it("production: mail.send stays true through the variant's contact (10.13)", async () => {
+    const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    await submitEmission(deps, drawer, values, { settings: { ...settings(), mode: "production" }, customerRef: { enabled: true, siigo: FOUND } });
+    const sent = (calls[0].opts.body as { payload: { customer: object; stamp: { send: boolean }; mail: { send: boolean } } }).payload;
+    expect(sent.customer).not.toHaveProperty("person_type");
+    expect([sent.stamp.send, sent.mail.send]).toEqual([true, true]);
+    expect(siigoInvoicePayloadSchema.safeParse(sent).success).toBe(true);
+  });
+
+  it.each([
+    ["no customerRef", undefined],
+    ["flag off", { enabled: false, siigo: FOUND }],
+    ["new", { enabled: true, siigo: { status: "not_found" as const } }],
+    ["unconfirmed", { enabled: true, siigo: { status: "unavailable" as const } }],
+    ["existing without email", { enabled: true, siigo: { ...FOUND, emails: [] } }],
+  ])("%s ⇒ the body of today, byte for byte", async (_label, customerRef) => {
+    const { deps, bodies } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    await submitEmission(deps, drawer, values, { settings: settings(), customerRef });
+    expect(bodies()[0]).toBe(DRAWER_BODY);
+  });
+
+  it("without the variant an empty street still stops before any request (full body, 9.10)", async () => {
+    const { deps, calls } = fakeDeps(ok({ status: "Accepted", cufe: CUFE }));
+    const out = await submitEmission(deps, drawer, { ...values, address: "" }, { settings: settings(), customerRef: { enabled: true, siigo: { status: "not_found" } } });
     expect(calls).toHaveLength(0);
     expect(out.kind).toBe("failed");
   });

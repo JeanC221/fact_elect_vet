@@ -418,7 +418,9 @@ export type SiigoInvoiceItem = z.infer<typeof siigoInvoiceItemSchema>;
 export type SiigoPayment = z.infer<typeof siigoPaymentSchema>;
 /** What the route and Siigo accept: `customer` is the full block or the CE2 reference. */
 export type SiigoInvoicePayload = z.infer<typeof siigoInvoicePayloadSchema>;
-/** What the mapper builds from Provet: always the full customer block (CE2 does not change it). */
-export type SiigoFullInvoicePayload = Omit<SiigoInvoicePayload, "customer"> & { customer: SiigoCustomer };
+/** CE3 — the payload with a given customer block (full, or the «solo referencia» of `customerRef.ts`). */
+export type SiigoInvoicePayloadWith<C extends SiigoInvoicePayload["customer"]> = Omit<SiigoInvoicePayload, "customer"> & { customer: C };
+/** What the mapper builds from Provet by default: the full customer block (the reference only through `options.customer`). */
+export type SiigoFullInvoicePayload = SiigoInvoicePayloadWith<SiigoCustomer>;
 export type SiigoInvoiceResponse = z.infer<typeof siigoInvoiceResponseSchema>;
 export type SiigoError = z.infer<typeof siigoErrorSchema>;
