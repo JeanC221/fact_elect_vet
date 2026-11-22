@@ -1,6 +1,6 @@
 # Plan CP: pulido del cajón «Facturar factura» (casos vistos en producción el 2026-11-22)
 
-- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean** (§4). Sin código aún.
+- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-22**, con los defaults de §4 (P-CP1 sin respuesta: no bloquea). Sin código aún.
   Prefijo **CP**. Solo presentación: la emisión, el Zod, `src/app/api/**`, las reglas de bloqueo y el cuerpo no cambian.
 - Origen: 5 capturas de Jean (cliente nuevo, dos existentes con correo distinto, factura con 20 ítems sin producto).
 
@@ -16,20 +16,21 @@
 | H6 | Mayúsculas en nombres y correos | Es el dato de Provet/Siigo tal cual | Cosmético: no hay regla del proyecto que las exija ni las prohíba; **no se cambia el dato enviado** |
 | H7 | En las capturas de clientes existentes sale la nota «solo con su documento» | Solo aparece con `customerIdOnly` encendida (CE5) | **La bandera parece encendida en ese entorno**; confirmar con Jean (§4, P-CP1) |
 
-## 1. Tareas
+## 1. Tabla final de microtareas
 
-| Tarea | Qué | Archivos (todos ≤ 150 líneas, los grandes no crecen) | Modelo | Skill |
-| :--- | :--- | :--- | :--- | :--- |
-| CP0 | Registrar el plan (backlog, `Last Update`, prefijo en la skill) | docs, `.claude/skills/subtarea/SKILL.md` | Haiku | — |
-| CP1 | Mockup `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable, ítems con puntos guía, aviso corto de «sin producto», ancho 480 / 560 / 640, correo largo. **Sin su «sí» no empieza CP3–CP6** | mockup | Sonnet | `frontend-stack` |
-| CP2 | Arreglar el desborde del correo (parte la línea, sin scroll horizontal) y su test | `DrawerCustomerBlock.tsx` o la tabla Provet ↔ Siigo | Sonnet | — |
-| CP3 | Ítems sin producto: el detalle **nunca** se abre solo; aviso de una línea («20 ítems sin producto en Siigo») con la lista **agrupada** («Medicamento Recetado ×14, GASES VENOSOS…») y enlace a Ajustes → Mapeo; sin duplicar el texto | `QuickEditDrawer.tsx` (Δ ≤ 0), `useQuickEditForm.ts`, `DrawerDataAlerts.tsx`, mapper nuevo del agrupado | Sonnet | `ux-copy` |
-| CP4 | Cliente plegable: cerrado muestra una línea (nombre, documento, chips ✓/✗); se abre solo si hay un error; ✎ y estados existentes no cambian | `DrawerCustomerSection.tsx`, `DrawerCustomerBlock.tsx` | Sonnet | `frontend-stack` |
-| CP5 | Lista de ítems «nombre ........ cantidad × valor» (puntos guía, corta el nombre largo con tooltip) | `DrawerItemsFold.tsx` | Sonnet | — |
-| CP6 | Ancho: medir 480 / 560 / 640 con Playwright en los casos reales (177 ítems, correo largo, cliente nuevo); el ganador va a `ui/Drawer.tsx` | `ui/Drawer.tsx`, `QuickEditDrawer.tsx` | Sonnet | `run` |
-| CP7 | Prueba en Playwright de los 5 casos de las capturas | script fuera de git | Sonnet | `run` |
+| Tarea | Qué | Archivos (nuevos < 150 líneas; los que ya pasan de 150 no crecen) | Tests primero (RED) | Depende de | Modelo | Skill | `/code-review high` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| CP0 | Registrar el plan (backlog CU, `Last Update`, prefijo CP en la skill) | `docs/PROJECT_STATE.md`, `.claude/skills/subtarea/SKILL.md`, este plan | — | aprobación | Haiku | hecho en el commit de aprobación | No |
+| CP1 | Mockup `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable (cerrado/abierto/con error), ítems con puntos guía, aviso corto de «sin producto», correo largo, ancho 480 / 560 / 640. **Hasta el «aprobado por Jean» del mockup no empiezan CP4–CP6** | `docs/ui/mockups/34-cajon-pulido.html` | — | CP0 | Sonnet | `/subtarea CP1` + `frontend-stack` | No |
+| CP2 | Bug: el correo de Siigo se sale del cajón. La tabla Provet ↔ «Sale en la factura» parte la línea, sin scroll horizontal | `DrawerCustomerBlock.tsx` (o su tabla) | `renderToStaticMarkup` con un correo de 60 caracteres: clases de corte presentes | CP0 | Sonnet | `/subtarea CP2` | No |
+| CP3 | Ítems sin producto: el detalle **nunca** se abre solo; aviso de una línea con la lista **agrupada** («Medicamento Recetado ×14, GASES VENOSOS…») y enlace a Ajustes → Mapeo; sin repetir el texto. El botón sigue bloqueado | `QuickEditDrawer.tsx` (Δ ≤ 0), `useQuickEditForm.ts`, `DrawerDataAlerts.tsx`, `unmappedSummary.ts` (nuevo, mapper puro) | Agrupado (20 ítems ⇒ 4 grupos); detalle cerrado con ítems sin producto; botón bloqueado y motivo «producto en Siigo de N ítems» | CP0 | Sonnet | `/subtarea CP3` + `ux-copy` | No |
+| CP4 | Cliente plegable: cerrado, una línea (nombre, documento, chips ✓/✗); se abre solo si hay un error; ✎, selector y estados no cambian | `DrawerCustomerSection.tsx`, `DrawerCustomerBlock.tsx`, `useQuickEditForm.ts` | Por estado: todo en verde ⇒ cerrado; un campo en rojo ⇒ abierto; los ids `qe-*` siguen alcanzables («Corregir…» lo abre) | CP1 aprobado | Sonnet | `/subtarea CP4` + `frontend-stack` | No |
+| CP5 | Ítems «nombre ........ cantidad × valor» con puntos guía; nombre largo cortado con `title` | `DrawerItemsFold.tsx` | Markup: una fila por ítem, sin `<table>`, valor con `drawerMoney`, badge «Sin producto en Siigo» | CP1 aprobado | Sonnet | `/subtarea CP5` + `frontend-stack` | No |
+| CP6 | Ancho: medir 480 / 560 / 640 con Playwright en los casos reales (177 ítems, correo largo, cliente nuevo); el ganador va a `ui/Drawer.tsx` | `ui/Drawer.tsx`, `QuickEditDrawer.tsx` (Δ ≤ 0) | Test de la constante de ancho | CP3, CP4, CP5 | Sonnet | `/subtarea CP6` + `run` | No |
+| CP7 | Prueba en Playwright (`/run`) de los 5 casos de las capturas: nuevo, existente con correo distinto, correo largo, sin correo en Siigo, 20 ítems sin producto; textos de ayuda como `porRevisar` si cambian | script fuera de git; `ayuda.ts` / `TEXTOS.md` solo si hace falta | Tests de `ayuda` si se toca | CP6 | Sonnet | `/subtarea CP7` + `run` | No |
 
-Orden: `CP0 → CP1 (mockup, «sí» de Jean) → CP2 → (CP3, CP4, CP5) → CP6 → CP7`. CP2 puede ir antes del mockup (es un bug).
+Orden: `CP0 → CP2` y `CP0 → CP3` (sin mockup) · `CP0 → CP1 → (CP4, CP5)` · `(CP3, CP4, CP5) → CP6 → CP7`.
+Todas son **Sonnet** (solo presentación; la emisión no cambia). Ninguna lleva `/code-review high`; corra `/code-review medium` en CP3 y CP4 si el diff pasa de 150 líneas.
 
 ## 2. Reglas
 
@@ -37,6 +38,8 @@ Orden: `CP0 → CP1 (mockup, «sí» de Jean) → CP2 → (CP3, CP4, CP5) → CP
 - Un ítem sin producto sigue **bloqueando** el botón; solo cambia cómo se avisa.
 - Plegar el cliente no oculta errores: con un campo en rojo el bloque se abre solo.
 - Refresco: sin dato de servidor nuevo.
+- Tamaños: `QuickEditDrawer.tsx` 143 y `DrawerCustomerBlock.tsx` 102 no pasan de 150 tras CP2–CP5; archivos nuevos < 150.
+- Gates: `tsc`, `vitest`, `next build` en verde; `noCtrlEnter.test.ts` verde; UI según `UI_UX_DESIGN_SPEC.md` (radio ≤ `rounded-md`).
 
 ## 3. Respuestas a las dudas de Jean (verificadas en el código)
 
@@ -56,4 +59,5 @@ Orden: `CP0 → CP1 (mockup, «sí» de Jean) → CP2 → (CP3, CP4, CP5) → CP
 
 | Tarea | Estado |
 | :--- | :--- |
-| CP0–CP7 | ⏳ (plan pendiente de aprobación) |
+| CP0 | ✅ 2026-11-22 (este commit) |
+| CP1–CP7 | ⏳ |
