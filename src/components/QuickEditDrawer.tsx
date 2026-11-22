@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, CircleHelp } from "lucide-react";
 import { formatDate, sumQuickEditItems } from "@/mappers/consultationQueue";
 import { documentRefText } from "@/mappers/documentNumberView";
-import { emissionBlockers, formErrors, isBalanced } from "@/mappers/emissionEligibility";
+import { emissionBlockers, isBalanced } from "@/mappers/emissionEligibility";
 import { useQuickEditForm } from "@/hooks/useQuickEditForm";
 import { isCustomerField, useDrawerCustomer } from "@/hooks/useDrawerCustomer";
 import { detailSignature, drawerRowStatus, providerChangedUnderPanel } from "@/mappers/drawerRowStatus";
@@ -36,14 +36,15 @@ const DOCUMENT_FIELDS = ["identificationType", "identificationNumber"];
 const FISCAL_FIELDS = new Set(["address", "cityKey", "fiscalResponsibility"]);
 
 /** Plan CF · CF7 — the «Facturar» drawer, option B («Resumen y confirmar»). Emission rules: `emissionBlockers` only (E.1). */
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null, initialFocus }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null, initialFocus, customerIdOnly = false }: QuickEditDrawerProps) {
   const f = useQuickEditForm(detail, { defaultCity, defaultFiscalResponsibility }, paymentMode, initialFocus);
   const { values } = f;
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);
-  const errors = formErrors(values);
   const revealed = f.editingDocument ? new Set([...f.revealed, ...DOCUMENT_FIELDS]) : f.revealed;
-  const customer = useDrawerCustomer({ values, provet: f.provet, errors, revealed, provetCity: detail?.customer?.city, defaultCity });
+  // CE5: `customer.errors` are the ones that block the button (`eligibilityErrors`): with «solo documento» on, not the address, city, responsibility or name halves the body no longer sends.
+  const customer = useDrawerCustomer({ values, provet: f.provet, revealed, provetCity: detail?.customer?.city, defaultCity, customerIdOnly });
+  const { errors, customerRef } = customer;
   // H10: a new (or existing) customer's errors show on open; «sin confirmar» keeps E-02 (after a touch or a reason link),
   // except address, city and responsibility, whose errors always showed (E-01).
   const eager = f.attempted || customer.view.state !== "unconfirmed";
@@ -57,7 +58,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const rowStatus = drawerRowStatus(rowState, queueStateStatus);
   const providerChanged = providerChangedUnderPanel(f.reviewedSignature, currentSignature);
   // E.1 (§22.1): the one emission rule, shared with the queue's direct «Facturar». C-15: the neto checkbox (DrawerDataAlerts) never suffices alone.
-  const blockers = detail === null ? null : emissionBlockers({ detail, values, gate, isSubmitting, fallbackItemCode, unmappedItems, documentTypeId, sellerId, emissionBlocked, rowState, queueStateStatus, providerChanged, rejected });
+  const blockers = detail === null ? null : emissionBlockers({ detail, values, gate, isSubmitting, fallbackItemCode, unmappedItems, documentTypeId, sellerId, emissionBlocked, rowState, queueStateStatus, providerChanged, rejected, customerRef });
   const canSubmit = blockers !== null && blockers.length === 0;
   const zeroTotal = (blockers ?? []).some((b) => b.code === "D24") && values.paidAmount <= 0; // O2: D24's own text, shown where the person looks
   if (detail === null) return null;
@@ -83,7 +84,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const footer = (
     <DrawerFooter held={held} isSubmitting={isSubmitting} retryAttempt={retryAttempt} maxRetries={maxRetries} blockedLabel={drawerBlockedLabel({ rowStatus, rejected, providerChanged, gate })}
       reasons={reasons} zeroTotal={zeroTotal} canSubmit={canSubmit} createsCustomer={customer.view.state === "new"} retrying={errorMessage !== null && !held && !rejected}
-      gate={gate} onGoTo={goTo} onSubmit={() => onSubmit(values)} onClose={onClose} />
+      gate={gate} onGoTo={goTo} onSubmit={() => onSubmit(values, customerRef)} onClose={onClose} />
   );
   const helpPanel = pantallaPorId("facturar");
   const helpFooter = <Button variant="secondary" size="lg" block onClick={() => setShowHelp(false)}>Volver al formulario</Button>;

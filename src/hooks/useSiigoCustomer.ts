@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/services/apiClient";
 import type { SiigoCustomerState } from "@/mappers/siigoCustomerNotice";
-import { customerKey, forgetCustomer, readSiigoCustomer, type SiigoCustomerCache } from "./siigoCustomerLookup";
+import { customerKey, forgetCustomer, readSiigoCustomer, settledCustomerState, type HeldCustomer, type SiigoCustomerCache } from "./siigoCustomerLookup";
 
 /** Typing pause before asking Siigo: one read per document the person settles on, not one per keystroke. */
 export const CUSTOMER_LOOKUP_DEBOUNCE_MS = 700;
@@ -18,7 +18,10 @@ const request = (identification: string, isNit: boolean) => apiRequest("/api/sii
  */
 export function useSiigoCustomer(identification: string, isNit: boolean, enabled: boolean): { state: SiigoCustomerState; retry: () => void } {
   // CF7: a document to ask about starts as «loading», so `idle` with a document means Siigo refused it (`invalid_document`).
-  const [state, setState] = useState<SiigoCustomerState>(() => (enabled && identification.trim() ? { status: "loading" } : { status: "idle" }));
+  // CE5: every answer is held with the document it belongs to, so a render between a document change and the effect never shows (or enables the variant with) the old one.
+  const key = enabled && identification.trim() ? customerKey(identification, isNit) : null;
+  const [held, setHeld] = useState<HeldCustomer>(() => ({ key, value: key ? { status: "loading" } : { status: "idle" } }));
+  const state = settledCustomerState(held, key);
   const [retries, setRetries] = useState(0);
   const cache = useRef<SiigoCustomerCache>(new Map());
   const handled = useRef(0);
@@ -26,21 +29,22 @@ export function useSiigoCustomer(identification: string, isNit: boolean, enabled
   useEffect(() => {
     const doc = identification.trim();
     if (!enabled || !doc) {
-      setState({ status: "idle" });
+      setHeld({ key: null, value: { status: "idle" } });
       return;
     }
+    const docKey = customerKey(doc, isNit);
     const immediate = retries !== handled.current;
     handled.current = retries;
     const known = cache.current.get(customerKey(doc, isNit));
     if (known) {
-      setState(known);
+      setHeld({ key: docKey, value: known });
       return;
     }
     let cancelled = false;
-    setState({ status: "loading" });
+    setHeld({ key: docKey, value: { status: "loading" } });
     const timer = setTimeout(async () => {
       const next = await readSiigoCustomer(doc, isNit, cache.current, request);
-      if (!cancelled) setState(next);
+      if (!cancelled) setHeld({ key: docKey, value: next });
     }, immediate ? 0 : CUSTOMER_LOOKUP_DEBOUNCE_MS);
     return () => {
       cancelled = true;

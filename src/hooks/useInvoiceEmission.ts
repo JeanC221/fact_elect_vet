@@ -5,7 +5,7 @@ import type { QuickEditFormValues } from "@/mappers/consultationQueue";
 import type { ExternalInvoiceMatch } from "@/schemas/invoiceRequest";
 import { apiRequest } from "@/services/apiClient";
 import { advanceEmissionHolds, type TranslatedError } from "@/services/errorTranslator";
-import { emissionToast, gateRefusal, submitEmission, type EmissionSettings, type EmissionTarget } from "@/services/invoiceEmissionClient";
+import { emissionToast, gateRefusal, submitEmission, type CustomerRefInput, type EmissionSettings, type EmissionTarget } from "@/services/invoiceEmissionClient";
 import { generateIdempotencyKey } from "@/services/siigoApi";
 import type { ToastTone } from "@/components/ui/Toast";
 
@@ -31,7 +31,7 @@ export interface UseInvoiceEmissionParams {
 
 export interface ExternalMatchState {
   target: EmissionTarget;
-  values: QuickEditFormValues;
+  values: QuickEditFormValues; customerRef?: CustomerRefInput | null; // CE5: the F.8 re-send builds the body the first send did
   matches: ExternalInvoiceMatch[];
 }
 
@@ -59,7 +59,7 @@ export function useInvoiceEmission(p: UseInvoiceEmissionParams) {
   // The page's callbacks change identity on every render; read the latest ones so `submit` stays stable.
   const latest = useRef(p);
   useEffect(() => { latest.current = p; });
-  const submit = useCallback(async (target: EmissionTarget, values: QuickEditFormValues, confirmedExternalMatches?: string[]) => {
+  const submit = useCallback(async (target: EmissionTarget, values: QuickEditFormValues, confirmedExternalMatches?: string[], customerRef?: CustomerRefInput | null) => {
     if (inFlight.current) return;
     const { settings, showToast, reloadHistory, reloadCreditNotes, refreshQueue, warnHistoryNotPersisted, onDone } = latest.current;
     // A closed gate changes nothing but the error (as before D3: no «enviando», no paused polls).
@@ -68,8 +68,8 @@ export function useInvoiceEmission(p: UseInvoiceEmissionParams) {
     inFlight.current = true;
     setIsSubmitting(true); setEmittingId(target.consultationId); setError(null); setRetryAttempt(0);
     try {
-      const out = await submitEmission({ request: apiRequest, newKey: generateIdempotencyKey, onRetry: setRetryAttempt }, target, values, { settings, confirmedExternalMatches });
-      if (out.kind === "external_match") { setExternalMatch({ target, values, matches: out.matches }); return; }
+      const out = await submitEmission({ request: apiRequest, newKey: generateIdempotencyKey, onRetry: setRetryAttempt }, target, values, { settings, confirmedExternalMatches, ...(customerRef ? { customerRef } : {}) });
+      if (out.kind === "external_match") { setExternalMatch({ target, values, customerRef, matches: out.matches }); return; }
       setExternalMatch(null);
       if (out.kind === "not_sent") { setError(out.error); return; }
       if (out.kind === "held" || out.kind === "failed") {

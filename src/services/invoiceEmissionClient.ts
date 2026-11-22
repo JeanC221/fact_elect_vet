@@ -3,6 +3,7 @@ import { parseHistoryResult, type HistoryResult } from "@/mappers/invoiceHistory
 import { EMISSION_GATE_MESSAGES, type EmissionGate } from "@/mappers/emissionModeState";
 import type { ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import { buildCustomerRef, customerRefSource, idOnlySnapshot, type CustomerRefInput } from "@/mappers/customerRef";
+export type { CustomerRefInput };
 import { siigoInvoiceResponseSchema, type SiigoInvoicePayload, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { externalInvoiceMatchErrorSchema, type ExternalInvoiceMatch } from "@/schemas/invoiceRequest";
 import type { ApiRequestOptions, ApiResult } from "./apiClient";

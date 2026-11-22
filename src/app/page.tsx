@@ -19,6 +19,7 @@ import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
 import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { buildQuickEditDetailFromQueueRow, type QuickEditFormValues } from "@/mappers/consultationQueue";
+import type { CustomerRefInput } from "@/mappers/customerRef";
 import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
@@ -549,10 +550,10 @@ export default function HomePage() {
   }, [cnTarget, options, reloadHistory, warnHistoryNotPersisted, showToast, loadCreditNoteQueue]);
 
   // The drawer's path: the consultation and detail open right now (an F.8 re-send reads them again, as before D3).
-  const handleSubmit = useCallback(async (values: QuickEditFormValues, confirmedExternalMatches?: string[]) => {
+  const handleSubmit = useCallback(async (values: QuickEditFormValues, confirmedExternalMatches?: string[], customerRef?: CustomerRefInput | null) => {
     if (!selectedId) return;
     awaiting.current = { id: selectedId, origin: "drawer" };
-    await submitInvoice({ consultationId: selectedId, detail: selectedDetail, origin: "drawer" }, values, confirmedExternalMatches);
+    await submitInvoice({ consultationId: selectedId, detail: selectedDetail, origin: "drawer" }, values, confirmedExternalMatches, customerRef);
   }, [selectedId, selectedDetail, submitInvoice]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setDrawerFocus(undefined); resetEmission(); } }, [isSubmitting, resetEmission]);
@@ -616,11 +617,11 @@ export default function HomePage() {
         {tab === "history" && (
           <InvoiceHistory onGoToQueue={() => setTab("queue")} entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} />
         )}
-        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={drawerError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={drawerError && showsOutcomeUnknownText(drawerError.code) ? null : drawerError?.detail ?? null} errorCode={drawerError?.code ?? null} errorSeverity={drawerError?.severity} errorQuickAction={drawerError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} initialFocus={drawerFocus} />}
+        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={drawerError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={drawerError && showsOutcomeUnknownText(drawerError.code) ? null : drawerError?.detail ?? null} errorCode={drawerError?.code ?? null} errorSeverity={drawerError?.severity} errorQuickAction={drawerError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={(values, customerRef) => void handleSubmit(values, undefined, customerRef)} customerIdOnly={options.customerIdOnly} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} initialFocus={drawerFocus} />}
         <ExternalInvoiceMatchDialog
           matches={externalMatch?.matches ?? null}
           busy={isSubmitting}
-          onConfirm={(names) => { if (externalMatch) { if (externalMatch.target.origin === "drawer") void handleSubmit(externalMatch.values, names); else resendDirectMatch(names); } }}
+          onConfirm={(names) => { if (externalMatch) { if (externalMatch.target.origin === "drawer") void handleSubmit(externalMatch.values, names, externalMatch.customerRef); else resendDirectMatch(names); } }}
           onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
         <CreditNoteOutsideDialog item={outsideMark.target} clientPatient={outsideMark.target ? [cnRowContext(outsideMark.target).client, cnRowContext(outsideMark.target).patient].filter(Boolean).join(" · ") : undefined} siigoNumber={outsideMark.siigoNumber} onSiigoNumberChange={outsideMark.setSiigoNumber} busy={outsideMark.busy} error={outsideMark.error} onConfirm={() => void outsideMark.confirm()} onCancel={outsideMark.close} />

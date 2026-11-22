@@ -18,6 +18,8 @@ const NOTES: Partial<Record<DrawerCustomerView["state"], string>> = {
   new: "Estos datos crean el cliente en Siigo. Provet no cambia.",
 };
 
+const ID_ONLY_NOTE = "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa sus datos y su correo.";
+
 export interface DrawerCustomerBlockProps {
   view: DrawerCustomerView;
   editingDocument: boolean;
@@ -35,7 +37,8 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
   const own = new Set(view.visibleFields);
   const final = view.state === "final_consumer";
   const docRow = view.rows.find((r) => r.label === "Documento");
-  const note = NOTES[view.state];
+  // CE5: «solo documento» — Siigo already has this customer, so only the document goes out (its name and e-mail stay Siigo's).
+  const note = view.idOnly ? ID_ONLY_NOTE : NOTES[view.state];
   const pencil = view.rows.length > 0 && !final && (
     <button type="button" aria-label="Cambiar el documento" title="Facturar a otro documento" onClick={onEditDocument} disabled={disabled} className="inline-flex align-middle text-clinical-blue disabled:opacity-40"><Pencil className="ml-1 h-3 w-3" aria-hidden="true" /></button>
   );

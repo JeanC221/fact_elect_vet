@@ -55,3 +55,11 @@ export function subscribeEmissionModeSync(onSync: () => void, env: ModeSyncEnv |
     doc.removeEventListener("visibilitychange", onVisibility);
   };
 }
+
+/**
+ * Plan CE · CE5 — mode and «solo documento» switch share one read, so one rule: a failed re-read keeps the last read the
+ * server confirmed; with none, there is no mode (`null`) and the switch is OFF — never invented on.
+ */
+export function nextServerRead<T>(previous: T | null, fetched: T | null): T | null {
+  return fetched ?? previous;
+}

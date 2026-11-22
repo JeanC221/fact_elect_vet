@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fallbackCodeOf, type CatalogMapping } from "@/mappers/catalogMapping";
-import type { EnvironmentMode } from "@/mappers/credentials";
 import { resolveEmissionGate, type CachedModeRead, type EmissionGate } from "@/mappers/emissionModeState";
 import type { ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import { EMPTY_CATALOG, type CatalogLoad } from "@/mappers/siigoCatalogSnapshot";
@@ -9,7 +8,6 @@ import {
   FALLBACK_ITEM_CODE_KEY,
   MAPPING_KEY,
   fetchServerMapping,
-  fetchServerMode,
   loadCatalog,
   pollCatalog,
   pollMapping,
@@ -18,7 +16,8 @@ import {
   readLocalCatalog,
   readLocalMapping,
 } from "./emissionOptionsStorage";
-import { nextServerMode, subscribeEmissionModeSync } from "./emissionModeSync";
+import { nextServerRead, subscribeEmissionModeSync } from "./emissionModeSync";
+import { fetchServerModeRead, type ServerModeRead } from "./serverModeRead";
 
 // Re-exported: settings/mapping/page.tsx imports these storage keys from here.
 export {
@@ -44,6 +43,7 @@ export interface EmissionOptionsResult extends ProvetToSiigoOptions {
   gate: EmissionGate;
   /** Re-asks the server for the mode. There was no refresh path before this. */
   refreshMode: () => Promise<void>;
+  customerIdOnly: boolean; // CE5: the server's «solo documento» switch, same read and refresh as the mode; unknown ⇒ off
 }
 
 /**
@@ -66,7 +66,7 @@ function legacyOrSaved(saved: string | null | undefined, legacy: string | undefi
 }
 
 export function useEmissionOptions(): EmissionOptionsResult {
-  const [serverMode, setServerMode] = useState<EnvironmentMode | null>(null);
+  const [read, setRead] = useState<ServerModeRead | null>(null); // the mode and the CE5 switch, from the same server read
   const [cachedMode, setCachedMode] = useState<CachedModeRead>(readCachedMode);
   const [isModeReady, setIsModeReady] = useState(false);
   const [mapping, setMapping] = useState<CatalogMapping>(readLocalMapping);
@@ -75,15 +75,14 @@ export function useEmissionOptions(): EmissionOptionsResult {
   const [fallbackItemCode, setFallbackItemCode] = useState<string | undefined>(readFallbackItemCode);
 
   const loadMode = useCallback(async () => {
-    const next = await fetchServerMode();
-    setServerMode(next);
+    setRead(await fetchServerModeRead());
     setIsModeReady(true);
   }, []);
 
   // Relectura silenciosa del modo (sin cerrar la compuerta): si falla, queda el último modo que el servidor confirmó.
   const syncMode = useCallback(async () => {
-    const fetched = await fetchServerMode();
-    setServerMode((previous) => nextServerMode(previous, fetched));
+    const fetched = await fetchServerModeRead();
+    setRead((previous) => nextServerRead(previous, fetched));
   }, []);
 
   const loadCatalogNow = useCallback(async () => {
@@ -102,7 +101,7 @@ export function useEmissionOptions(): EmissionOptionsResult {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [server, mode] = await Promise.all([fetchServerMapping(), fetchServerMode()]);
+      const [server, fresh] = await Promise.all([fetchServerMapping(), fetchServerModeRead()]);
       if (cancelled) return;
       if (server) {
         setMapping(server);
@@ -110,7 +109,7 @@ export function useEmissionOptions(): EmissionOptionsResult {
       }
       // `serverMode` stays null when the request failed. The gate reads that as
       // "unconfirmed" instead of silently trusting the sandbox default.
-      setServerMode(mode);
+      setRead(fresh);
       setIsModeReady(true);
     })();
     return () => { cancelled = true; };
@@ -135,7 +134,7 @@ export function useEmissionOptions(): EmissionOptionsResult {
         // server confirmation, so drop the confirmation and re-derive from cache
         // (which is exactly what the previous `setMode(readMode())` did).
         setCachedMode(readCachedMode());
-        setServerMode(null);
+        setRead(null);
         void syncMode(); // y se vuelve a confirmar de inmediato, sin esperar al sondeo
       }
       if (e.key === FALLBACK_ITEM_CODE_KEY) setFallbackItemCode(readFallbackItemCode());
@@ -184,7 +183,7 @@ export function useEmissionOptions(): EmissionOptionsResult {
 
   const gate = resolveEmissionGate({
     settled: isModeReady,
-    serverMode,
+    serverMode: read?.mode ?? null,
     cached: cachedMode,
     catalog: { settled: catalogSettled, source: catalog.source },
   });
@@ -196,7 +195,7 @@ export function useEmissionOptions(): EmissionOptionsResult {
     mode: gate.mode,
     isModeReady,
     gate,
-    refreshMode,
+    refreshMode, customerIdOnly: read?.customerIdOnly ?? false,
     // 10.11: the saved mapping's `__fallback__` entry wins; the legacy
     // per-device key only covers a mapping not yet saved since the migration.
     fallbackItemCode: legacyOrSaved(fallbackCodeOf(mapping), fallbackItemCode),

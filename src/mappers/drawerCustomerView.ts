@@ -21,8 +21,10 @@ export interface DrawerCustomerInput {
   provet: QuickEditFormValues;
   form: QuickEditFormValues;
   selector: CustomerSelector;
-  /** `formErrors(form)`: field → message. */
+  /** `eligibilityErrors(form, customerRef)`: field → message (the ones that block the button). */
   errors: Record<string, string>;
+  /** Plan CE · CE5 — the invoice goes out with only this customer's document (`customerRefSource` ≠ null). */
+  idOnly?: boolean;
 }
 export interface DrawerCustomerRow { label: string; value: string | null }
 export interface DrawerCustomerChip { key: CustomerFieldKey; label: string; ok: boolean }
@@ -41,6 +43,8 @@ export interface DrawerCustomerView {
   documentChanged: boolean;
   documentChangedLabel: string | null;
   canRetry: boolean;
+  /** CE5: «solo documento» — the body carries the document and Siigo's email only; the block says so. */
+  idOnly: boolean;
 }
 
 const CHIPS: ReadonlyArray<readonly [CustomerFieldKey, string]> = [["identificationNumber", "Documento"], ["email", "Correo"], ["address", "Dirección"], ["cityKey", "Ciudad"]];
@@ -55,7 +59,7 @@ function differenceLabel(diffs: CustomerDifference[]): string {
   return fields[0] === "name" ? "Cliente existente · nombre distinto" : "Cliente existente · correo distinto";
 }
 
-export function drawerCustomerView({ siigo, provet, form, selector, errors }: DrawerCustomerInput): DrawerCustomerView {
+export function drawerCustomerView({ siigo, provet, form, selector, errors, idOnly = false }: DrawerCustomerInput): DrawerCustomerView {
   const documentChanged = form.identificationType !== provet.identificationType || form.identificationNumber.trim() !== provet.identificationNumber.trim();
   const finalConsumer = selector === "FinalConsumer";
   // Decision 5: the phone is never asked for; an invalid one from Provet still blocks (D21), so only then it shows.
@@ -67,6 +71,8 @@ export function drawerCustomerView({ siigo, provet, form, selector, errors }: Dr
     documentChanged: documentChanged && !finalConsumer,
     documentChangedLabel: documentChanged && !finalConsumer ? `Distinto de Provet (${doc(provet)})` : null,
     canRetry: false,
+    // Only an existing customer (found) can be «solo documento»; every other state keeps today's block.
+    idOnly: idOnly && siigo.status === "found" && !finalConsumer,
   };
   const hidden = (): Pick<DrawerCustomerView, "visibleFields" | "errorFields"> => ({ visibleFields: withError, errorFields: withError });
   const open = (): Pick<DrawerCustomerView, "visibleFields" | "errorFields"> => ({ visibleFields: all, errorFields: withError });

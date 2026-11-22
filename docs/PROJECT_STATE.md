@@ -2434,7 +2434,23 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
   - Nuevo: `idOnlyEligibility.ts` 28.
 - **Siguiente:** `/clear` y `/subtarea CE5` (Sonnet + `frontend-stack`), con los 3 puntos de arriba.
 
+#### CE5 ✅ (2026-11-22)
+- **Qué:** el cajón activa la variante «solo documento» (CE2–CE4 ya existían; nadie la pasaba).
+  - **Bandera:** `src/hooks/serverModeRead.ts` (nuevo, 31): una sola lectura de `GET /api/emission-mode` (`mode` + `customerIdOnly`). Solo el booleano `true` la enciende. `useEmissionOptions` guarda esa lectura y expone `customerIdOnly`; refresco: el de `emissionModeSync.ts` (aviso al guardar, volver a la pestaña, sondeo de 60 s). `nextServerRead`: una relectura fallida conserva la última confirmada; sin lectura previa, apagada. El chip de la barra no cambia (`fetchServerMode` sigue igual, ahora en el archivo nuevo y reexportado).
+  - **Hallazgo 1 del code-review de CE4 (documento viejo):** `useSiigoCustomer` guarda cada respuesta con su documento (`settledCustomerState`): una respuesta de otro documento (tras ✎, antes de que corra el efecto) se ve como «consultando», nunca habilita la variante.
+  - **Hallazgos 2 y 3:** `useDrawerCustomer` calcula `customerRef = { enabled, siigo }` y los errores con `eligibilityErrors(values, customerRef)`; el cajón usa esos errores para campos **y** botón (`emissionBlockers` recibe el mismo `customerRef`), así coinciden. Un teléfono inválido sigue dando D21 y su campo sigue visible.
+  - **Envío:** el cajón pasa `customerRef` a `onSubmit` → `submitInvoice` → `submitEmission`; el reenvío F.8 («Emitir de todos modos») lo conserva en `externalMatch`, para armar el mismo cuerpo. Camino directo: sin cambio.
+  - **Vista:** `drawerCustomerView` gana `idOnly` (solo con Siigo `found`, no consumidor final); `DrawerCustomerBlock` muestra la nota «Siigo ya tiene a este cliente: la factura se envía solo con su documento…». Estados nuevo, sin confirmar, sin correo en Siigo (P-CE2) y consumidor final: idénticos a hoy.
+- **Evidence gate:** sin guard nuevo; usa `customerRefSource` (CE3), la única regla. Blast radius: bandera apagada o desconocida ⇒ cajón y cuerpo de hoy. Si la pantalla y el servidor discreparan, el servidor sigue rechazando la variante con la bandera apagada (`customer_id_only_disabled`, CE2/CE6) y el panel dice «recargue».
+- **Tests (RED confirmado, 13 fallos sin la implementación):** `QuickEditDrawer.soloDocumento.test.ts` (10: bandera encendida/apagada, nuevo, sin correo, sin confirmar, consumidor final, D21, `customerRef` llega a `onSubmit`), `siigoCustomerLookup.test.ts` +4, `emissionOptionsStorage.test.ts` +2, `emissionModeSync.test.ts` +3 (y el chequeo de `no-store` apunta al archivo nuevo), `drawerCustomerView.test.ts` +2. Golden de contado, `emissionEligibility.test.ts`, `QuickEditDrawer.test.ts` y el snapshot del payload sin editar y verdes.
+- **Gates:** `tsc` ✔, `vitest` 337 archivos / 7340 ✔ (236 skipped), `next build` ✔. Playwright: es CE7.
+- **`wc -l` (antes → después):** `useEmissionOptions.ts` 213 → 212, `emissionOptionsStorage.ts` 224 → 214, `useInvoiceEmission.ts` 110 → 110, `QuickEditDrawer.tsx` 142 → 143, `invoiceEmissionClient.ts` 136 → 137, `useDrawerCustomer.ts` 40 → 50, `drawerCustomerView.ts` 96 → 102, `DrawerCustomerBlock.tsx` 99 → 102. Los archivos sobre 150 no crecen.
+- **Para Jean:** nada nuevo. La bandera sigue apagada en Vercel hasta CE8.
+- **Siguiente:** `/clear` y `/subtarea CE7` (Sonnet + `run`).
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE5 ✅ (2026-11-22)
+- El cajón ya usa la variante: con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida y un cliente que Siigo tiene con nombre y correo, no pide dirección, ciudad ni nombre, lo dice en una nota y emite con solo el documento (el reenvío F.8 también). Bandera apagada o desconocida: el cajón de hoy. Gates: `tsc` ✔, `vitest` 7340 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE7` (Sonnet).
 ### Plan CE (cliente existente, solo documento): CE4 ✅ (2026-11-22)
 - Con la variante activa para el cliente, el botón ya no pide nombre, dirección, ciudad ni responsabilidad fiscal (`src/mappers/idOnlyEligibility.ts`). En todo otro estado, los bloqueos son los de hoy. El cajón todavía no la pasa: lo hace CE5. Gates: `tsc` ✔, `vitest` 7319 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE5` (Sonnet).
 ### Plan CE (cliente existente, solo documento): CE6 ✅ (2026-11-22)
