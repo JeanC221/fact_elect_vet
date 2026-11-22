@@ -2487,8 +2487,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **`wc -l` antes → después:** `QuickEditDrawer.tsx` 143 → 143; `DrawerDataAlerts.tsx` 97 → 99; `unmappedSummary.ts` nuevo 42. `useQuickEditForm.ts` sin cambios (65).
 - **Evidence gate:** no hay guard nuevo (solo presentación; el bloqueo es el de hoy).
 
+#### CP4 ✅ (2026-11-22)
+- **Qué:** `DrawerCustomerFold.tsx` (nuevo): resumen de una línea (insignia, nombre, documento, chips ✓/✗, «ver datos / ocultar», `aria-expanded`) y `customerFoldOpen` (error ⇒ abierto; si no, la elección de la persona, cerrado por defecto). `DrawerCustomerSection.tsx` pliega solo el estado `new` (el cuerpo queda montado con `hidden`: los ids `qe-*` siguen en el DOM). `useQuickEditForm.ts`: `customerOpen` (se reinicia al cambiar de fila; `reveal()` lo abre, así «Corregir…» alcanza el campo).
+- **Tests:** `DrawerCustomerFold.test.ts` (RED confirmado: módulo inexistente): todo en verde ⇒ cerrado; dirección vacía ⇒ abierto aunque se haya cerrado; chip ✗; ids `qe-*` con el cuerpo oculto; el existente no lleva pliegue.
+- **Gates:** `tsc` ✔, `vitest` 7355 ✔ (339 archivos), `next build` ✔. Emisión, Zod, `src/app/api/**` y snapshots sin tocar.
+- **`wc -l` antes → después:** `DrawerCustomerSection.tsx` 71 → 81 · `useQuickEditForm.ts` 65 → 69 · `QuickEditDrawer.tsx` 143 → 143 · `DrawerCustomerFold.tsx` nuevo 36.
+- **Refresco:** sin dato de servidor nuevo (estado local del cajón).
+- **Siguiente:** `/subtarea CP5` (Sonnet).
+
 ## Last Update
 
+### Plan CP: CP4 ✅ (2026-11-22)
+- «Cliente nuevo» se pliega a una línea (nombre, documento, chips ✓/✗) cuando todo está en verde; con un campo en rojo se abre solo y «Corregir…» también lo abre. Los demás estados del cliente no cambian. Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP5` (Sonnet).
 ### Plan CP: CP3 ✅ (2026-11-22)
 - Ítems sin producto: el detalle del cajón queda siempre cerrado y el aviso sale una sola vez, agrupado («Medicamento Recetado ×14, …»); el botón sigue bloqueado. Gates: `tsc` ✔, `vitest` 7347 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP4` (Sonnet; mockup ya aprobado).
 ### Plan CP: CP2 ✅ correo largo apilado + nota P-CP5 (2026-11-22)

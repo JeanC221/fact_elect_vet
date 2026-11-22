@@ -122,7 +122,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       <div className={isSubmitting || held ? "pointer-events-none flex flex-col gap-3 opacity-55" : "flex flex-col gap-3"} aria-disabled={isSubmitting || held ? true : undefined}>
         <section className={SECTION} aria-labelledby="qe-sec-client">
           <h3 id="qe-sec-client" className={SECTION_TITLE}>Se factura a</h3>
-          <DrawerCustomerSection customer={customer} values={values} provet={f.provet} errors={shownErrors} editingDocument={f.editingDocument} disabled={isSubmitting} onEditDocument={f.setEditingDocument} replace={f.replace} onTouch={f.touch} />
+          <DrawerCustomerSection customer={customer} values={values} provet={f.provet} errors={shownErrors} editingDocument={f.editingDocument} customerOpen={f.customerOpen} onCustomerOpen={f.setCustomerOpen} disabled={isSubmitting} onEditDocument={f.setEditingDocument} replace={f.replace} onTouch={f.touch} />
         </section>
         <section className={SECTION} aria-labelledby="qe-sec-pay">
           <h3 id="qe-sec-pay" className={SECTION_TITLE}>Pago</h3>

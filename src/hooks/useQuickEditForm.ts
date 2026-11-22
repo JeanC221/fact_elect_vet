@@ -19,6 +19,8 @@ export function useQuickEditForm(detail: QuickEditDetail | null, defaults: Fisca
   const [editingDocument, setEditingDocument] = useState(false);
   // H11: fields of an existing customer the person asked to see (a quick fix pointing at a hidden field).
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  // CP4: the person's choice for the folded «Cliente nuevo» block (null = untouched: closed unless a field has an error).
+  const [customerOpen, setCustomerOpen] = useState<boolean | null>(null);
   const [itemsOpen, setItemsOpen] = useState<boolean | null>(null);
   // M.5 (E13): amounts the panel opened (or the user last accepted) with; a later poll that differs raises the notice.
   const [reviewedSignature, setReviewedSignature] = useState<string | null>(detailSignature(detail));
@@ -34,6 +36,7 @@ export function useQuickEditForm(detail: QuickEditDetail | null, defaults: Fisca
     setEditingDocument(false);
     setRevealed(new Set());
     setItemsOpen(null);
+    setCustomerOpen(null);
     if (initialFocus) setTimeout(() => document.getElementById(initialFocus.target)?.focus(), 0);
     setReviewedSignature(detailSignature(detail));
   }, [detail?.id]);
@@ -59,7 +62,8 @@ export function useQuickEditForm(detail: QuickEditDetail | null, defaults: Fisca
     replace: (fn: (prev: QuickEditFormValues) => QuickEditFormValues) => setTyped(fn),
     touched, touch: (key: string) => () => setTouched((prev) => (prev.has(key) ? prev : new Set(prev).add(key))),
     attempted, setAttempted, isEditingAmount, setIsEditingAmount, editingDocument, setEditingDocument,
-    revealed, reveal: (key: string) => setRevealed((prev) => (prev.has(key) ? prev : new Set(prev).add(key))),
+    revealed, reveal: (key: string) => { setCustomerOpen(true); setRevealed((prev) => (prev.has(key) ? prev : new Set(prev).add(key))); },
+    customerOpen, setCustomerOpen,
     itemsOpen, setItemsOpen, reviewedSignature, setReviewedSignature,
   };
 }
