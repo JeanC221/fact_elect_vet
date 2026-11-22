@@ -131,7 +131,7 @@ Orden: `CF0 → (CF1, CF2, CF3, CF4, CF6 en cualquier orden) → CF5 → CF7 →
 | Tarea | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- |
 | CF0 | ✅ | 2026-11-22 | este commit |
-| CF1 | ⏳ | — | — |
+| CF1 | ✅ | 2026-11-22 | este commit |
 | CF2 | ⏳ | — | — |
 | CF3 | ⏳ | — | — |
 | CF4 | ⏳ | — | — |
