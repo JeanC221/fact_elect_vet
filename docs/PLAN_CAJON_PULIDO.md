@@ -60,4 +60,5 @@ Todas son **Sonnet** (solo presentación; la emisión no cambia). Ninguna lleva 
 | Tarea | Estado |
 | :--- | :--- |
 | CP0 | ✅ 2026-11-22 (este commit) |
-| CP1–CP7 | ⏳ |
+| CP1 | ✅ 2026-11-22 (mockup listo; **falta el «aprobado por Jean»** para CP4–CP6) |
+| CP2–CP7 | ⏳ |

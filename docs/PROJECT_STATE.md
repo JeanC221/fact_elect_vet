@@ -2462,7 +2462,19 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Para Jean:** (1) ~~«sí» al texto `solo-documento`~~ hecho. (2) CE8: encender la bandera en Vercel con el contador y emitir **una** factura a un cliente que ya existe en Siigo y tiene correo (§7 del plan); la prueba de hoy no mide que Siigo acepte el cuerpo reducido.
 - **Siguiente:** CE8 (Jean). Plan CE: CE0–CE7 ✅.
 
+### Resolved — Plan CP
+
+Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 2026-11-22**. Tareas CP0…CP7 en §1, estado en §5. Solo presentación.
+
+#### CP1 ✅ (2026-11-22)
+- **Qué:** mockup `docs/ui/mockups/34-cajon-pulido.html` (enlazado en `index.html`), 5 casos × 3 anchos (480 / 560 / 640 px), datos ficticios: (A) cliente nuevo plegado en verde y abierto con la dirección en rojo, (B) existente con correo largo que parte la línea, (C) 20 ítems sin producto con aviso agrupado y detalle cerrado, (D) lista «nombre ····· cantidad × valor» con scroll propio. Revisado en Chromium: sin desborde horizontal en ningún caso, 0 errores de página.
+- **Sin código ni tests:** los gates no aplican; no se tocó `src/`.
+- **Para Jean:** abrir el mockup y dar el «aprobado» (o pedir cambios); sin él no empiezan CP4, CP5 ni CP6. Elegir el ancho se decide midiendo en CP6.
+- **Siguiente:** `/subtarea CP2` y `/subtarea CP3` (no necesitan el mockup); tras su «aprobado», CP4 y CP5.
+
 ## Last Update
+### Plan CP: CP1 ✅ mockup listo (2026-11-22)
+- `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable, ítems «nombre ····· valor», aviso agrupado de ítems sin producto, correo largo y anchos 480/560/640. Falta el «aprobado» de Jean para CP4–CP6. Solo documentación y mockup: sin gates. Siguiente: CP2 y CP3 (sin mockup). Detalle en `### Resolved — Plan CP`.
 ### Plan CP (pulido del cajón) aprobado + backlog Plan CU (2026-11-22)
 - **Plan CP aprobado** por Jean (`docs/PLAN_CAJON_PULIDO.md`, CP0–CP7, todas Sonnet, solo presentación): correo de Siigo que se sale, ítems sin producto (detalle cerrado + aviso agrupado), cliente plegable, ítems «nombre ..... valor» y ancho del cajón. Prefijo CP registrado en la skill `/subtarea`. CP0 ✅. Siguiente: `/subtarea CP2` o `CP3` (sin mockup) y `CP1` (mockup).
 - **Backlog, Plan CU (sin plan escrito, no aprobado):** completar desde el cajón el correo (luego dirección, ciudad y responsabilidad fiscal) de un cliente que **ya existe** en Siigo, escribiendo en el tercero. Hoy no se puede: Siigo ignora el bloque `customer` de la factura cuando el tercero existe (`EVIDENCIA_APIS.md` §1.14). Vía posible: `PUT /v1/customers/{id}` (**solo documentado, nunca medido**). Riesgos: escritura nueva a terceros; si el `PUT` reemplaza todo, un envío parcial borra datos (mitigar con leer-mezclar-escribir); fallo a medias entre el `PUT` y la factura; el cambio afecta a todas las facturas futuras del cliente. Condición para empezar: un tercero propio de Jean en Siigo (sin facturas) para medir primero con un script de solo lectura y luego una escritura supervisada. Modelo previsto: **Opus** con `/code-review high` y evidence gate. Prioridad: después de CE8 y CP.
