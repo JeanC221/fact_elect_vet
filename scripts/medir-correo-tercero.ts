@@ -16,10 +16,15 @@
  * documentos. Con --detalle añade el número de factura (FV) de los casos en que los correos difieren, para
  * revisar el destinatario a mano en Siigo Nube (M2). La salida va a /medicion-*.txt, fuera de git.
  *
- *   export DATABASE_URL=...  SUPABASE_DB_CA_CERT="$(cat prod-ca-2021.crt)"   # más SIIGO_* de .env.local
- *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts [--n=40] [--detalle] > medicion-correo-tercero.txt
+ * Historial, una de dos:
+ *   a) Conexión directa: DATABASE_URL y SUPABASE_DB_CA_CERT en el entorno.
+ *   b) Sin la clave de la base: correr HISTORIAL_SQL (abajo) en el SQL Editor de Supabase, descargar el CSV y pasar
+ *      --historial=ruta.csv. Columnas: invoice_id, invoice_number, emitted_at, email.
+ *
+ *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts [--n=40] [--detalle] [--historial=historial.csv]
  */
 
+import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 import { overridingDatabaseUrlParams, overridingParamsMessage } from "../src/mappers/databaseUrl";
@@ -66,7 +71,60 @@ async function http(method: "GET" | "POST", path: string, headers: Record<string
   return { status: res.status, json, retryAfter: res.headers.get("retry-after") };
 }
 
-interface HistoryRow { invoice_id: string; invoice_number: string | null; emitted_at: Date | null; email: string | null }
+interface HistoryRow { invoice_id: string; invoice_number: string | null; email: string | null }
+
+const HISTORIAL_SQL = `SELECT invoice_id, invoice_number, emitted_at, form_snapshot->>'email' AS email
+  FROM invoices
+ WHERE (document_kind IS NULL OR document_kind = 'invoice') AND stamp_requested IS TRUE
+ ORDER BY emitted_at DESC NULLS LAST
+ LIMIT $1`;
+
+/** RFC 4180 CSV (quoted fields, doubled quotes, CRLF) → records by header name. */
+export function parseCsv(text: string): Record<string, string>[] {
+  const out: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.some((f) => f !== "")) out.push(row);
+      row = [];
+    } else field += c;
+  }
+  row.push(field);
+  if (row.some((f) => f !== "")) out.push(row);
+  const [header, ...body] = out;
+  if (!header) return [];
+  const names = header.map((h) => h.replace(/^\uFEFF/, "").trim());
+  return body.map((r) => Object.fromEntries(names.map((h, i) => [h, r[i] ?? ""])));
+}
+
+function historyFromCsv(path: string, n: number): HistoryRow[] {
+  const records = parseCsv(readFileSync(path, "utf8"));
+  if (records.length > 0 && !("invoice_id" in records[0] && "email" in records[0])) {
+    throw new Error("El CSV no tiene las columnas invoice_id y email: use la consulta HISTORIAL_SQL del encabezado del script.");
+  }
+  return records.slice(0, n).map((r) => ({ invoice_id: r.invoice_id, invoice_number: r.invoice_number || null, email: r.email || null }));
+}
+
+async function historyFromDb(n: number): Promise<HistoryRow[]> {
+  const dbUrl = env("DATABASE_URL");
+  const pool = new Pool({ connectionString: dbUrl, ssl: sslFor(dbUrl, process.env.SUPABASE_DB_CA_CERT), max: 1, connectionTimeoutMillis: 10_000, application_name: "scripts/medir-correo-tercero.ts" });
+  try {
+    return (await pool.query<HistoryRow>(HISTORIAL_SQL, [n])).rows;
+  } finally {
+    await pool.end();
+  }
+}
 
 const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 const table = (title: string, m: Map<string, number>) => {
@@ -77,23 +135,9 @@ const table = (title: string, m: Map<string, number>) => {
 async function main(): Promise<void> {
   const n = Math.min(Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4)) || 40, 200);
   const detail = process.argv.includes("--detalle");
-
-  const dbUrl = env("DATABASE_URL");
-  const pool = new Pool({ connectionString: dbUrl, ssl: sslFor(dbUrl, process.env.SUPABASE_DB_CA_CERT), max: 1, connectionTimeoutMillis: 10_000, application_name: "scripts/medir-correo-tercero.ts" });
-  let rows: HistoryRow[];
-  try {
-    const r = await pool.query<HistoryRow>(
-      `SELECT invoice_id, invoice_number, emitted_at, form_snapshot->>'email' AS email
-         FROM invoices
-        WHERE (document_kind IS NULL OR document_kind = 'invoice') AND stamp_requested IS TRUE
-        ORDER BY emitted_at DESC NULLS LAST
-        LIMIT $1`,
-      [n],
-    );
-    rows = r.rows;
-  } finally {
-    await pool.end();
-  }
+  const csv = process.argv.find((a) => a.startsWith("--historial="))?.slice(12);
+  const rows = csv ? historyFromCsv(csv, n) : await historyFromDb(n);
+  if (rows.length === 0) throw new Error("El historial no trajo ninguna factura.");
 
   const partnerId = env("SIIGO_PARTNER_ID");
   const auth = await http("POST", "/auth", { "Partner-Id": partnerId }, { username: env("SIIGO_USERNAME"), access_key: env("SIIGO_ACCESS_KEY") });
@@ -168,7 +212,10 @@ async function main(): Promise<void> {
   if (detail) console.log(`\nFacturas para revisar el destinatario en Siigo Nube (M2): ${toReview.join(", ") || "ninguna"}`);
 }
 
-main().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : String(e));
-  process.exit(1);
-});
+// `main` no corre bajo Vitest (convención de `buscar-cedula-provet.ts`).
+if (!process.env.VITEST) {
+  main().catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  });
+}
