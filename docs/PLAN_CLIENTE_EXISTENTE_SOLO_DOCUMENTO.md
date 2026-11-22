@@ -187,4 +187,4 @@ Por qué cada modelo (`AGENT_WORKFLOW_RULES.md` §4): CE2–CE4 cambian el cuerp
 | CE5 | ✅ | 2026-11-22 | este commit |
 | CE6 | ✅ | 2026-11-22 | este commit |
 | CE7 | ✅ | 2026-11-22 | este commit |
-| CE8 | ⏳ (Jean) | — | — |
+| CE8 | ⏳ (Jean: espera la prueba en vivo; variable aún sin crear en Vercel) | — | — |

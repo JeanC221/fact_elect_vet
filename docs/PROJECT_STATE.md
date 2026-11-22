@@ -2463,6 +2463,8 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Siguiente:** CE8 (Jean). Plan CE: CE0–CE7 ✅.
 
 ## Last Update
+### Plan CE: CE8 pendiente de Jean (anotado 2026-11-22)
+- CE0–CE7 ✅ y mergeado a `main` (PR 133, `6f5d61e`); `CUSTOMER_ID_ONLY_ENABLED` **no existe en Vercel** (apagada: producción igual que antes). Jean avisará cuando haga la prueba en vivo. Al avisar: (1) anotar el resultado en `docs/apis/EVIDENCIA_APIS.md` (¿Siigo aceptó el cuerpo reducido? ¿a qué correo salió? ¿DIAN aceptada?), (2) marcar CE8 en el plan §11, (3) si Siigo lo rechazó, apagar la bandera y registrar el código exacto del 4xx (CE6 no lo conoce).
 ### Plan CE (cliente existente, solo documento): CE7 ✅ (2026-11-22)
 - Probado en Chromium real, con la bandera encendida y apagada, el cajón en los estados de §2: encendida, el existente con correo no pide nada y envía solo su documento y el correo de Siigo (también con la dirección vacía en Provet); nuevo, sin confirmar, sin correo y consumidor final siguen como hoy; apagada, el cajón es el de hoy. Texto de ayuda «Solo con su documento» aprobado por Jean el 2026-11-22. Gates: `tsc` ✔, `vitest` 7341 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: **CE8 (Jean)**: encender la bandera en Vercel y emitir una factura real supervisada.
 ### Plan CE (cliente existente, solo documento): CE5 ✅ (2026-11-22)
