@@ -1,7 +1,6 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleHelp, Loader2, Pencil, Send } from "lucide-react";
 import { formatCOP, formatDate, sumQuickEditItems, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
 import { documentRefText } from "@/mappers/documentNumberView";
@@ -11,14 +10,13 @@ import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced, withPaymentMode } from "@/mappers/emissionEligibility";
 import type { EmissionGate } from "@/mappers/emissionModeState";
-import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
-import { EmissionModeBanner } from "./EmissionModeBanner";
+import type { UnmappedItem } from "@/mappers/provetToSiigo";
+import { DrawerAlerts } from "./DrawerAlerts";
 import { CreditPaymentField } from "./CreditModeParts";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import { ReconciliationBar } from "./ReconciliationBar";
-import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
-import { detailSignature, drawerRowStatus, PROVET_CHANGED_TEXT, providerChangedUnderPanel } from "@/mappers/drawerRowStatus";
+import { detailSignature, drawerRowStatus, providerChangedUnderPanel } from "@/mappers/drawerRowStatus";
 import type { QueueStateStatus, QueueStateWire } from "@/mappers/queueStateWire";
 import { Drawer } from "./ui/Drawer";
 import { Button } from "./ui/Button";
@@ -88,19 +86,12 @@ const ROW_TONE = {
   red: "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text",
   green: "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text",
 } as const;
-const ROW_ALERT = { amber: "warn", red: "err", green: "ok" } as const;
 /** Quick-fix buttons of an error: label and the field they take the cursor to. */
 const QUICK_FIX: Partial<Record<QuickAction, { label: string; field: string }>> = {
   edit_identification: { label: "Corregir documento", field: "identificationNumber" },
   edit_payments: { label: "Ajustar el pago", field: "paidAmount" }, edit_email: { label: "Corregir el correo", field: "email" },
   reload: { label: "Recargar", field: "" },
 };
-
-/** «No sabemos si la factura se creó. No la vuelva…» → the first sentence as a title and the rest as its text. */
-export function splitFirstSentence(text: string): { title: string; rest: string } {
-  const i = text.indexOf(". ");
-  return i === -1 ? { title: text.replace(/\.$/, ""), rest: "" } : { title: text.slice(0, i), rest: text.slice(i + 2) };
-}
 
 /** `$ 85.000`: el mismo formato de `formatCOP`, con espacio tras el signo (E-01). */
 const money = (value: number): string => formatCOP(value).replace("$", "$ ");
@@ -143,9 +134,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [attempted, setAttempted] = useState(!!initialFocus);
   const [fiscalOpen, setFiscalOpen] = useState(!!initialFocus?.fiscal);
-  // The error sits at the top of the body while the button is in the fixed footer: bring it into view when it appears.
-  const errorRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (errorMessage) errorRef.current?.scrollIntoView?.({ block: "nearest" }); }, [errorMessage]);
   // M.5 (E13): amounts the panel opened (or the user last accepted) with; a later poll that differs raises the notice.
   const currentSignature = detailSignature(detail);
   const [reviewedSignature, setReviewedSignature] = useState<string | null>(currentSignature);
@@ -183,25 +171,8 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const balanced = detail !== null && (pending || isBalanced(detail, values.paidAmount));
   const missingFallback = detail !== null && !pending && detail.items.length === 0 && !fallbackItemCode;
   const missingSiigoSettings = !documentTypeId || !sellerId;
-  // C-11. Provet's header total and its own invoice rows disagree for this
-  // consultation. Unlike the two checks above, this one cannot be fixed from
-  // Ajustes — the source data itself is wrong — so it is styled as a rejection,
-  // not as a pending configuration step.
-  const totalMismatch = pending ? null : detail?.totalMismatch ?? null;
-  // C-16. NOT a disagreement: an invoice and its credit note cancel each
-  // other to the cent. Both of Provet's numbers are correct here, so this is
-  // deliberately a separate flag from totalMismatch rather than folded into
-  // it — the two need different messages and neither should imply the other.
-  const fullyReversed = detail?.fullyReversed ?? false;
-  // C-18. Independent of totalMismatch: after the fix in provetToQueue.ts,
-  // a consultation with a real credit note has items/total that AGREE (they
-  // are the ordinaria's rows alone), so totalMismatch is null for it — the
-  // checkbox below has to gate on this flag too, or the button would submit
-  // silently with no review at all for exactly the consultations that most
-  // need one.
-  const hasCreditNote = detail?.hasCreditNote ?? false;
   // gate.canEmit is part of canSubmit: the button is genuinely disabled, not merely refused after the click.
-  // C-15: a totalMismatch no longer hard-blocks by itself: the clinic confirms the neto (checkbox below) after reviewing
+  // C-15: a totalMismatch no longer hard-blocks by itself: the clinic confirms the neto (checkbox in DrawerDataAlerts) after reviewing
   // the invoice + credit-note lines. The server re-verifies a real credit note backs it (consultationInvoiceTotal.ts's
   // hasRealCreditNote), so this checkbox is never, on its own, sufficient to emit.
   // E-08: the DIAN refused the invoice just sent from this panel; re-emitting here would duplicate it.
@@ -258,10 +229,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     if (quickFix.field === "paidAmount") setIsEditingAmount(true);
     setTimeout(() => document.getElementById(fieldId(quickFix.field))?.focus(), 0);
   };
-  const names = unmappedItems.map((i) => `«${i.name}»`);
-  const unmappedTitle = unmappedItems.length === 1 ? `${names[0]} no tiene producto en Siigo` : `${unmappedItems.length} ítems no tienen producto en Siigo: ${names.join(", ")}`;
-  const unmappedCodes = unmappedItems.map((i) => `«${i.name}» (${unmappedItemDetail(i)})`).join(", ");
-  const catalogLink = <Link href="/settings/mapping" className="font-semibold underline">Ajustes → Mapeo de Catálogo</Link>;
   const unmappedCodeSet = new Set(unmappedItems.map((i) => i.code));
 
   const footer = held ? (
@@ -338,149 +305,15 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </div>
       )}
       <div className={showHelp ? "hidden" : "contents"}>
-      <div ref={errorRef} className="flex flex-col gap-3 empty:hidden">
-        {errorMessage && rejected && (
-          <Alert tone="err" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={splitFirstSentence(errorMessage).title}>
-            {errorDetail && (
-              <div data-testid="dian-text" className="mt-1.5 rounded-md border border-status-rejected-border bg-pure-white px-2.5 py-2 text-[13px] text-slate-text">
-                <div className="text-xs font-semibold text-muted">Mensaje de la DIAN (textual)</div>
-                <code className="break-words">{errorDetail}</code>
-              </div>
-            )}
-            <p className="mt-1.5"><b>Qué hacer:</b> {splitFirstSentence(errorMessage).rest}</p>
-          </Alert>
-        )}
-        {errorMessage && !rejected && outcomeUnknown && (
-          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={splitFirstSentence(errorMessage).title}>
-            {splitFirstSentence(errorMessage).rest}
-            <p className="mt-1.5"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise al área que corresponde.</p>
-          </Alert>
-        )}
-        {errorMessage && !rejected && !outcomeUnknown && (
-          <Alert
-            tone={errorSeverity === "warning" ? "warn" : "err"}
-            icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-            title={errorMessage}
-            actions={quickFix && !held ? <Button variant="secondary" size="sm" onClick={fixField}><Pencil className="h-3.5 w-3.5" aria-hidden="true" />{quickFix.label}</Button> : undefined}
-            detail={errorDetail && !held ? errorDetail : undefined}
-            detailLabel="Mensaje de Siigo (textual)"
-          />
-        )}
-      </div>
-      {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
-      {rowStatus && !(rejected && rowStatus.tone === "red") && (
-        <div data-testid="row-status-banner" data-tone={rowStatus.tone}>
-          <Alert
-            tone={ROW_ALERT[rowStatus.tone]}
-            icon={rowStatus.tone === "green" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : rowStatus.tone === "amber" ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-            title={rowStatus.tone === "green" ? "Ya está facturada" : rowStatus.tone === "amber" ? "No la emita todavía" : "No se puede emitir esta consulta"}
-            actions={rowStatus.offerClose ? <Button variant="primary" size="sm" onClick={onClose} disabled={isSubmitting}>Cerrar</Button> : undefined}
-          >
-            {rowStatus.text}
-          </Alert>
-        </div>
-      )}
-      {providerChanged && (
-        <div data-testid="provet-changed-notice">
-          <Alert
-            tone="warn"
-            icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-            title="Provet cambió esta consulta"
-            actions={<Button variant="secondary" size="sm" onClick={() => setReviewedSignature(currentSignature)} disabled={isSubmitting}><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />Ya revisé los datos</Button>}
-          >
-            {PROVET_CHANGED_TEXT}
-          </Alert>
-        </div>
-      )}
-      <EmissionModeBanner gate={gate} isRetrying={isRetryingMode} onRetry={onRetryMode} />
-      {missingFallback && (
-        <div id="qe-fallback" tabIndex={-1}>
-          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Esta consulta no tiene ítems registrados en Provet." />
-        </div>
-      )}
-      {/* 10.10. Same check as the mapper's UnmappedItemError, shown before submit. Emitting would bill
-          these lines without IVA or under an unknown code. E-04: reception cannot open the catalog, so
-          it is told to ask; administration keeps the full text with the link. */}
-      {unmappedItems.length > 0 && (
-        <div data-testid="unmapped-items" id="qe-unmapped" tabIndex={-1}>
-          <Alert
-            tone="err"
-            icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-            title={unmappedTitle}
-            detail={isAdmin ? undefined : unmappedCodes}
-            detailLabel="Detalle para administración"
-          >
-            {isAdmin
-              ? <>Sin producto de Siigo válido: {unmappedCodes}. Mapee cada ítem y sincronice el catálogo en {catalogLink} antes de emitir.</>
-              : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise al área que corresponde para que lo configure; después vuelva a abrir esta consulta."}
-          </Alert>
-        </div>
-      )}
-      {missingSiigoSettings && (
-        <div id="qe-settings" tabIndex={-1}>
-        <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={isAdmin ? "Falta configurar Siigo" : "Falta una configuración de Siigo"}>
-          {isAdmin
-            ? <>Falta configurar {!documentTypeId && !sellerId ? "el tipo de documento y el vendedor" : !documentTypeId ? "el tipo de documento" : "el vendedor"} de Siigo en {catalogLink} antes de poder emitir.</>
-            : "Avise al área que corresponde; usted no puede arreglarlo desde aquí."}
-        </Alert>
-        </div>
-      )}
-      {totalMismatch && (
-        <Alert tone="err" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Los totales de Provet no cuadran">
-          <div className="my-1.5 flex gap-6">
-            <div><div className="text-xs">La factura de Provet dice</div><div className="text-base font-bold">{money(totalMismatch.expectedTotal)}</div></div>
-            <div><div className="text-xs">Las líneas suman</div><div className="text-base font-bold">{money(totalMismatch.itemsTotal)}</div></div>
-          </div>
-          Si es una devolución que ya está en la consulta, confirme abajo el valor de las líneas. Si no, corrija la consulta en Provet antes de emitir.
-        </Alert>
-      )}
-      {/* C-18. Own message, independent of totalMismatch: after provetToQueue.ts's fix, items/total AGREE
-          for a consultation with a real credit note (they are the ordinaria's rows alone), so
-          totalMismatch is null here and would say nothing is wrong — which would be misleading. Provet
-          already refunded part of this consultation; emitting the ordinaria at its gross amount needs the
-          same human review as a mismatch, just for a different, honest reason. */}
-      {hasCreditNote && !totalMismatch && !fullyReversed && (
-        <Alert tone="err" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Esta consulta tiene una nota crédito parcial en Provet">
-          Se emite la factura ordinaria (arriba) por su valor completo; la nota crédito se emite después, aparte, desde «Notas crédito pendientes». Confirme abajo antes de emitir.
-        </Alert>
-      )}
-      {/* C-15/C-18. Human confirmation only — this checkbox does not decide anything about sign
-          convention (never inferred: see `### Por qué C-15 NO netea la cabecera` in docs/PROJECT_STATE.md).
-          It only records that a person reviewed the lines above and judges the neto correct. The server
-          independently re-verifies a real credit note backs this consultation (hasRealCreditNote) before
-          it will actually honor this — an unconfirmed or fabricated flag still gets
-          EmissionTotalMismatchError. Shown for EITHER totalMismatch or hasCreditNote: same human
-          judgment call, two different (and honestly named) reasons to ask for it. */}
-      {(totalMismatch || hasCreditNote) && !fullyReversed && (
-        <label className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey px-3 py-2.5 text-[13px] text-slate-text">
-          <input
-            type="checkbox"
-            id={fieldId("netConfirmed")}
-            checked={values.netConfirmed}
-            onChange={(e) => {
-              const checked = e.target.checked;
-              // Without this, checking the box does nothing visible: "Monto pagado" still defaults to
-              // detail.total (the raw Provet header — initialValues) and `balanced` compares it against
-              // sumQuickEditItems (C-3(a)), which is exactly the number this checkbox exists because it
-              // disagrees with. Only auto-fills on check; unchecking never overwrites a value the staff
-              // may have retyped by hand.
-              update({
-                netConfirmed: checked,
-                ...(checked && detail ? { paidAmount: sumQuickEditItems(detail.items) } : {}),
-              });
-            }}
-            disabled={isSubmitting}
-            className="mt-0.5 shrink-0"
-          />
-          <span>Revisé las líneas: el valor a facturar es <b>{money(itemsTotal)}</b></span>
-        </label>
-      )}
-      {/* C-16: mensaje propio — no hay descuadre que revisar; no reutiliza el texto de totalMismatch (aquí sería falso). */}
-      {fullyReversed && (
-        <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No hay factura que emitir">
-          Esta consulta fue facturada por {formatCOP(detail.total)} y luego revertida por completo con una nota crédito por el mismo importe. No hay factura que emitir: ambos importes de Provet son correctos y suman cero.
-        </Alert>
-      )}
+      <DrawerAlerts
+        detail={detail} isSubmitting={isSubmitting} isAdmin={isAdmin} errorMessage={errorMessage} errorDetail={errorDetail} errorSeverity={errorSeverity}
+        rejected={rejected} held={held} outcomeUnknown={outcomeUnknown} quickFix={quickFix} onFix={fixField} lock={lock} rowStatus={rowStatus}
+        providerChanged={providerChanged} onProviderReviewed={() => setReviewedSignature(currentSignature)} gate={gate} isRetryingMode={isRetryingMode} onRetryMode={onRetryMode}
+        missingFallback={missingFallback} unmappedItems={unmappedItems} missingSiigoSettings={missingSiigoSettings} documentTypeId={documentTypeId} sellerId={sellerId}
+        itemsTotal={itemsTotal} netConfirmed={values.netConfirmed} onClose={onClose}
+        // Without the auto-fill, checking the box does nothing visible: «Valor pagado» still defaults to Provet's raw header and `balanced` compares it against the items (C-3(a)). Unchecking never overwrites a retyped value.
+        onNetConfirmed={(checked) => update({ netConfirmed: checked, ...(checked ? { paidAmount: itemsTotal } : {}) })}
+      />
       <div className={isSubmitting || held ? "pointer-events-none flex flex-col gap-3 opacity-55" : "flex flex-col gap-3"} aria-disabled={isSubmitting || held ? true : undefined}>
       <section className={SECTION} aria-labelledby="qe-sec-client">
         <h3 id="qe-sec-client" className={SECTION_TITLE}>Cliente</h3>

@@ -136,6 +136,6 @@ Orden: `CF0 → (CF1, CF2, CF3, CF4, CF6 en cualquier orden) → CF5 → CF7 →
 | CF3 | ✅ | 2026-11-22 | este commit |
 | CF4 | ✅ | 2026-11-22 | este commit |
 | CF5 | ⏳ | — | — |
-| CF6 | ⏳ | — | — |
+| CF6 | ✅ | 2026-11-22 | este commit |
 | CF7 | ⏳ | — | — |
 | CF8 | ⏳ | — | — |

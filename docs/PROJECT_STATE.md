@@ -2280,7 +2280,19 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Evidence gate:** no aplica (no es guard; no bloquea nada).
 - **Siguiente:** CF6 o CF5 (CF5 requiere CF1, CF2, CF4 ✅: ya cumple), luego CF7 (Opus).
 
+#### CF6 ✅ (2026-11-22)
+- **Qué:** refactor sin cambio de comportamiento. Los avisos superiores del cajón salen de `QuickEditDrawer.tsx` a `DrawerAlerts.tsx` (rechazada, resultado sin confirmar, error de emisión, bloqueo de edición, estado de fila, «Provet cambió», modo; el scroll al error se movió con ellos). **Desviación del plan:** el archivo único habría pasado de 150 líneas (183), así que los avisos de configuración y datos de Provet (ítems sin mapear, configuración de Siigo, totales, nota crédito, casilla de neto, revertida) están en `DrawerDataAlerts.tsx`. `splitFirstSentence` pasó a `DrawerAlerts.tsx` (sin otros importadores). La casilla `qe-netConfirmed` y sus ids/`data-testid` no cambian.
+- **Tests:** `QuickEditDrawer.test.ts` y `.credito.test.ts` verdes **sin editar** (50). Nuevo `DrawerDataAlerts.test.ts` (4) por hallazgo del `/code-review high`. Sin RED: es un movimiento de código.
+- **`/code-review high`:** 5 nits, 4 corregidos (comentarios C-11/C-16/C-18 restaurados, comentario viejo, tests, desviación registrada); 1 omitido (`money` duplicado: ya existe igual en otros 4 archivos; limpieza aparte).
+- **Gates:** `tsc` ✔ · `vitest` 327 archivos / 7164 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `QuickEditDrawer.tsx` 590 → 423; `DrawerAlerts.tsx` 0 → 123; `DrawerDataAlerts.tsx` 0 → 97.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF5 (Sonnet, `frontend-stack`), luego CF7 (Opus).
+
 ## Last Update
+### Plan CF (cajón Facturar): CF6 ✅ (2026-11-22)
+- Avisos del cajón extraídos a `DrawerAlerts.tsx` y `DrawerDataAlerts.tsx`; `QuickEditDrawer.tsx` 590 → 423; tests del cajón sin editar. Gates: `tsc` ✔, `vitest` 7164 ✔ (327 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF5` (Sonnet).
+
 ### Plan CF (cajón Facturar): CF4 ✅ (2026-11-22)
 - `useSiigoCustomer` gana `retry()`; lógica pura en `siigoCustomerLookup.ts` (5 tests). Gates: `tsc` ✔, `vitest` 7160 ✔ (326 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF6` (Sonnet; luego CF5).
 
