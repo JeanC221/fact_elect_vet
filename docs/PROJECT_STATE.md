@@ -1486,7 +1486,20 @@ confirmación humana, ahora sin el hueco.
 
 ### Resolved — sesión 13, H-14 (detector de anulaciones, 2026-09-16)
 
-Detalle completo en `## Last Update` inmediatamente abajo. Resumen para
+Detalle completo en `
+
+#### CP6 ✅ (2026-11-22)
+- **Qué:** nuevo ancho `xl` = 640 px en `ui/Drawer.tsx` (`md` 480 y `wide` 560 no cambian, los demás drawers siguen igual); `QuickEditDrawer.tsx` lo usa (`width="xl"`, misma línea, Δ 0).
+- **Medición (Playwright, Chromium, CSS real del build; el cajón renderizado con `renderToStaticMarkup`, sin Provet/Siigo):** 6 casos (nuevo, existente con correo distinto, correo de 76 caracteres, sin correo en Siigo, 20 ítems, 177 ítems) × 480/560/640: **0 px de scroll horizontal y 0 de desborde en los tres anchos** (CP2 resolvió el correo largo). Lista de 177 ítems con nombres de 44 caracteres: **83 truncados a 480, 13 a 560, 0 a 640**. Select «Responsabilidad fiscal» (texto 224 px): **175 px disponibles a 480 (cortado), 215 a 560 (cortado), 255 a 640 (entra)**. Cliente nuevo abierto: a 640 el formulario es 27 px más bajo que a 480 (menos líneas partidas).
+- **Decisión:** 640 px (P-CP3 por defecto: medir y elegir). Por debajo de 640 px de pantalla el panel sigue siendo de pantalla completa (`max-w-full`).
+- **Límite de la medición:** el detalle de ítems y el cliente plegado se midieron con el markup estático (la lista abierta se renderizó aparte con `DrawerItemsFold open`); no se probó con datos reales de la clínica ni con la app arrancada (sin credenciales en la sesión): eso es CP7.
+- **Tests:** `ui.test.ts` +1 (RED confirmado: `drawerClasses("xl")` con `sm:w-[640px]` y `max-w-full`).
+- **Gates:** `tsc` ✔, `vitest` 339 archivos / 7356 tests ✔ (16 skipped), `next build` ✔. Emisión, snap y golden intactos.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 143 → 143; `ui/Drawer.tsx` 64 → 64.
+- **Playwright de la app real: sin correr** (la app no arranca sin `.env.local`); la medición de arriba es sobre el cajón aislado. CP7 la cubre.
+- **Siguiente:** `/subtarea CP7` (Sonnet).
+
+## Last Update` inmediatamente abajo. Resumen para
 referencia rápida desde el backlog: nuevo `GET /api/annulment-detector`
 (admin-only, `ADMIN_ONLY_RULES` + `requireAdmin`) que cruza los créditos
 recientes de Provet (`fetchCreditNotesInProvet`, filtro nativo
@@ -2462,7 +2475,85 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Para Jean:** (1) ~~«sí» al texto `solo-documento`~~ hecho. (2) CE8: encender la bandera en Vercel con el contador y emitir **una** factura a un cliente que ya existe en Siigo y tiene correo (§7 del plan); la prueba de hoy no mide que Siigo acepte el cuerpo reducido.
 - **Siguiente:** CE8 (Jean). Plan CE: CE0–CE7 ✅.
 
+### Resolved — Plan CP
+
+Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 2026-11-22**. Tareas CP0…CP7 en §1, estado en §5. Solo presentación.
+
+#### CP1 ✅ (2026-11-22)
+- **Qué:** mockup `docs/ui/mockups/34-cajon-pulido.html` (enlazado en `index.html`), 5 casos × 3 anchos (480 / 560 / 640 px), datos ficticios: (A) cliente nuevo plegado en verde y abierto con la dirección en rojo, (B) existente con correo largo que parte la línea, (C) 20 ítems sin producto con aviso agrupado y detalle cerrado, (D) lista «nombre ····· cantidad × valor» con scroll propio. Revisado en Chromium: sin desborde horizontal en ningún caso, 0 errores de página.
+- **Sin código ni tests:** los gates no aplican; no se tocó `src/`.
+- **Aprobado por Jean el 2026-11-22**, con un ajuste (P-CP5): en un cliente existente el cajón dice con claridad «La factura sale con los datos de Siigo» (entra en CP2). Elegir el ancho se decide midiendo en CP6.
+- **Siguiente:** `/subtarea CP2` y `/subtarea CP3` (no necesitan el mockup); tras su «aprobado», CP4 y CP5.
+
+#### CP2 ✅ (2026-11-22)
+- **Qué:** `DrawerCustomerBlock.tsx`: la tabla Provet ↔ «Sale en la factura» pasa a filas apiladas (etiqueta arriba, dato a todo el ancho, `min-w-0` + `break-words`), sin `<table>` ni scroll horizontal; etiqueta «Sale en la factura · dato de Siigo». Nota P-CP5 con la bandera encendida: «**La factura sale con los datos de Siigo.** Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.»; apagada no sale (como hoy).
+- **Tests:** `DrawerCustomerBlock.test.ts` +2 (RED confirmado: estructura apilada con correo de 70 caracteres; nota P-CP5); `QuickEditDrawer.soloDocumento.test.ts` cambia la frase buscada a «La factura sale con los datos de Siigo» (misma lógica bandera on/off).
+- **Glosario:** el término `solo-documento` se renombra a «La factura sale con los datos de Siigo» en `ayuda.ts` (`ayuda.test.ts` exige que el nombre exista en pantalla). Globo y `estado: "aprobado"` sin cambios; **Jean: confirme el nombre** (y si quiere, el globo).
+- **Gates:** `tsc` 0 errores · `vitest` 337 archivos / 7343 tests verdes (16 skipped, 236 skipped tests) · `next build` OK. Emisión, snap y golden intactos.
+- **`wc -l`:** `DrawerCustomerBlock.tsx` 102 → 110 (≤ 150).
+- **Siguiente:** `/subtarea CP3` (Sonnet).
+
+#### CP3 ✅ (2026-11-22)
+- **Qué:** el detalle de ítems del cajón **nunca** se abre solo (`QuickEditDrawer.tsx`: `open={f.itemsOpen ?? false}`, Δ 0 líneas). El aviso de ítems sin producto (`DrawerDataAlerts.tsx`) sale **una vez** y agrupado por nombre («20 ítems no tienen producto en Siigo: «Medicamento Recetado» ×14, «GASES VENOSOS» ×6»); el detalle plegable (códigos distintos, máx. 5 y «y N más») ahora lo ven también administradores, sin repetir el texto. Mapper puro nuevo `src/mappers/unmappedSummary.ts`. El botón sigue bloqueado (D15, `emissionEligibility.ts` intacto) y el motivo «producto en Siigo de N ítems» no cambia.
+- **Tests:** `unmappedSummary.test.ts` (3: 4 grupos, texto, detalle) y +1 en `QuickEditDrawer.test.ts` (20 ítems: aviso agrupado, detalle cerrado, sin `<table>`, botón bloqueado). RED confirmado antes. Un assert de `QuickEditDrawer.test.ts` (insignia «Sin producto en Siigo» con el detalle autoabierto) pasa a `not.toContain`: la insignia con el detalle abierto ya la cubre `DrawerPaymentParts.test.ts`.
+- **Gates:** `tsc` ✔, `vitest` 7347 ✔, `next build` ✔.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 143 → 143; `DrawerDataAlerts.tsx` 97 → 99; `unmappedSummary.ts` nuevo 42. `useQuickEditForm.ts` sin cambios (65).
+- **Evidence gate:** no hay guard nuevo (solo presentación; el bloqueo es el de hoy).
+
+#### CP4 ✅ (2026-11-22)
+- **Qué:** `DrawerCustomerFold.tsx` (nuevo): resumen de una línea (insignia, nombre, documento, chips ✓/✗, «ver datos / ocultar», `aria-expanded`) y `customerFoldOpen` (error ⇒ abierto; si no, la elección de la persona, cerrado por defecto). `DrawerCustomerSection.tsx` pliega solo el estado `new` (el cuerpo queda montado con `hidden`: los ids `qe-*` siguen en el DOM). `useQuickEditForm.ts`: `customerOpen` (se reinicia al cambiar de fila; `reveal()` lo abre, así «Corregir…» alcanza el campo).
+- **Tests:** `DrawerCustomerFold.test.ts` (RED confirmado: módulo inexistente): todo en verde ⇒ cerrado; dirección vacía ⇒ abierto aunque se haya cerrado; chip ✗; ids `qe-*` con el cuerpo oculto; el existente no lleva pliegue.
+- **Gates:** `tsc` ✔, `vitest` 7355 ✔ (339 archivos), `next build` ✔. Emisión, Zod, `src/app/api/**` y snapshots sin tocar.
+- **`wc -l` antes → después:** `DrawerCustomerSection.tsx` 71 → 81 · `useQuickEditForm.ts` 65 → 69 · `QuickEditDrawer.tsx` 143 → 143 · `DrawerCustomerFold.tsx` nuevo 36.
+- **Refresco:** sin dato de servidor nuevo (estado local del cajón).
+- **Siguiente:** `/subtarea CP5` (Sonnet).
+
+#### CP5 ✅ (2026-11-22)
+- **Qué:** `DrawerItemsFold.tsx`: el detalle abierto deja de ser `<table>` y pasa a una fila por ítem «nombre ····· cantidad × valor» (puntos guía, nombre cortado con `title`, insignia «Sin producto en Siigo» en línea, valor con `drawerMoney`, lista con alto máximo 190 px y scroll). Plegado y `onToggle` sin cambios.
+- **Tests:** `DrawerPaymentParts.test.ts` (RED confirmado: seguía habiendo `<table>`): sin tabla, una fila por ítem, `N ×`, valor, puntos, `title`, una insignia.
+- **Gates:** `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Emisión, Zod, `src/app/api/**` y snapshots sin tocar.
+- **`wc -l` antes → después:** `DrawerItemsFold.tsx` 31 → 30.
+- **Refresco:** sin dato de servidor nuevo.
+- **Siguiente:** `/subtarea CP6` (Sonnet; ya están CP3, CP4 y CP5).
+
+#### CP7 ✅ (2026-11-22)
+- **Qué:** prueba en Playwright (Chromium real) del cajón «Facturar factura» sobre la **app real** (`next build` + `next start -p 3100`, Postgres 16 local con datos ficticios, entorno de `docs/ui/captura/README.md`; `/api/consultations`, `/api/catalogs`, `/api/emission-mode` con `customerIdOnly: true` y `/api/siigo-customer` interceptados en el navegador: no toca producción ni sandbox). Script en el scratchpad, fuera de git. Sin cambios en `src/`.
+- **Resultado (5 casos × 1366 y 1920 px, 0 `pageerror`):**
+  - Ancho del cajón **640 px** en ambos; **0 scroll horizontal**, 0 `<table>` en todos.
+  - **Existente con correo distinto** y **existente con correo largo (97 caracteres)**: nota «La factura sale con los datos de Siigo», etiqueta «Sale en la factura · dato de Siigo»; el correo parte la línea y no se sale.
+  - **Existente sin correo en Siigo:** sin nota, campos de hoy (P-CE2).
+  - **Cliente nuevo:** plegado a una línea (nombre, documento, chips ✓) con todo en verde; botón «Crear cliente y emitir».
+  - **20 ítems sin producto:** aviso **una sola vez**, agrupado (««Medicamento Recetado» ×14, «GASES VENOSOS» ×6»), detalle de ítems cerrado, botón bloqueado con el motivo «producto en Siigo de 20 ítems».
+- **Textos:** sin cambios (`ayuda.ts` y `TEXTOS.md` no se tocaron). **Jean:** el nombre del término «La factura sale con los datos de Siigo» (CP2) sigue por confirmar.
+- **Gates:** `tsc` ✔, `vitest` 339 archivos / 7356 ✔, `next build` ✔ (sin cambios de código desde CP6).
+- **`wc -l`:** sin cambios en `src/`.
+- **Plan CP: CP0–CP7 ✅.**
+
 ## Last Update
+
+### Plan CP: CP7 ✅ prueba en la app real (2026-11-22)
+- Los 5 casos de las capturas probados en Chromium sobre la app arrancada (1366 y 1920 px): cajón de 640 px sin scroll horizontal, correo largo contenido, cliente nuevo plegado, 20 ítems sin producto con un solo aviso agrupado y botón bloqueado. Sin cambios de código ni de textos. Plan CP: CP0–CP7 ✅. Detalle en `### Resolved — Plan CP`.
+
+### Plan CP: CP6 ✅ (2026-11-22)
+- El cajón «Facturar factura» pasa de 480 a 640 px (nuevo ancho `xl`): medido, a 480 se truncaban 83 de 177 ítems de 44 caracteres y el select de responsabilidad fiscal quedaba cortado; a 640 ninguno. Gates: `tsc` ✔, `vitest` 7356 ✔, `next build` ✔. Playwright sobre el cajón aislado; la app real queda para CP7. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP7` (Sonnet).
+
+### Plan CP: CP5 ✅ (2026-11-22)
+- Ítems del cajón como «nombre ····· cantidad × valor» (sin tabla, nombre largo cortado con `title`, insignia «Sin producto en Siigo»). Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP6` (Sonnet).
+
+### Plan CP: CP4 ✅ (2026-11-22)
+- «Cliente nuevo» se pliega a una línea (nombre, documento, chips ✓/✗) cuando todo está en verde; con un campo en rojo se abre solo y «Corregir…» también lo abre. Los demás estados del cliente no cambian. Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP5` (Sonnet).
+### Plan CP: CP3 ✅ (2026-11-22)
+- Ítems sin producto: el detalle del cajón queda siempre cerrado y el aviso sale una sola vez, agrupado («Medicamento Recetado ×14, …»); el botón sigue bloqueado. Gates: `tsc` ✔, `vitest` 7347 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP4` (Sonnet; mockup ya aprobado).
+### Plan CP: CP2 ✅ correo largo apilado + nota P-CP5 (2026-11-22)
+- Detalle en `### Resolved — Plan CP`. Siguiente: CP3.
+
+### Plan CP: CP1 ✅ mockup listo (2026-11-22)
+- `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable, ítems «nombre ····· valor», aviso agrupado de ítems sin producto, correo largo y anchos 480/560/640. Aprobado por Jean (ajuste P-CP5: «La factura sale con los datos de Siigo»); CP4–CP6 desbloqueadas. Solo documentación y mockup: sin gates. Siguiente: CP2 y CP3 (sin mockup). Detalle en `### Resolved — Plan CP`.
+### Plan CP (pulido del cajón) aprobado + backlog Plan CU (2026-11-22)
+- **Plan CP aprobado** por Jean (`docs/PLAN_CAJON_PULIDO.md`, CP0–CP7, todas Sonnet, solo presentación): correo de Siigo que se sale, ítems sin producto (detalle cerrado + aviso agrupado), cliente plegable, ítems «nombre ..... valor» y ancho del cajón. Prefijo CP registrado en la skill `/subtarea`. CP0 ✅. Siguiente: `/subtarea CP2` o `CP3` (sin mockup) y `CP1` (mockup).
+- **Backlog, Plan CU (sin plan escrito, no aprobado):** completar desde el cajón el correo (luego dirección, ciudad y responsabilidad fiscal) de un cliente que **ya existe** en Siigo, escribiendo en el tercero. Hoy no se puede: Siigo ignora el bloque `customer` de la factura cuando el tercero existe (`EVIDENCIA_APIS.md` §1.14). Vía posible: `PUT /v1/customers/{id}` (**solo documentado, nunca medido**). Riesgos: escritura nueva a terceros; si el `PUT` reemplaza todo, un envío parcial borra datos (mitigar con leer-mezclar-escribir); fallo a medias entre el `PUT` y la factura; el cambio afecta a todas las facturas futuras del cliente. Condición para empezar: un tercero propio de Jean en Siigo (sin facturas) para medir primero con un script de solo lectura y luego una escritura supervisada. Modelo previsto: **Opus** con `/code-review high` y evidence gate. Prioridad: después de CE8 y CP.
+### Plan CE: CE8 pendiente de Jean (anotado 2026-11-22)
+- CE0–CE7 ✅ y mergeado a `main` (PR 133, `6f5d61e`); `CUSTOMER_ID_ONLY_ENABLED` **no existe en Vercel** (apagada: producción igual que antes). Jean avisará cuando haga la prueba en vivo. Al avisar: (1) anotar el resultado en `docs/apis/EVIDENCIA_APIS.md` (¿Siigo aceptó el cuerpo reducido? ¿a qué correo salió? ¿DIAN aceptada?), (2) marcar CE8 en el plan §11, (3) si Siigo lo rechazó, apagar la bandera y registrar el código exacto del 4xx (CE6 no lo conoce).
 ### Plan CE (cliente existente, solo documento): CE7 ✅ (2026-11-22)
 - Probado en Chromium real, con la bandera encendida y apagada, el cajón en los estados de §2: encendida, el existente con correo no pide nada y envía solo su documento y el correo de Siigo (también con la dirección vacía en Provet); nuevo, sin confirmar, sin correo y consumidor final siguen como hoy; apagada, el cajón es el de hoy. Texto de ayuda «Solo con su documento» aprobado por Jean el 2026-11-22. Gates: `tsc` ✔, `vitest` 7341 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: **CE8 (Jean)**: encender la bandera en Vercel y emitir una factura real supervisada.
 ### Plan CE (cliente existente, solo documento): CE5 ✅ (2026-11-22)

@@ -91,7 +91,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
 
   return (
     <Drawer
-      open busy={isSubmitting} onClose={onClose} footer={showHelp ? helpFooter : footer}
+      open width="xl" busy={isSubmitting} onClose={onClose} footer={showHelp ? helpFooter : footer}
       title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>
@@ -122,7 +122,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       <div className={isSubmitting || held ? "pointer-events-none flex flex-col gap-3 opacity-55" : "flex flex-col gap-3"} aria-disabled={isSubmitting || held ? true : undefined}>
         <section className={SECTION} aria-labelledby="qe-sec-client">
           <h3 id="qe-sec-client" className={SECTION_TITLE}>Se factura a</h3>
-          <DrawerCustomerSection customer={customer} values={values} provet={f.provet} errors={shownErrors} editingDocument={f.editingDocument} disabled={isSubmitting} onEditDocument={f.setEditingDocument} replace={f.replace} onTouch={f.touch} />
+          <DrawerCustomerSection customer={customer} values={values} provet={f.provet} errors={shownErrors} editingDocument={f.editingDocument} customerOpen={f.customerOpen} onCustomerOpen={f.setCustomerOpen} disabled={isSubmitting} onEditDocument={f.setEditingDocument} replace={f.replace} onTouch={f.touch} />
         </section>
         <section className={SECTION} aria-labelledby="qe-sec-pay">
           <h3 id="qe-sec-pay" className={SECTION_TITLE}>Pago</h3>
@@ -132,7 +132,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </section>
         <section className={SECTION} aria-labelledby="qe-sec-items">
           <h3 id="qe-sec-items" className={SECTION_TITLE}>Detalle</h3>
-          <DrawerItemsFold items={detail.items} open={f.itemsOpen ?? unmappedCodeSet.size > 0} unmappedCodes={unmappedCodeSet} onToggle={() => f.setItemsOpen(!(f.itemsOpen ?? unmappedCodeSet.size > 0))} />
+          <DrawerItemsFold items={detail.items} open={f.itemsOpen ?? false} unmappedCodes={unmappedCodeSet} onToggle={() => f.setItemsOpen(!f.itemsOpen)} />
           <QuickEditNonBillableNote items={detail.items} />
         </section>
         <DrawerTotal total={itemsTotal} />

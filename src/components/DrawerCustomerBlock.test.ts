@@ -45,6 +45,27 @@ describe("DrawerCustomerBlock (CF5) — estados de §2", () => {
     expect(out).toContain("corríjalo en Siigo y recargue");
   });
 
+  it("CP2: correo largo de Siigo — filas apiladas (sin tabla), dato a todo el ancho y con corte de línea", () => {
+    const long = "soniapbetancourt.facturacion.clinica.veterinaria.principal@hotmail.com";
+    const out = render(found(undefined, [long]), { form: { ...PROVET, email: "SONIAPBETANCOURT@HOTMAIL.COM" } });
+    expect(out).toContain('data-testid="customer-differences"');
+    expect(out).not.toContain("<table");
+    expect(out).toContain("Provet");
+    expect(out).toContain("Sale en la factura · dato de Siigo");
+    expect(out).toContain(long);
+    expect(out).toContain("break-words");
+    expect(out).toContain("min-w-0");
+  });
+
+  it("CP2: la nota del existente con la bandera encendida es la de P-CP5; apagada no sale", () => {
+    const view = drawerCustomerView({ siigo: found(undefined, ["x@y.co"]), provet: PROVET, form: PROVET, selector: "Person", errors: formErrors(PROVET), idOnly: true });
+    const props = { view, editingDocument: false, disabled: false, onRetry: () => {}, onEditDocument: () => {}, onDocumentChange: () => {}, onRestoreProvet: () => {} };
+    const out = renderToStaticMarkup(createElement(DrawerCustomerBlock, props));
+    expect(out).toMatch(/<b[^>]*>La factura sale con los datos de Siigo\.<\/b>/);
+    expect(out).toContain("Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.");
+    expect(render(found())).not.toContain("La factura sale con los datos de Siigo");
+  });
+
   it("«nombre distinto» lleva el «?» con el globo aprobado; correo distinto, existente y nuevo no", () => {
     const name = render(found("LUCIA FERNANDA ORTEGA"));
     expect(name).toContain('aria-label="Qué es: Cliente existente · nombre distinto"');

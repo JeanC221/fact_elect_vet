@@ -18,7 +18,9 @@ const NOTES: Partial<Record<DrawerCustomerView["state"], string>> = {
   new: "Estos datos crean el cliente en Siigo. Provet no cambia.",
 };
 
-const ID_ONLY_NOTE = "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa sus datos y su correo.";
+// Plan CP · CP2 (P-CP5, aprobado por Jean 2026-11-22): the «solo documento» note, headline in bold.
+const ID_ONLY_HEAD = "La factura sale con los datos de Siigo.";
+const ID_ONLY_BODY = "Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.";
 
 export interface DrawerCustomerBlockProps {
   view: DrawerCustomerView;
@@ -38,7 +40,7 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
   const final = view.state === "final_consumer";
   const docRow = view.rows.find((r) => r.label === "Documento");
   // CE5: «solo documento» — Siigo already has this customer, so only the document goes out (its name and e-mail stay Siigo's).
-  const note = view.idOnly ? ID_ONLY_NOTE : NOTES[view.state];
+  const note = view.idOnly ? null : NOTES[view.state];
   const pencil = view.rows.length > 0 && !final && (
     <button type="button" aria-label="Cambiar el documento" title="Facturar a otro documento" onClick={onEditDocument} disabled={disabled} className="inline-flex align-middle text-clinical-blue disabled:opacity-40"><Pencil className="ml-1 h-3 w-3" aria-hidden="true" /></button>
   );
@@ -77,16 +79,21 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
         </div>
       )}
       {view.differences.length > 0 && (
-        <table className="w-full text-[13px]" data-testid="customer-differences">
-          <thead><tr className="text-left text-[11px] uppercase tracking-wide text-muted"><th /><th className="font-semibold">Provet</th><th className="font-semibold">Sale en la factura</th></tr></thead>
-          <tbody>
-            {view.differences.map((d) => (
-              <tr key={d.field} className="bg-status-draft-bg text-status-draft-text">
-                <td className="px-1 py-1">{d.field === "name" ? "Nombre" : "Correo"}</td><td className="px-1 py-1">{d.typed}</td><td className="px-1 py-1 font-semibold">{d.siigo ?? "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="flex flex-col gap-2 text-[13px]" data-testid="customer-differences">
+          {view.differences.map((d) => (
+            <div key={d.field} className="flex min-w-0 flex-col gap-1">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-muted">{d.field === "name" ? "Nombre" : "Correo"}</span>
+              <div className="flex min-w-0 flex-col rounded-md border border-grid-line bg-pure-white px-2 py-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted">Provet</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{d.typed}</span>
+              </div>
+              <div className="flex min-w-0 flex-col rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-1.5 text-status-draft-text">
+                <span className="text-[11px] font-bold uppercase tracking-wide">Sale en la factura · dato de Siigo</span>
+                <span className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{d.siigo ?? "—"}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
       {view.documentChanged && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -96,6 +103,7 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
       )}
       {final && <button type="button" onClick={onRestoreProvet} disabled={disabled} className={`${LINK} self-start`}>Facturar a nombre del cliente de Provet</button>}
       {children}
+      {view.idOnly && <p className="text-xs text-muted"><b className="text-slate-text">{ID_ONLY_HEAD}</b> {ID_ONLY_BODY}</p>}
       {note && <p className="text-xs text-muted">{note}</p>}
     </div>
   );

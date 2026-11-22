@@ -40,21 +40,21 @@ describe("CE5 · cajón con la bandera «solo documento»", () => {
     expect(out).toContain('data-state="existing_diff"');
     for (const id of FIELDS) expect(out).not.toContain(`id="${id}"`);
     expect(out).not.toContain("-err");
-    expect(out).toContain("solo con su documento");
+    expect(out).toContain("La factura sale con los datos de Siigo");
   });
 
   it("también cuando Provet trae el mismo nombre (estado «existente»)", () => {
     const out = render({ status: "found", name: "María José Pérez Gómez", emails: ["a@b.co"] }, { customerIdOnly: true });
     expect(out).toContain('data-state="existing"');
     for (const id of FIELDS) expect(out).not.toContain(`id="${id}"`);
-    expect(out).toContain("solo con su documento");
+    expect(out).toContain("La factura sale con los datos de Siigo");
   });
 
   it("bandera apagada o ausente: el cajón es el de hoy (opción A: pide la dirección que falta)", () => {
     for (const over of [{}, { customerIdOnly: false }]) {
       const out = render(found, over);
       expect(out).toContain('id="qe-address"');
-      expect(out).not.toContain("solo con su documento");
+      expect(out).not.toContain("La factura sale con los datos de Siigo");
     }
   });
 
@@ -76,26 +76,26 @@ describe("CE5 · cajón con la bandera «solo documento»", () => {
   it("cliente nuevo con la bandera encendida: pide todo, como hoy", () => {
     const out = render({ status: "not_found" }, { customerIdOnly: true });
     expect(out).toContain('id="qe-address"');
-    expect(out).not.toContain("solo con su documento");
+    expect(out).not.toContain("La factura sale con los datos de Siigo");
   });
 
   it("existente SIN correo en Siigo (P-CE2): cuerpo completo, campo de dirección y aviso de hoy", () => {
     const out = render({ status: "found", name: "María José Pérez Gómez", emails: [] }, { customerIdOnly: true });
     expect(out).toContain('data-state="existing_no_email"');
     expect(out).toContain('id="qe-address"');
-    expect(out).not.toContain("solo con su documento");
+    expect(out).not.toContain("La factura sale con los datos de Siigo");
   });
 
   it("sin confirmar con la bandera encendida: todo como hoy", () => {
     const out = render({ status: "unavailable" }, { customerIdOnly: true });
     expect(out).toContain('id="qe-address"');
-    expect(out).not.toContain("solo con su documento");
+    expect(out).not.toContain("La factura sale con los datos de Siigo");
   });
 
   it("consumidor final: sin campos y sin la nota de la variante", () => {
     const out = render(found, { customerIdOnly: true }, detail({ identificationNumber: "222222222222" }));
     expect(out).toContain('data-state="final_consumer"');
-    expect(out).not.toContain("solo con su documento");
+    expect(out).not.toContain("La factura sale con los datos de Siigo");
   });
 
   it("un teléfono inválido de Provet sigue bloqueando y sigue visible (D21)", () => {

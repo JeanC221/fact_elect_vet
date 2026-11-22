@@ -2,11 +2,11 @@ import { useId, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useDialogBehavior } from "./useDialogBehavior";
 
-export type DrawerWidth = "md" | "wide";
+export type DrawerWidth = "md" | "wide" | "xl";
 
-const WIDTH: Record<DrawerWidth, string> = { md: "w-full sm:w-[480px]", wide: "w-full sm:w-[560px]" };
+const WIDTH: Record<DrawerWidth, string> = { md: "w-full sm:w-[480px]", wide: "w-full sm:w-[560px]", xl: "w-full sm:w-[640px]" };
 
-/** Clases del panel: 480 px (560 «wide») desde 640 px, pantalla completa por debajo; alto completo, cuerpo y pie en columna. */
+/** Clases del panel: 480 px (560 «wide», 640 «xl» = cajón de facturar, medido en CP6) desde 640 px, pantalla completa por debajo; alto completo, cuerpo y pie en columna. */
 export function drawerClasses(width: DrawerWidth = "md"): string {
   return `relative flex h-full max-w-full flex-col sm:border-l sm:border-grid-line bg-pure-white shadow-[-8px_0_24px_rgba(26,32,44,0.12)] ${WIDTH[width]}`;
 }
