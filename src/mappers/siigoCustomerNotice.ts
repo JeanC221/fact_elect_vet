@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameName } from "./customerNameMatch";
 
 /**
  * Plan V · V4.3 (`docs/PLAN_VENTAS_MOSTRADOR.md` P4, H-10) — pure half of the drawer's notice «este tercero ya
@@ -51,21 +52,10 @@ export interface CustomerDifference {
   siigo: string | null;
 }
 
-/** Same person's name however it is cased, accented or ordered («PEREZ ana maría» = «Ana María Pérez»). */
-const nameKey = (raw: string): string =>
-  raw
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .sort()
-    .join(" ");
-
 export function customerDifferences(typed: TypedCustomer, siigo: Extract<SiigoCustomerRead, { kind: "one" }>): CustomerDifference[] {
   const out: CustomerDifference[] = [];
   const name = typed.name.trim();
-  if (name && nameKey(name) !== nameKey(siigo.name)) out.push({ field: "name", typed: name, siigo: siigo.name });
+  if (name && !sameName(name, siigo.name)) out.push({ field: "name", typed: name, siigo: siigo.name });
   const email = typed.email.trim();
   if (email && !siigo.emails.includes(email.toLowerCase())) out.push({ field: "email", typed: email, siigo: siigo.emails[0] ?? null });
   return out;

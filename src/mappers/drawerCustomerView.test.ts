@@ -44,9 +44,9 @@ describe("drawerCustomerView (CF1) — los estados de §2", () => {
   });
 
   it.each([
-    ["nombre", found("MARIELA CARABALLOS"), "Cliente existente · nombre distinto", ["name"]],
+    ["nombre", found("LUCIA FERNANDA ORTEGA"), "Cliente existente · nombre distinto", ["name"]],
     ["correo", found(undefined, ["otro@mail.com"]), "Cliente existente · correo distinto", ["email"]],
-    ["nombre y correo", found("MARIELA CARABALLOS", ["otro@mail.com"]), "Cliente existente · nombre y correo distintos", ["name", "email"]],
+    ["nombre y correo", found("LUCIA FERNANDA ORTEGA", ["otro@mail.com"]), "Cliente existente · nombre y correo distintos", ["name", "email"]],
   ])("existente con otros datos (%s) → ámbar y diferencias de customerDifferences", (_t, siigo, label, fields) => {
     const v = drawerCustomerView(input(siigo));
     expect(v.state).toBe("existing_diff");
@@ -143,7 +143,7 @@ describe("drawerCustomerView (CF1) — los estados de §2", () => {
 
   it("opción A: un campo obligatorio inválido aparece aunque el cliente exista (correo malo, existente con otros datos)", () => {
     const form = { ...PROVET, email: "x@y" };
-    const v = drawerCustomerView(input(found("MARIELA CARABALLOS"), { form }));
+    const v = drawerCustomerView(input(found("LUCIA FERNANDA ORTEGA"), { form }));
     expect(v.visibleFields).toEqual(["email"]);
   });
 
@@ -153,7 +153,7 @@ describe("drawerCustomerView (CF1) — los estados de §2", () => {
   });
 
   it("es una función pura: no muta sus entradas", () => {
-    const i = input(found("MARIELA CARABALLOS"));
+    const i = input(found("LUCIA FERNANDA ORTEGA"));
     const copy = JSON.stringify(i);
     drawerCustomerView(i);
     expect(JSON.stringify(i)).toBe(copy);

@@ -38,10 +38,10 @@ describe("DrawerCustomerBlock (CF5) — estados de §2", () => {
   });
 
   it("existente con otros datos: tabla Provet ↔ «Sale en la factura» y la nota de corregir en Siigo", () => {
-    const out = render(found("MARIELA CARABALLOS"));
+    const out = render(found("LUCIA FERNANDA ORTEGA"));
     expect(out).toContain("Cliente existente · nombre distinto");
     expect(out).toContain("Sale en la factura");
-    expect(out).toContain("MARIELA CARABALLOS");
+    expect(out).toContain("LUCIA FERNANDA ORTEGA");
     expect(out).toContain("corríjalo en Siigo y recargue");
   });
 
