@@ -1486,16 +1486,7 @@ confirmación humana, ahora sin el hueco.
 
 ### Resolved — sesión 13, H-14 (detector de anulaciones, 2026-09-16)
 
-Detalle completo en `#### CF1 ✅ (2026-11-22)
-- **Qué:** mapper puro `src/mappers/drawerCustomerView.ts` (95 líneas, nuevo): `drawerCustomerView({siigo, provet, form, selector, errors})` → estado (`checking`, `existing`, `existing_diff`, `existing_no_email`, `new`, `unconfirmed`, `final_consumer`), insignia, filas de solo lectura, diferencias (reusa `customerDifferences`), campos visibles/con error (opción A), chips del cliente nuevo, `documentChanged` + «Distinto de Provet (CC …)» y `canRetry`. Sin guard: nada bloquea; no toca emisión ni `emissionEligibility.ts`.
-- **Decisiones:** `documentChanged` se deriva de `form` vs `provet` (no es un parámetro aparte); tras ✎ la comparación usa los valores del formulario (CF2 los vacía), nunca los de Provet. «Sin correo en Siigo» gana a «correo distinto». El estado de 2 terceros no existe (H4).
-- **Tests:** `src/mappers/drawerCustomerView.test.ts`, 16 casos (RED confirmado: módulo inexistente; luego GREEN). Cubre los 8 estados de §2, opción A (existente + dirección vacía ⇒ solo `address`), `emails: []` y nunca «existente» sin `found`.
-- **Gates:** `tsc` exit 0 · `vitest` 323 archivos / 7142 pasan (16 omitidos) · `next build` exit 0.
-- **`wc -l`:** `drawerCustomerView.ts` 0 → 95; ningún archivo de §5 tocado.
-- **Evidence gate:** no aplica (no es guard).
-- **Siguiente:** CF2, CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
-
-## Last Update` inmediatamente abajo. Resumen para
+Detalle completo en `## Last Update` inmediatamente abajo. Resumen para
 referencia rápida desde el backlog: nuevo `GET /api/annulment-detector`
 (admin-only, `ADMIN_ONLY_RULES` + `requireAdmin`) que cruza los créditos
 recientes de Provet (`fetchCreditNotesInProvet`, filtro nativo
@@ -2251,7 +2242,29 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Evidence gate:** no aplica (no es guard).
 - **Siguiente:** CF1, CF2, CF3, CF4 y CF6 (Sonnet, en cualquier orden), luego CF5, CF7 (Opus, `/code-review high`) y CF8.
 
+#### CF1 ✅ (2026-11-22)
+- **Qué:** mapper puro `src/mappers/drawerCustomerView.ts` (95 líneas, nuevo): `drawerCustomerView({siigo, provet, form, selector, errors})` → estado (`checking`, `existing`, `existing_diff`, `existing_no_email`, `new`, `unconfirmed`, `final_consumer`), insignia, filas de solo lectura, diferencias (reusa `customerDifferences`), campos visibles/con error (opción A), chips del cliente nuevo, `documentChanged` + «Distinto de Provet (CC …)» y `canRetry`. Sin guard: nada bloquea; no toca emisión ni `emissionEligibility.ts`.
+- **Decisiones:** `documentChanged` se deriva de `form` vs `provet` (no es un parámetro aparte); tras ✎ la comparación usa los valores del formulario (CF2 los vacía), nunca los de Provet. «Sin correo en Siigo» gana a «correo distinto». El estado de 2 terceros no existe (H4).
+- **Tests:** `src/mappers/drawerCustomerView.test.ts`, 16 casos (RED confirmado: módulo inexistente; luego GREEN). Cubre los 8 estados de §2, opción A (existente + dirección vacía ⇒ solo `address`), `emails: []` y nunca «existente» sin `found`.
+- **Gates:** `tsc` exit 0 · `vitest` 323 archivos / 7142 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** `drawerCustomerView.ts` 0 → 95; ningún archivo de §5 tocado.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF2, CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
+#### CF2 ✅ (2026-11-22)
+- **Qué:** dos mappers puros nuevos. `src/mappers/customerDataWarnings.ts` (34 líneas): `customerDataWarnings({form, provetCity, defaultCity, state})` → avisos ámbar `single_name` (persona con nombres sin apellidos) y `city_replaced` (ciudad de Provet sin coincidencia exacta y el formulario quedó con la de Ajustes); solo en `new`/`unconfirmed`. `src/mappers/documentOverride.ts` (24 líneas): `applyDocumentOverride` (al cambiar el documento vacía nombre, nombres, apellidos, correo y dirección; conserva ciudad, responsabilidad fiscal, teléfono y pago; mismo documento ⇒ devuelve el mismo objeto) y `restoreProvetDocument` («Volver al de Provet»).
+- **Decisión:** `restoreProvetDocument` restaura solo la **identidad** de Provet (tipo/número, nombre, correo, dirección, personType) y conserva lo tecleado en el pago; el plan decía «= `initialValues`», que borraría forma de pago y neto confirmado. Si Jean prefiere el reinicio total, es cambiar una línea.
+- **Sin guard:** los avisos no entran en `emissionBlockers` ni `directEmissionBlockers` (test que lo comprueba con un detalle real); `emissionEligibility.ts` intacto.
+- **Tests:** `customerDataWarnings.test.ts` (8) y `documentOverride.test.ts` (5); RED confirmado (módulos inexistentes), luego GREEN.
+- **Gates:** `tsc` exit 0 · `vitest` 325 archivos / 7155 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** los dos archivos 0 → 34 y 0 → 24; `emissionEligibility.ts` 150 → 150.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
 ## Last Update
+### Plan CF (cajón Facturar): CF2 ✅ (2026-11-22)
+- Mappers `customerDataWarnings.ts` y `documentOverride.ts` (13 tests). Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF3` (Sonnet + `ux-copy`).
+
 ### Plan CF (cajón Facturar): CF1 ✅ (2026-11-22)
 - Mapper `drawerCustomerView.ts` (16 tests). Gates: `tsc` ✔, `vitest` 7142 ✔ (323 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF2` (Sonnet).
 
