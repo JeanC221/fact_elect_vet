@@ -329,10 +329,9 @@ pantalla `usuarios` los cita en `terminos`.
 
 ---
 
-# POR REVISAR · «Cliente existente · nombre distinto» (Plan CF) — pedido por Jean, 2026-11-22
+# APROBADO · «Cliente existente · nombre distinto» (Plan CF) — «sí» de Jean, 2026-11-22
 
-Glosario en `src/content/ayuda.ts` (`nombre-distinto`, `estado: "porRevisar"`: no se muestra al personal hasta el «sí» de
-Jean); la pantalla `facturar` lo cita en `terminos`. ⚑ Texto fiscal.
+Glosario en `src/content/ayuda.ts` (`nombre-distinto`, `estado: "aprobado"`); la pantalla `facturar` lo cita en `terminos`. ⚑ Texto fiscal.
 
 **Globo (máx. 2 frases):** «El documento ya existe en Siigo con otro nombre. La factura sale a nombre del tercero de Siigo, no del de Provet.»
 
