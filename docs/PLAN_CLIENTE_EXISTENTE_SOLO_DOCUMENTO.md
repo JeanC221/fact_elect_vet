@@ -23,6 +23,42 @@
 | H8 | Un tercero existente **sin correo en Siigo** da `customer_settings` (4xx, nada creado) con `mail.send: true`; ≈ 9 % de los clientes existentes (38 de 423, medición 2026-11-22) | EVIDENCIA §1.11, §1.25 | Ese caso **no** usa la variante (decisión P-CE2) |
 | H9 | `useDrawerCustomer.ts` ya calcula el estado del cliente (`existing`, `existing_diff`, `existing_no_email`, `new`, …) | `src/mappers/drawerCustomerView.ts` | La bandera «solo documento» sale de ahí, sin otra fuente |
 
+### 0.1 Auditoría CE1 (2026-11-22, sin código): lectores de `payload.customer.*` y del `formSnapshot`
+
+Búsqueda en `src/` (sin tests ni `src/mocks`) de `payload.customer`, `.customer.<campo>` y `formSnapshot`.
+
+**A. Lectores del `payload.customer` (el cuerpo que viaja a Siigo)**
+
+| Lector | Qué lee | Qué pasa con la variante (§1) |
+| :--- | :--- | :--- |
+| `src/app/api/invoices/route.ts:864-865` (cruce en vivo con facturas hechas a mano) | `identification`, `id_type` (⇒ `isNit`) | Intacto: la variante conserva ambos (H7) |
+| `src/mappers/invoiceHistory.ts:256` (`buildEmissionEntry`) | `identification` (sobrescribe `formSnapshot.identificationNumber`) | Intacto |
+| `provetToSiigo.ts:410-465` (`buildSiigoCustomer`, `customerHasContact`, `mailSendFor`) | Arma el cliente y decide `mail.send` por los contactos | Es el lado que **escribe**: la variante la arma CE3 sin crecer este archivo; `contacts` conserva `mail.send: true` (H4) |
+| `src/schemas/siigo.ts` (`SiigoInvoicePayload`, Zod 10.13) | Toda la forma del cliente; `mail.send` exige contacto | CE2 añade la variante en archivo nuevo; la rama completa no se relaja |
+| `invoiceHistoryStore.ts:196` | Solo el **tipo** `Pick<SiigoInvoicePayload, "payments" \| "customer">` | Sin lectura de campos; CE2 debe mantener `customer` en el tipo (unión) |
+| `siigoLiveMatch.ts:94-133`, `siigoExternalMatch.ts:24-150` | `customerIdentification` que reciben de la ruta; el `customer.identification` de `:213-228` es de la **respuesta** de Siigo, no del cuerpo | Intactos |
+| `emissionEligibility.ts:38,47` y `consultationQueue.ts` | `detail.customer` = cliente **de Provet** (`QueueCustomer`), no el cuerpo | No leen `payload.customer` (lo cubre CE4/CE5) |
+| `invoiceClaims.ts`, `claimReconciler.ts` | **Ninguna** lectura de `customer` (ni del cuerpo ni del claim) | Sin impacto: los claims no cambian |
+| `creditNote.ts`, `src/app/api/credit-notes/**` | **Ninguna** lectura de `payload.customer` ni de `formSnapshot` | Sin impacto |
+
+Conclusión A: **no hay lector que necesite `name`, `address`, ciudad ni responsabilidad fiscal del cuerpo** de una factura ya enviada. Solo `identification` e `id_type` (conservados).
+
+**B. `formSnapshot` del historial (`history.formSnapshot`)**
+
+- Es el **formulario del cajón** (`QuickEditFormValues`, enviado por `emissionBody` en `history`, `invoiceEmissionClient.ts:72`), **no** se deriva del cuerpo. Se guarda tal cual en `invoice_history.form_snapshot` (`invoiceHistoryStore.ts:115`); la ruta solo le pisa `netConfirmed` (`route.ts:824`) y `buildEmissionEntry` pisa `paidAmount` e `identificationNumber`.
+- Lo valida `quickEditFormStoredSchema` (`consultationQueue.ts:379`): **requiere** `name` (≥1), `email` válido, `paymentMethod`, `paidAmount`; `address`, `cityKey`, `fiscalResponsibility`, `personType`, `firstName`, `lastName` y `phone` son **opcionales** (`:315-336`). Un snapshot sin dirección **ya parsea** (los guardados antes de 9.10 y el consumidor final).
+- Lo muestran: la fila del historial (`invoiceHistory.ts:471-476`: nombre, documento, total) y `InvoiceSnapshotDrawer.tsx:38-60` (Nombre, Documento, Correo, Teléfono, Forma de pago, Valor pagado). **Ningún lector usa dirección, ciudad ni responsabilidad fiscal.**
+- Las notas crédito copian `original?.formSnapshot` (`invoiceHistory.ts:301,350`) sin leer su dirección.
+
+**Decisión CE1 (P-CE3, default «sí»):** para la variante, el cajón rellena `name` y `email` del formulario con **lo que Siigo ya tiene** (la consulta `useSiigoCustomer`, H6), de modo que el `formSnapshot` guardado sea válido sin cambiar su esquema y el historial muestre el nombre y el correo de Siigo. `address`, `cityKey` y `fiscalResponsibility` quedan **ausentes** (opcionales, ya soportado). **Sin cambio de esquema ni DDL en el historial.**
+
+**Consecuencias para las tareas siguientes**
+
+- CE2: la unión de `invoiceRequestSchema` solo toca `payload.customer`; `history.formSnapshot` sigue con `quickEditFormStoredSchema` (no cambia). `invoiceHistoryStore.ts` no cambia (tipo derivado de `SiigoInvoicePayload`).
+- CE3: `phone` puede ir vacío (opcional); `name` del formulario debe venir de Siigo, **nunca** inventarse: si Siigo no devolvió nombre, no hay variante (cae al cuerpo completo).
+- CE4: `formErrors` debe seguir exigiendo `name`, `email` y `paymentMethod` del formulario (el esquema guardado los requiere), pero no `address`/ciudad/responsabilidad en la variante.
+- Sin lector adicional que auditar: ningún otro `src/` lee `payload.customer.*`.
+
 ## 1. Qué cambia (propuesta)
 
 Cuando Siigo confirma que el documento existe **y tiene correo** (`existing`, `existing_diff`), el cuerpo de la factura lleva:
@@ -144,7 +180,7 @@ Por qué cada modelo (`AGENT_WORKFLOW_RULES.md` §4): CE2–CE4 cambian el cuerp
 | Tarea | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- |
 | CE0 | ✅ | 2026-11-22 | este commit |
-| CE1 | ⏳ | — | — |
+| CE1 | ✅ | 2026-11-22 | este commit |
 | CE2 | ⏳ | — | — |
 | CE3 | ⏳ | — | — |
 | CE4 | ⏳ | — | — |

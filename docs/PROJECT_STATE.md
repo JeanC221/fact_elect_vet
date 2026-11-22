@@ -2331,9 +2331,15 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Pendiente de Jean:** CE8 (encender la bandera en Vercel y emitir una factura real supervisada con el contador a un cliente que ya existe; revisar en Siigo Nube a qué correo llegó).
 - **Siguiente:** `/clear` y `/subtarea CE1` (Sonnet): auditoría sin código de los lectores de `payload.customer.*` y del `formSnapshot`.
 
+#### CE1 ✅ (2026-11-22)
+- **Qué:** auditoría **sin código**, registrada en el plan §0.1. Lectores de `payload.customer.*`: solo `route.ts:864-865` y `invoiceHistory.ts:256` (`identification`, `id_type`, ambos conservados por la variante); ningún lector usa `name`, dirección, ciudad ni responsabilidad fiscal; claims, reconciliador y notas crédito no leen `customer`. El `formSnapshot` es el formulario del cajón (no se deriva del cuerpo); su esquema guardado exige `name`, `email`, `paymentMethod`, `paidAmount` y deja `address`/`cityKey`/`fiscalResponsibility`/`phone` opcionales.
+- **Decisión (P-CE3):** en la variante el cajón rellena `name` y `email` del formulario con los de Siigo; el historial muestra eso. Sin cambio de esquema ni DDL. Sin nombre de Siigo ⇒ no hay variante.
+- **Gates:** no aplican (solo documentación; ningún archivo de `src/` tocado). `wc -l`: sin cambios en `src/`.
+- **Siguiente:** `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
+
 ## Last Update
-### Plan CE (cliente existente, solo documento): CE0 ✅ (2026-11-22)
-- Plan aprobado por Jean con los defaults de §10 y registrado (skill `/subtarea`, `PROJECT_STATE`). Solo documentación. Detalle en `### Resolved — Plan CE`. Siguiente: `/clear` y `/subtarea CE1` (Sonnet).
+### Plan CE (cliente existente, solo documento): CE1 ✅ (2026-11-22)
+- Auditoría sin código (plan §0.1): ningún lector del cuerpo necesita nombre/dirección/ciudad/responsabilidad; el historial guarda el formulario (con `name` y `email` de Siigo en la variante). Solo documentación. Detalle en `### Resolved — Plan CE`. Siguiente: `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
 
 ### Cajón: la insignia «nombre distinto» abre su globo de ayuda (2026-11-22)
 - `DrawerCustomerBlock.tsx` muestra el «?» (`AyudaGlobo term="nombre-distinto"`, texto aprobado) junto a la insignia solo cuando la diferencia incluye el **nombre** (no con «correo distinto», existente ni nuevo). 99 líneas. Refresco: ninguno nuevo (texto estático).
