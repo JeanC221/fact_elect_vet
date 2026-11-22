@@ -123,6 +123,8 @@ table.it .n{text-align:right;white-space:nowrap}
 .sum .chev{margin-left:auto;color:var(--p-blue);font-size:12px;font-weight:600;white-space:nowrap}
 .sum.er{border-color:var(--er-br);background:#FFF7F8}
 .cust-body[hidden]{display:none}
+.why1{font-size:12px;color:var(--p-ink);border-top:1px dashed var(--p-grid);padding-top:6px}
+.why1 b{color:var(--wa-t)}
 .stk{display:flex;flex-direction:column;gap:6px}
 .stk-r{display:flex;flex-direction:column;gap:1px;padding:6px 8px;border-radius:4px;background:var(--p-white);border:1px solid var(--p-grid)}
 .stk-r.use{background:#FFF8DC;border-color:var(--wa-br)}
@@ -184,6 +186,7 @@ table.it .n{text-align:right;white-space:nowrap}
       </section>
       <section class="sec"><span class="tag">Para aprobar</span>
         <ul>
+          <li>Aprobado por Jean el 2026-11-22; ajuste pedido: dejar claro que la factura sale con los datos de Siigo (casos B y C).</li>
           <li>¿El cliente cerrado muestra bien lo esencial (nombre, documento, chips)?</li>
           <li>¿El aviso agrupado de ítems sin producto alcanza, con la lista completa en el detalle?</li>
           <li>¿Ancho: 480, 560 o 640 px? Se decide midiendo en CP6 con sus casos reales.</li>
@@ -234,11 +237,11 @@ const S={
    <dl class="kv"><dt>Documento</dt><dd>CC 1140866741 <span class="lnk">✎</span></dd></dl>
    <div class="stk"><div class="k">Correo</div>
    <div class="stk-r"><span class="stk-l">Provet</span><span class="stk-v">SONIAPBETANCOURT@HOTMAIL.COM</span></div>
-   <div class="stk-r use"><span class="stk-l">Sale en la factura</span><span class="stk-v">soniapbetancourt.facturacion.clinica.veterinaria@hotmail.com</span></div></div>
-   <div class="note">Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa sus datos y su correo.</div></div>`+pay+foldClosed(2)+tot('$ 106.000'),foot:()=>foot('Emitir factura')},
+   <div class="stk-r use"><span class="stk-l">Sale en la factura · dato de Siigo</span><span class="stk-v">soniapbetancourt.facturacion.clinica.veterinaria@hotmail.com</span></div></div>
+   <div class="why1"><b>La factura sale con los datos de Siigo.</b> Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.</div></div>`+pay+foldClosed(2)+tot('$ 106.000'),foot:()=>foot('Emitir factura')},
  c:{inv:'11260011764',sub:'DOMINGO ORTIZ ARRIETA · BOSS · 2026-11-18',
   why:'<p><b>Un aviso corto en vez de 20 ítems repetidos dos veces.</b> Los ítems se agrupan por nombre (<code>Medicamento Recetado ×14</code>). El detalle <b>queda cerrado</b> aunque haya ítems sin producto; al abrirlo cada fila lleva su insignia. El botón sigue bloqueado y el pie dice cuántos faltan.</p>',
-  body:()=>`<div class="warn1"><b>⚠ 20 ítems sin producto en Siigo</b><span class="g">Medicamento Recetado ×14 · GASES VENOSOS + PERFIL DIAGNÓSTICO · TUBO TAPA LILA X · GASES VENOSOS · TAPABOCA · TIRAS REACTIVAS DE ORINA URIT</span><a href="#">Mapear en Ajustes → Mapeo de Catálogo</a></div>`+seg+`<div class="box gr"><span class="pill ok">✓ Cliente existente</span><span class="hint">CC 1002345678</span></div>`+pay+foldClosed(177)+tot('$ 4.042.740'),foot:()=>foot('Emitir factura','producto en Siigo de 20 ítems')},
+  body:()=>`<div class="warn1"><b>⚠ 20 ítems sin producto en Siigo</b><span class="g">Medicamento Recetado ×14 · GASES VENOSOS + PERFIL DIAGNÓSTICO · TUBO TAPA LILA X · GASES VENOSOS · TAPABOCA · TIRAS REACTIVAS DE ORINA URIT</span><a href="#">Mapear en Ajustes → Mapeo de Catálogo</a></div>`+seg+`<div class="box gr"><span class="pill ok">✓ Cliente existente</span><span class="hint">CC 1002345678</span><span class="hint"><b>La factura sale con los datos de Siigo.</b></span></div>`+pay+foldClosed(177)+tot('$ 4.042.740'),foot:()=>foot('Emitir factura','producto en Siigo de 20 ítems')},
  d:{inv:'11260011764',sub:'DOMINGO ORTIZ ARRIETA · BOSS · 2026-11-18',
   why:'<p><b>Ítems como «nombre ····· cantidad × valor».</b> Un nombre largo se corta con tooltip; el valor queda alineado a la derecha; las filas sin producto llevan su insignia. Con muchos ítems la lista tiene su propio scroll (alto máximo) y no empuja el total.</p>',
   body:()=>`<div class="st">Detalle</div><button class="collapse" type="button"><b>177 ítems</b><span class="lnk">ocultar ▴</span></button><div class="list">`+

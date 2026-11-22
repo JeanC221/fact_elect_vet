@@ -1,6 +1,6 @@
 # Plan CP: pulido del cajón «Facturar factura» (casos vistos en producción el 2026-11-22)
 
-- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-22**, con los defaults de §4 (P-CP1 sin respuesta: no bloquea). Sin código aún.
+- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-22**; **mockup `34-cajon-pulido.html` aprobado por Jean el 2026-11-22** (con el ajuste de §4, P-CP5), con los defaults de §4 (P-CP1 sin respuesta: no bloquea). Sin código aún.
   Prefijo **CP**. Solo presentación: la emisión, el Zod, `src/app/api/**`, las reglas de bloqueo y el cuerpo no cambian.
 - Origen: 5 capturas de Jean (cliente nuevo, dos existentes con correo distinto, factura con 20 ítems sin producto).
 
@@ -22,10 +22,10 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | CP0 | Registrar el plan (backlog CU, `Last Update`, prefijo CP en la skill) | `docs/PROJECT_STATE.md`, `.claude/skills/subtarea/SKILL.md`, este plan | — | aprobación | Haiku | hecho en el commit de aprobación | No |
 | CP1 | Mockup `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable (cerrado/abierto/con error), ítems con puntos guía, aviso corto de «sin producto», correo largo, ancho 480 / 560 / 640. **Hasta el «aprobado por Jean» del mockup no empiezan CP4–CP6** | `docs/ui/mockups/34-cajon-pulido.html` | — | CP0 | Sonnet | `/subtarea CP1` + `frontend-stack` | No |
-| CP2 | Bug: el correo de Siigo se sale del cajón. La tabla Provet ↔ «Sale en la factura» de 3 columnas pasa a **filas apiladas** (etiqueta arriba, dato a todo el ancho, ajuste del mockup 34 por pedido de Jean), sin scroll horizontal | `DrawerCustomerBlock.tsx` (o su tabla) | `renderToStaticMarkup` con un correo de 60 caracteres: estructura apilada y clases de corte presentes | CP0 | Sonnet | `/subtarea CP2` | No |
+| CP2 | Bug: el correo de Siigo se sale del cajón. La tabla Provet ↔ «Sale en la factura» de 3 columnas pasa a **filas apiladas** (etiqueta arriba, dato a todo el ancho, ajuste del mockup 34 por pedido de Jean), sin scroll horizontal. **Texto P-CP5:** la nota de CE5 pasa a «**La factura sale con los datos de Siigo.** Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.»; etiqueta «Sale en la factura · dato de Siigo». Con la bandera apagada la nota no sale (como hoy); el texto nuevo entra como `porRevisar` si toca `ayuda.ts` | `DrawerCustomerBlock.tsx` (o su tabla) | `renderToStaticMarkup` con un correo de 60 caracteres: estructura apilada y clases de corte presentes | CP0 | Sonnet | `/subtarea CP2` | No |
 | CP3 | Ítems sin producto: el detalle **nunca** se abre solo; aviso de una línea con la lista **agrupada** («Medicamento Recetado ×14, GASES VENOSOS…») y enlace a Ajustes → Mapeo; sin repetir el texto. El botón sigue bloqueado | `QuickEditDrawer.tsx` (Δ ≤ 0), `useQuickEditForm.ts`, `DrawerDataAlerts.tsx`, `unmappedSummary.ts` (nuevo, mapper puro) | Agrupado (20 ítems ⇒ 4 grupos); detalle cerrado con ítems sin producto; botón bloqueado y motivo «producto en Siigo de N ítems» | CP0 | Sonnet | `/subtarea CP3` + `ux-copy` | No |
-| CP4 | Cliente plegable: cerrado, una línea (nombre, documento, chips ✓/✗); se abre solo si hay un error; ✎, selector y estados no cambian | `DrawerCustomerSection.tsx`, `DrawerCustomerBlock.tsx`, `useQuickEditForm.ts` | Por estado: todo en verde ⇒ cerrado; un campo en rojo ⇒ abierto; los ids `qe-*` siguen alcanzables («Corregir…» lo abre) | CP1 aprobado | Sonnet | `/subtarea CP4` + `frontend-stack` | No |
-| CP5 | Ítems «nombre ........ cantidad × valor» con puntos guía; nombre largo cortado con `title` | `DrawerItemsFold.tsx` | Markup: una fila por ítem, sin `<table>`, valor con `drawerMoney`, badge «Sin producto en Siigo» | CP1 aprobado | Sonnet | `/subtarea CP5` + `frontend-stack` | No |
+| CP4 | Cliente plegable: cerrado, una línea (nombre, documento, chips ✓/✗); se abre solo si hay un error; ✎, selector y estados no cambian | `DrawerCustomerSection.tsx`, `DrawerCustomerBlock.tsx`, `useQuickEditForm.ts` | Por estado: todo en verde ⇒ cerrado; un campo en rojo ⇒ abierto; los ids `qe-*` siguen alcanzables («Corregir…» lo abre) | CP1 ✅ | Sonnet | `/subtarea CP4` + `frontend-stack` | No |
+| CP5 | Ítems «nombre ........ cantidad × valor» con puntos guía; nombre largo cortado con `title` | `DrawerItemsFold.tsx` | Markup: una fila por ítem, sin `<table>`, valor con `drawerMoney`, badge «Sin producto en Siigo» | CP1 ✅ | Sonnet | `/subtarea CP5` + `frontend-stack` | No |
 | CP6 | Ancho: medir 480 / 560 / 640 con Playwright en los casos reales (177 ítems, correo largo, cliente nuevo); el ganador va a `ui/Drawer.tsx` | `ui/Drawer.tsx`, `QuickEditDrawer.tsx` (Δ ≤ 0) | Test de la constante de ancho | CP3, CP4, CP5 | Sonnet | `/subtarea CP6` + `run` | No |
 | CP7 | Prueba en Playwright (`/run`) de los 5 casos de las capturas: nuevo, existente con correo distinto, correo largo, sin correo en Siigo, 20 ítems sin producto; textos de ayuda como `porRevisar` si cambian | script fuera de git; `ayuda.ts` / `TEXTOS.md` solo si hace falta | Tests de `ayuda` si se toca | CP6 | Sonnet | `/subtarea CP7` + `run` | No |
 
@@ -54,11 +54,12 @@ Todas son **Sonnet** (solo presentación; la emisión no cambia). Ninguna lleva 
 | P-CP2 | ¿Plegar el cliente: cerrado por defecto si todo está en verde, abierto si hay error? | **Sí** |
 | P-CP3 | Ancho: elegir tras medir en CP6 con el mockup | **Mockup con 480 / 560 / 640** |
 | P-CP4 | Mayúsculas: ¿se deja el dato como viene? | **Sí** |
+| P-CP5 | En un cliente existente, ¿el cajón dice con claridad que la factura sale con los datos de Siigo? | **Sí** (pedido de Jean al aprobar el mockup): línea en negrita «La factura sale con los datos de Siigo» en el bloque del existente, columna «Sale en la factura · dato de Siigo», y «para cambiarlos, edite el cliente en Siigo Nube». Es el texto de la nota actual de CE5 (`DrawerCustomerBlock.tsx`, `ID_ONLY_NOTE`) reescrito; entra en CP2 |
 
 ## 5. Estado de ejecución
 
 | Tarea | Estado |
 | :--- | :--- |
 | CP0 | ✅ 2026-11-22 (este commit) |
-| CP1 | ✅ 2026-11-22 (mockup listo; **falta el «aprobado por Jean»** para CP4–CP6) |
+| CP1 | ✅ 2026-11-22 (mockup **aprobado por Jean** el 2026-11-22 con el ajuste P-CP5) |
 | CP2–CP7 | ⏳ |
