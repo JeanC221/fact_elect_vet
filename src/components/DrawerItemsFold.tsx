@@ -13,18 +13,17 @@ export function DrawerItemsFold({ items, open, unmappedCodes, onToggle }: { item
         <span className="inline-flex items-center gap-1 text-xs text-clinical-blue">{open ? "ocultar" : "ver detalle"}<Chevron className="h-3.5 w-3.5" aria-hidden="true" /></span>
       </button>
       {open && (
-        <table className="w-full rounded-md border border-grid-line text-[13px]">
-          <thead><tr className="border-b border-grid-line text-left text-[11px] uppercase tracking-wide text-muted"><th className="h-7 px-2 font-semibold">Ítem</th><th className="px-2 text-right font-semibold">Cant.</th><th className="px-2 text-right font-semibold">Valor</th></tr></thead>
-          <tbody>
-            {items.map((it) => (
-              <tr key={it.code} className="border-b border-grid-line">
-                <td className="h-9 px-2 text-slate-text">{it.name}{unmappedCodes.has(it.code) && <> <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />}>Sin producto en Siigo</Badge></>}</td>
-                <td className="px-2 text-right text-muted">{it.quantity}</td>
-                <td className="px-2 text-right font-medium text-slate-text">{drawerMoney(it.lineTotal)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="max-h-[190px] overflow-auto rounded-md border border-grid-line px-2.5 py-1 text-[12.5px] tabular-nums">
+          {items.map((it) => (
+            <li key={it.code} data-item-row className="flex items-baseline gap-1.5 py-[3px]">
+              <span className="min-w-0 max-w-[62%] truncate text-slate-text" title={it.name}>{it.name}</span>
+              {unmappedCodes.has(it.code) && <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />}>Sin producto en Siigo</Badge>}
+              <span aria-hidden="true" className="min-w-3 flex-1 -translate-y-[3px] border-b border-dotted border-grid-line" />
+              <span className="whitespace-nowrap text-muted">{it.quantity} ×</span>
+              <span className="min-w-16 whitespace-nowrap text-right font-semibold text-slate-text">{drawerMoney(it.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

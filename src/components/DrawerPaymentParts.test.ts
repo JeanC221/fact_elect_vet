@@ -60,11 +60,18 @@ describe("DrawerItemsFold y DrawerTotal (CF5)", () => {
     expect(out).not.toContain("85.000");
   });
 
-  it("abierto: tabla con cantidad y valor, e insignia en el ítem sin producto en Siigo", () => {
+  it("abierto (CP5): una fila por ítem «nombre ··· cantidad × valor», sin tabla, e insignia sin producto", () => {
     const out = fold(true);
     expect(out).toContain('aria-expanded="true"');
+    expect(out).not.toContain("<table");
+    expect(out.match(/data-item-row/g)).toHaveLength(2);
     expect(out).toContain("Hemograma");
-    expect(out).toContain("Sin producto en Siigo");
+    expect(out).toContain("1 ×");
+    expect(out).toContain("$ 68.000");
+    expect(out).toContain("border-dotted");
+    expect(out).toContain('title="Hemograma"');
+    expect(out).toContain("truncate");
+    expect(out.match(/Sin producto en Siigo/g)).toHaveLength(1);
   });
 
   it("un solo precio: «Total factura» con el monto", () => {

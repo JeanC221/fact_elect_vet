@@ -2495,7 +2495,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Refresco:** sin dato de servidor nuevo (estado local del cajón).
 - **Siguiente:** `/subtarea CP5` (Sonnet).
 
+#### CP5 ✅ (2026-11-22)
+- **Qué:** `DrawerItemsFold.tsx`: el detalle abierto deja de ser `<table>` y pasa a una fila por ítem «nombre ····· cantidad × valor» (puntos guía, nombre cortado con `title`, insignia «Sin producto en Siigo» en línea, valor con `drawerMoney`, lista con alto máximo 190 px y scroll). Plegado y `onToggle` sin cambios.
+- **Tests:** `DrawerPaymentParts.test.ts` (RED confirmado: seguía habiendo `<table>`): sin tabla, una fila por ítem, `N ×`, valor, puntos, `title`, una insignia.
+- **Gates:** `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Emisión, Zod, `src/app/api/**` y snapshots sin tocar.
+- **`wc -l` antes → después:** `DrawerItemsFold.tsx` 31 → 30.
+- **Refresco:** sin dato de servidor nuevo.
+- **Siguiente:** `/subtarea CP6` (Sonnet; ya están CP3, CP4 y CP5).
+
 ## Last Update
+
+### Plan CP: CP5 ✅ (2026-11-22)
+- Ítems del cajón como «nombre ····· cantidad × valor» (sin tabla, nombre largo cortado con `title`, insignia «Sin producto en Siigo»). Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP6` (Sonnet).
 
 ### Plan CP: CP4 ✅ (2026-11-22)
 - «Cliente nuevo» se pliega a una línea (nombre, documento, chips ✓/✗) cuando todo está en verde; con un campo en rojo se abre solo y «Corregir…» también lo abre. Los demás estados del cliente no cambian. Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP5` (Sonnet).
