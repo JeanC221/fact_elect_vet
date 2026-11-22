@@ -51,21 +51,31 @@ export interface CustomerDifference {
   siigo: string | null;
 }
 
-/** Same person's name however it is cased, accented or ordered («PEREZ ana maría» = «Ana María Pérez»). */
-const nameKey = (raw: string): string =>
+const nameWords = (raw: string): string[] =>
   raw
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .split(/\s+/)
-    .filter(Boolean)
-    .sort()
-    .join(" ");
+    .filter(Boolean);
+
+/**
+ * Same person's name however it is cased, accented or ordered («PEREZ ana maría» = «Ana María Pérez»), or when one
+ * side lacks a middle name («SARA MEDINA CORDERO» = «Medina Cordero Sara Daniela»): all the words of the shorter name
+ * (at least two) appear in the longer one. This only feeds an informative notice; it never blocks an emission.
+ */
+const sameName = (a: string, b: string): boolean => {
+  const [x, y] = [nameWords(a), nameWords(b)].sort((p, q) => p.length - q.length);
+  if (x.join(" ") === y.join(" ")) return true;
+  const sx = [...x].sort().join(" ");
+  const sy = [...y].sort().join(" ");
+  return sx === sy || (x.length >= 2 && x.every((w) => y.includes(w)));
+};
 
 export function customerDifferences(typed: TypedCustomer, siigo: Extract<SiigoCustomerRead, { kind: "one" }>): CustomerDifference[] {
   const out: CustomerDifference[] = [];
   const name = typed.name.trim();
-  if (name && nameKey(name) !== nameKey(siigo.name)) out.push({ field: "name", typed: name, siigo: siigo.name });
+  if (name && !sameName(name, siigo.name)) out.push({ field: "name", typed: name, siigo: siigo.name });
   const email = typed.email.trim();
   if (email && !siigo.emails.includes(email.toLowerCase())) out.push({ field: "email", typed: email, siigo: siigo.emails[0] ?? null });
   return out;

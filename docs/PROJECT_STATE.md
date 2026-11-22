@@ -2323,6 +2323,10 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Plan CF completo:** CF0–CF8 ✅.
 
 ## Last Update
+### Fix cajón: «nombre distinto» solo si de verdad es otro (2026-11-22)
+- Hallazgo de Jean en producción: «SARA MEDINA CORDERO» (Provet) vs «Medina Cordero Sara Daniela» (Siigo) salía «Cliente existente · nombre distinto». `customerDifferences` (`siigoCustomerNotice.ts`) ahora trata como mismo nombre el que está contenido en el otro (≥ 2 palabras, sin importar tildes, mayúsculas ni orden). Es un aviso informativo; no bloquea ni toca la emisión. Una sola palabra en común o un apellido distinto sigue marcando diferencia.
+- Tests: 2 nuevos en `siigoCustomerNotice.test.ts` (RED confirmado); `QuickEditDrawer.estados.test.ts` cambia «MARIA PEREZ» por «CARLOS RAMIREZ» (el viejo caía en el caso nuevo). Gates: `tsc` ✔, `vitest` 7209 ✔ (331 archivos), `next build` ✔. `siigoCustomerNotice.ts` 104 → 114.
+
 ### Plan CF (cajón Facturar): CF8 ✅ (2026-11-22)
 - Prueba en navegador de los estados del cajón (9 escenarios OK) y textos de ayuda del cajón actualizados en `TEXTOS.md` (siguen `porRevisar` hasta el «sí» de Jean). Gates: `tsc` ✔, `vitest` 7207 ✔ (331 archivos), `next build` ✔. Plan CF completo. Detalle en `### Resolved — Plan CF`. Pendiente de Jean: «sí» a los textos; no desplegar CF7 sin ellos.
 

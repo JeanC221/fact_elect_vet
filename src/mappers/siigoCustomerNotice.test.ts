@@ -39,6 +39,17 @@ describe("customerDifferences", () => {
     expect(customerDifferences({ name: "PEREZ ana maria", email: "ANA@mail.com" }, siigo)).toEqual([]);
   });
 
+  it("un nombre contenido en el otro (falta un segundo nombre) → sin diferencias", () => {
+    const sara = { kind: "one" as const, name: "Medina Cordero Sara Daniela", emails: ["s@mail.com"] };
+    expect(customerDifferences({ name: "SARA MEDINA CORDERO", email: "s@mail.com" }, sara)).toEqual([]);
+    expect(customerDifferences({ name: "Medina Cordero Sara Daniela", email: "s@mail.com" }, { ...sara, name: "Sara Medina" })).toEqual([]);
+  });
+
+  it("una sola palabra en común no basta; apellido distinto sigue siendo diferencia", () => {
+    expect(customerDifferences({ name: "Ana", email: "ana@mail.com" }, siigo)).toEqual([{ field: "name", typed: "Ana", siigo: "Ana María Pérez" }]);
+    expect(customerDifferences({ name: "Ana María Gómez", email: "ana@mail.com" }, siigo)).toHaveLength(1);
+  });
+
   it("nombre distinto", () => {
     expect(customerDifferences({ name: "Ana Gómez", email: "ana@mail.com" }, siigo)).toEqual([
       { field: "name", typed: "Ana Gómez", siigo: "Ana María Pérez" },

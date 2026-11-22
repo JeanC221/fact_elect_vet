@@ -39,7 +39,8 @@ describe("CF7 · el cajón por estado del cliente", () => {
   });
 
   it("existente con otro nombre en Siigo: tabla Provet ↔ factura; no bloquea", () => {
-    const out = render({ status: "found", name: "MARIA PEREZ", emails: ["a@b.co"] });
+    // «MARIA PEREZ» ya no sirve: está contenido en «María José Pérez Gómez» y cuenta como el mismo nombre.
+    const out = render({ status: "found", name: "CARLOS RAMIREZ", emails: ["a@b.co"] });
     expect(out).toContain("Cliente existente · nombre distinto");
     expect(out).toContain('data-testid="customer-differences"');
     expect(disabled(out)).toBe(false);
