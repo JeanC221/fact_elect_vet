@@ -116,7 +116,7 @@ describe("ayuda · glosario", () => {
 
 describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
   // Nombres en negrita que NO son un botón o estado literal (secciones, rutas, atajos).
-  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Ajustes → Herramientas", "Emitir factura de $…", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
+  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Ajustes → Herramientas", "Sí, emitir $…", "Ajustes", "Conexiones", "Historial"]);
   it("cada **negrita** existe literal en el código", () => {
     const faltan: string[] = [];
     for (const s of TODOS_LOS_TEXTOS()) {
@@ -133,8 +133,8 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
     expect(CODIGO).toContain("Sí, emitir");
   });
 
-  it("«Emitir factura de $…» y «Ajustes → Conexiones» existen por partes", () => {
-    expect(CODIGO).toContain("Emitir factura de");
+  // Plan CF · CF7: el botón del cajón ya no lleva el monto («Emitir factura»); solo «Ajustes → Conexiones» va por partes.
+  it("«Ajustes → Conexiones» existe por partes", () => {
     expect(CODIGO).toContain("Conexiones");
   });
 
@@ -156,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; «notas» y «paneles» aprobadas en NP7, 2026-11-21)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: «facturar», reescrita en CF7 para el cajón nuevo; la aprueba CF8)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["pantalla:facturar"]);
   });
 
   it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {

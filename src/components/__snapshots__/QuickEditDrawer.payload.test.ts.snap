@@ -1,0 +1,190 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`CF7 · el payload del cajón no cambia > cliente existente en Siigo 1`] = `
+{
+  "customer": {
+    "address": {
+      "address": "Cra 15 #92-38",
+      "city": {
+        "city_code": "05001",
+        "country_code": "Co",
+        "state_code": "05",
+      },
+    },
+    "branch_office": 0,
+    "contacts": [
+      {
+        "email": "a@b.co",
+        "first_name": "María José",
+        "last_name": "Pérez Gómez",
+        "phone": {
+          "number": "3105550101",
+        },
+      },
+    ],
+    "fiscal_responsibilities": [
+      {
+        "code": "R-99-PN",
+      },
+    ],
+    "id_type": "13",
+    "identification": "123456789",
+    "name": [
+      "María José",
+      "Pérez Gómez",
+    ],
+    "person_type": "Person",
+  },
+  "date": "2026-11-22",
+  "document": {
+    "id": 1,
+  },
+  "items": [
+    {
+      "code": "P1",
+      "description": "Consulta",
+      "quantity": 1,
+      "taxed_price": 85000,
+    },
+  ],
+  "mail": {
+    "send": false,
+  },
+  "payments": [
+    {
+      "id": 10948,
+      "value": 85000,
+    },
+  ],
+  "seller": 1,
+  "stamp": {
+    "send": false,
+  },
+}
+`;
+
+exports[`CF7 · el payload del cajón no cambia > cliente nuevo en Siigo 1`] = `
+{
+  "customer": {
+    "address": {
+      "address": "Cra 15 #92-38",
+      "city": {
+        "city_code": "05001",
+        "country_code": "Co",
+        "state_code": "05",
+      },
+    },
+    "branch_office": 0,
+    "contacts": [
+      {
+        "email": "a@b.co",
+        "first_name": "María José",
+        "last_name": "Pérez Gómez",
+        "phone": {
+          "number": "3105550101",
+        },
+      },
+    ],
+    "fiscal_responsibilities": [
+      {
+        "code": "R-99-PN",
+      },
+    ],
+    "id_type": "13",
+    "identification": "123456789",
+    "name": [
+      "María José",
+      "Pérez Gómez",
+    ],
+    "person_type": "Person",
+  },
+  "date": "2026-11-22",
+  "document": {
+    "id": 1,
+  },
+  "items": [
+    {
+      "code": "P1",
+      "description": "Consulta",
+      "quantity": 1,
+      "taxed_price": 85000,
+    },
+  ],
+  "mail": {
+    "send": false,
+  },
+  "payments": [
+    {
+      "id": 10948,
+      "value": 85000,
+    },
+  ],
+  "seller": 1,
+  "stamp": {
+    "send": false,
+  },
+}
+`;
+
+exports[`CF7 · el payload del cajón no cambia > consumidor final 1`] = `
+{
+  "customer": {
+    "address": {
+      "address": "Cra 15 #92-38",
+      "city": {
+        "city_code": "05001",
+        "country_code": "Co",
+        "state_code": "05",
+      },
+    },
+    "branch_office": 0,
+    "contacts": [
+      {
+        "email": "a@b.co",
+        "first_name": "Consumidor",
+        "last_name": "Final",
+        "phone": {
+          "number": "3105550101",
+        },
+      },
+    ],
+    "fiscal_responsibilities": [
+      {
+        "code": "R-99-PN",
+      },
+    ],
+    "id_type": "13",
+    "identification": "222222222222",
+    "name": [
+      "Consumidor",
+      "Final",
+    ],
+    "person_type": "Person",
+  },
+  "date": "2026-11-22",
+  "document": {
+    "id": 1,
+  },
+  "items": [
+    {
+      "code": "P1",
+      "description": "Consulta",
+      "quantity": 1,
+      "taxed_price": 85000,
+    },
+  ],
+  "mail": {
+    "send": false,
+  },
+  "payments": [
+    {
+      "id": 10948,
+      "value": 85000,
+    },
+  ],
+  "seller": 1,
+  "stamp": {
+    "send": false,
+  },
+}
+`;

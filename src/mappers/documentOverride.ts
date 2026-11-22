@@ -1,4 +1,5 @@
 import type { QuickEditFormValues } from "@/mappers/consultationQueue";
+import { GENERIC_DOCUMENT } from "@/mappers/siigoExternalMatch";
 
 /**
  * Plan CF · CF2 (decision 11) — the ✎ next to the document. Changing it empties name, e-mail and address: Provet's
@@ -22,3 +23,15 @@ export function restoreProvetDocument(form: QuickEditFormValues, provet: QuickEd
   const identity = Object.fromEntries(IDENTITY_KEYS.map((k) => [k, provet[k]]));
   return { ...form, ...identity };
 }
+
+/**
+ * V4.2 (P4), moved here by CF7 (H9): what the selector's «Consumidor final» applies. Identity only — e-mail, phone,
+ * amount and payment untouched. Siigo already holds this third party and ignores the body's `customer` for it
+ * (`EVIDENCIA_APIS.md §1.14`). D28 does not change: the queue's «Facturar» stays blocked for this document.
+ */
+export const FINAL_CONSUMER_PATCH: Partial<QuickEditFormValues> = {
+  identificationType: "CC", identificationNumber: GENERIC_DOCUMENT, personType: "Person", firstName: "Consumidor", lastName: "Final", name: "Consumidor Final",
+};
+
+/** The selector's reading of the form: the DIAN's generic document is «Consumidor final» (same test as D28). */
+export const isFinalConsumerForm = (v: Pick<QuickEditFormValues, "identificationNumber">): boolean => v.identificationNumber.replace(/\D/g, "") === GENERIC_DOCUMENT;

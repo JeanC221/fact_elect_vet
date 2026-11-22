@@ -64,3 +64,16 @@ describe("customerDataWarnings (CF2) — avisos ámbar que no bloquean", () => {
     expect(typeof directEmissionBlockers).toBe("function");
   });
 });
+
+describe("customerFieldOrigins (CF7) — de dónde sale cada dato del cliente nuevo", () => {
+  it("lo que no se tocó viene de Provet; la ciudad sin coincidencia y la responsabilidad, de Ajustes; lo tecleado no lleva origen", async () => {
+    const { customerFieldOrigins } = await import("./customerDataWarnings");
+    const o = customerFieldOrigins({ form: { ...FORM, email: "otro@b.co" }, provet: FORM, provetCity: "B/quilla", defaultCity: "bogota" });
+    expect(o.firstName).toBe("Provet");
+    expect(o.identificationNumber).toBe("Provet");
+    expect(o.email).toBeUndefined();
+    expect(o.cityKey).toBe("Ajustes");
+    expect(o.fiscalResponsibility).toBe("Ajustes");
+    expect(customerFieldOrigins({ form: FORM, provet: FORM, provetCity: "Bogotá", defaultCity: "bogota" }).cityKey).toBe("Provet");
+  });
+});

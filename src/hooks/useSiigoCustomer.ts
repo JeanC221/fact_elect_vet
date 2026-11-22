@@ -17,7 +17,8 @@ const request = (identification: string, isNit: boolean) => apiRequest("/api/sii
  * A failed read is `unavailable` («sin confirmar»); it never invents a value.
  */
 export function useSiigoCustomer(identification: string, isNit: boolean, enabled: boolean): { state: SiigoCustomerState; retry: () => void } {
-  const [state, setState] = useState<SiigoCustomerState>({ status: "idle" });
+  // CF7: a document to ask about starts as «loading», so `idle` with a document means Siigo refused it (`invalid_document`).
+  const [state, setState] = useState<SiigoCustomerState>(() => (enabled && identification.trim() ? { status: "loading" } : { status: "idle" }));
   const [retries, setRetries] = useState(0);
   const cache = useRef<SiigoCustomerCache>(new Map());
   const handled = useRef(0);

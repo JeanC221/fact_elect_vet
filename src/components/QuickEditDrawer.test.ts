@@ -1,6 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Plan CF · CF7: these tests predate the Siigo-driven customer block. They run with the read «sin confirmar», the state
+// that keeps every customer field open and E-02 (errors after a touch): the drawer as it behaved before. The other
+// states are covered by `QuickEditDrawer.estados.test.ts`.
+vi.mock("@/hooks/useSiigoCustomer", () => ({ useSiigoCustomer: () => ({ state: { status: "unavailable" }, retry: () => {} }) }));
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
 import { ReconciliationBar } from "@/components/ReconciliationBar";
 import { quickEditFormSchema, quickEditFormStoredSchema, buildInvoicePayloadFromQuickEdit, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
@@ -110,13 +115,14 @@ describe("QuickEditDrawer address and city (9.10)", () => {
     gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {},
   }));
   const selectedCity = (out: string) => out.match(/data-testid="city-select"[^>]*>.*?<option value="([^"]*)" selected=""/)?.[1] ?? "";
-  const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
+  // CF7 (decision 7): the button carries no amount — «Emitir factura», not «Emitir factura de $ …».
+  const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura</.test(out);
 
   it("Provet's street prefilled and its city preselected by exact match; Provet's text shown", () => {
     const out = render(detail({ customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }), "barranquilla");
     expect(out).toContain('value="Cra 15 #92-38"');
     expect(selectedCity(out)).toBe("medellin");
-    expect(out).toContain("En Provet: Medellín");
+    expect(out).toMatch(/Ciudad<small[^>]*>Provet<\/small>/); // CF7: the origin label replaces «En Provet: Medellín»
     expect(emitDisabled(out)).toBe(false); // control: the regex sees an enabled button
   });
 
@@ -137,8 +143,9 @@ describe("QuickEditDrawer address and city (9.10)", () => {
     expect(emitDisabled(out)).toBe(true);
   });
 
-  it("says city and responsibility only apply to a customer Siigo does not have yet (rama X)", () => {
-    expect(render(detail({ customer: { ...person, street: "Calle 1", city: "Medellín" } }))).toContain("solo se usan si el cliente aún no existe en Siigo");
+  // CF7 (decision 9): «Dirección, ciudad y responsabilidad solo se usan si…» is gone; «sin confirmar» says it in its own note.
+  it("says Siigo uses its own data if the customer already exists (rama X)", () => {
+    expect(render(detail({ customer: { ...person, street: "Calle 1", city: "Medellín" } }))).toContain("Si el cliente ya existe, Siigo usará sus datos.");
   });
 });
 
@@ -150,7 +157,7 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
       gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never,
       onClose: () => {}, onSubmit: () => {},
     }));
-  const submitDisabled = (out: string) => /<button type="button"[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
+  const submitDisabled = (out: string) => /<button type="button"[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura</.test(out); // CF7: no amount
 
   it("names each unmapped line and blocks the button before submit", () => {
     const out = render([{ name: "Consulta", code: "P1", reason: "no_mapping" }]);
@@ -198,27 +205,31 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
     expect(out).toContain("Facturar factura 11260004512");
     expect(out).not.toContain("consulta #11260004512");
   });
-  it("E-01: title says who is billed; footer carries the summary, the value on the button and the mode", () => {
+  // CF7 (decisions 7, 9): one price («Total factura»), no amount on the button, no «Total · Pagado · Cuadra» summary, no «Esc cierra».
+  it("E-01: title says who is billed; one price, the button and the mode", () => {
     const out = render(ready);
     expect(out).toContain("Facturar consulta #C1");
     expect(out).toContain("María José Pérez Gómez · Firulais");
-    expect(out).toContain("Total $ 85.000 · Pagado $ 85.000");
-    expect(out).toContain("Cuadra");
-    expect(out).toContain("Emitir factura de $ 85.000");
+    expect(out).toMatch(/Total factura<\/span><span[^>]*>\$ 85\.000</);
+    expect(out).not.toContain("Pagado $ 85.000");
+    expect(out).toMatch(/data-testid="emit-button"[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura</);
     expect(out).toContain("Producción");
-    expect(out).toContain("Esc cierra");
+    expect(out).not.toContain("Esc cierra");
     expect(out).not.toContain("missing-reasons");
   });
 
+  // CF7: sections «Se factura a» / «Pago» / «Detalle»; payment as a ledger («Forma ··· Contado», «Medio»); labels carry their origin.
   it("E-01: fields are grouped and labelled for their inputs", () => {
     const out = render(ready);
-    for (const t of ["Cliente", "Pago", "Lo que se factura", "Tipo de documento", "Número de documento", "Forma de pago", "Valor pagado"]) expect(out).toContain(t);
-    expect(out).toMatch(/<label for="qe-email"[^>]*>Correo<\/label><input[^>]*id="qe-email"/);
+    for (const t of ["Se factura a", "Pago", "Detalle", "Tipo de documento", "Número de documento", "Forma", "Contado", "Medio"]) expect(out).toContain(t);
+    expect(out).toMatch(/<label for="qe-email"[^>]*>Correo(<small[^>]*>[^<]*<\/small>)?<\/label><input[^>]*id="qe-email"/);
   });
 
-  it("E-01: address, city and responsibility stay folded when valid, open on their own when not", () => {
-    expect(render(ready)).not.toMatch(/<details[^>]*open/);
-    expect(render(detail({ customer: { ...person, street: "", city: "Medellín" } }))).toMatch(/<details[^>]*open/);
+  // CF7 (option B): no fold — a customer built from the form shows address, city and responsibility inline; their errors on sight.
+  it("E-01: address, city and responsibility are inline (no fold) and their errors show without a touch", () => {
+    expect(render(ready)).not.toContain("<details");
+    expect(render(ready)).toContain('id="qe-address"');
+    expect(render(detail({ customer: { ...person, street: "", city: "Medellín" } }))).toContain('id="qe-address-err"');
   });
 
   it("E-02: a disabled button lists what is missing; the field errors wait for a touch", () => {
@@ -244,12 +255,14 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
     expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 2711500.04, paidAmount: 2711500 }))).toContain("Cuadra");
     const out = render(detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 85000.04 }], customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }));
     expect(out).not.toContain("unbalanced-note");
-    expect(out).toContain("Cuadra");
+    // CF7 (H7): «Pagado» and its bar show only when it does not match; matched, the ledger says nothing more.
+    expect(out).not.toContain("reconciliation-bar");
+    expect(emitDisabledAny(out)).toBe(false);
     expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85001, paidAmount: 85000 }))).toContain("Faltan $ 1");
   });
 });
 
-const emitDisabledAny = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
+const emitDisabledAny = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura</.test(out); // CF7: no amount
 
 describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
   const render = (over: Record<string, unknown> = {}, d: QuickEditDetail = ready) => renderToStaticMarkup(createElement(QuickEditDrawer, {
@@ -263,7 +276,7 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
     expect(out).toContain("El dígito de verificación no corresponde al NIT");
     expect(out).toMatch(/<summary[^>]*>Mensaje de Siigo \(textual\)<\/summary>The identification check digit is invalid\./);
     expect(out).toContain("Corregir documento");
-    expect(out).toContain("Reintentar emisión de $ 85.000");
+    expect(out).toMatch(/Reintentar emisión<\/button>/); // CF7: no amount on the button
   });
 
   it("E-08: a DIAN rejection quotes the DIAN text, says what to do and locks the button with the reason", () => {
@@ -345,9 +358,9 @@ describe("QuickEditDrawer — Plan D · D6: initialFocus (the queue's grey note 
     expect(render(noEmail, { initialFocus: { target: "qe-email" } })).toContain('id="qe-email-err"');
   });
 
-  it("with `fiscal`, the address block is open and every field error visible on the first render", () => {
+  it("with `fiscal`, every field error is visible on the first render (CF7: no fold to open any more)", () => {
     const out = render(noStreetNoEmail, { initialFocus: { target: "qe-address", fiscal: true } });
-    expect(out).toMatch(/<details[^>]*open/);
+    expect(out).not.toContain("<details");
     expect(out).toContain('id="qe-address-err"');
     expect(out).toContain('id="qe-email-err"');
   });

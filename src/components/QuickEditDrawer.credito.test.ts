@@ -1,6 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Plan CF · CF7: these tests predate the Siigo-driven customer block. They run with the read «sin confirmar», the state
+// that keeps every customer field open and E-02 (errors after a touch): the drawer as it behaved before. The other
+// states are covered by `QuickEditDrawer.estados.test.ts`.
+vi.mock("@/hooks/useSiigoCustomer", () => ({ useSiigoCustomer: () => ({ state: { status: "unavailable" }, retry: () => {} }) }));
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
 import type { QuickEditDetail } from "@/mappers/consultationQueue";
 
@@ -18,13 +23,15 @@ const render = (over: Record<string, unknown> = {}) => renderToStaticMarkup(crea
   detail: detail(), isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1,
   gate: { mode: "production", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {}, ...over,
 }));
-const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
+const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura</.test(out); // CF7: no amount
 
 describe("QuickEditDrawer en modo crédito (A2 · T9)", () => {
-  it("la forma de pago pasa a solo lectura: «Crédito — abono en Siigo Nube», sin selector", () => {
+  // CF7 (decision 10): the ledger «Forma ··· Crédito» with «Recibo pendiente» replaces «Crédito — abono en Siigo Nube».
+  it("la forma de pago pasa a solo lectura: «Forma ··· Crédito» y «Recibo pendiente», sin selector", () => {
     const out = render({ paymentMode: "credito" });
-    expect(out).toContain("Crédito — abono en Siigo Nube");
-    expect(out).toContain("La factura sale con vencimiento el mismo día");
+    expect(out).toContain("Crédito");
+    expect(out).toContain("Recibo pendiente");
+    expect(out).toContain("Después de emitir, registre el abono en Siigo");
     expect(out).not.toContain("Elija la forma de pago");
     expect(out).not.toMatch(/<select[^>]*id="qe-paymentMethod"/);
   });
@@ -36,7 +43,7 @@ describe("QuickEditDrawer en modo crédito (A2 · T9)", () => {
   it.each([undefined, "contado"] as const)("modo %s: igual que hoy (selector editable y botón apagado sin forma de pago)", (paymentMode) => {
     const out = render({ paymentMode });
     expect(out).toContain("Elija la forma de pago");
-    expect(out).not.toContain("Crédito — abono en Siigo Nube");
+    expect(out).not.toContain("Recibo pendiente");
     expect(emitDisabled(out)).toBe(true);
   });
 });

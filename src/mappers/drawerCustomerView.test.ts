@@ -159,3 +159,18 @@ describe("drawerCustomerView (CF1) — los estados de §2", () => {
     expect(JSON.stringify(i)).toBe(copy);
   });
 });
+
+describe("drawerCustomerView (CF7) — teléfono", () => {
+  it("el teléfono no se pide (decisión 5): no aparece si es válido o viene vacío", () => {
+    expect(drawerCustomerView(input({ status: "not_found" })).visibleFields).not.toContain("phone");
+    expect(drawerCustomerView(input(found())).visibleFields).not.toContain("phone");
+  });
+  it("un teléfono inválido de Provet bloquea (D21): aparece editable en cualquier estado, para que «teléfono válido» lleve a algo", () => {
+    const form = { ...PROVET, phone: "12345" };
+    for (const s of [found(), { status: "not_found" } as const, { status: "unavailable" } as const]) {
+      const v = drawerCustomerView(input(s, { form }));
+      expect(v.visibleFields).toContain("phone");
+      expect(v.errorFields).toContain("phone");
+    }
+  });
+});

@@ -73,3 +73,12 @@ describe("DrawerItemsFold y DrawerTotal (CF5)", () => {
     expect(out).toContain("$ 329.800");
   });
 });
+
+describe("DrawerPaymentLedger (CF7) — selector que faltaba al abrir", () => {
+  it("con `forceSelector` el selector sigue visible tras elegir el medio (se puede corregir la elección)", () => {
+    expect(ledger({ paymentMethod: "Efectivo", forceSelector: true })).toContain('id="qe-paymentMethod"');
+  });
+  it("en crédito `forceSelector` no muestra selector", () => {
+    expect(ledger({ mode: "credito", paymentMethod: "", forceSelector: true })).not.toContain("<select");
+  });
+});

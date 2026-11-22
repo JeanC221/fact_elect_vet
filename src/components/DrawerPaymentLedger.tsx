@@ -13,12 +13,15 @@ export interface DrawerPaymentLedgerProps {
   paymentMethod: string;
   methodOptions: readonly string[];
   methodError?: string;
+  /** The medium was missing when the drawer opened: the selector stays, so a wrong pick can be undone (CF7). */
+  forceSelector?: boolean;
   total: number;
   paid: number;
   balanced: boolean;
   editingAmount: boolean;
   disabled: boolean;
   onMethodChange: (method: string) => void;
+  onMethodBlur?: () => void;
   onPaidChange: (amount: number) => void;
   onEditAmount: (editing: boolean) => void;
 }
@@ -40,7 +43,7 @@ function Line({ label, children, tone }: { label: string; children: React.ReactN
  */
 export function DrawerPaymentLedger(p: DrawerPaymentLedgerProps) {
   const credit = p.mode === "credito";
-  const needsMethod = !credit && p.paymentMethod === "";
+  const needsMethod = !credit && (p.paymentMethod === "" || !!p.forceSelector);
   const showPaid = !p.balanced || p.editingAmount;
   return (
     <div className="flex flex-col gap-2 rounded-md border border-grid-line p-2.5" data-testid="payment-ledger">
@@ -55,7 +58,7 @@ export function DrawerPaymentLedger(p: DrawerPaymentLedgerProps) {
       {needsMethod && (
         <div className="flex flex-col gap-1">
           <label htmlFor="qe-paymentMethod" className="text-[13px] font-semibold text-slate-text">Forma de pago</label>
-          <select id="qe-paymentMethod" value={p.paymentMethod} disabled={p.disabled} aria-invalid={p.methodError ? true : undefined} onChange={(e) => p.onMethodChange(e.target.value)} className={INPUT}>
+          <select id="qe-paymentMethod" value={p.paymentMethod} disabled={p.disabled} aria-invalid={p.methodError ? true : undefined} onChange={(e) => p.onMethodChange(e.target.value)} onBlur={p.onMethodBlur} className={INPUT}>
             <option value="">Elija la forma de pago…</option>
             {p.methodOptions.map((m) => (<option key={m} value={m}>{m}</option>))}
           </select>

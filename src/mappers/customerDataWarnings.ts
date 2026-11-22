@@ -1,6 +1,6 @@
 import type { QuickEditFormValues } from "@/mappers/consultationQueue";
 import { findCityByKey, matchProvetCity } from "@/mappers/customerFiscalCatalog";
-import type { DrawerCustomerState } from "@/mappers/drawerCustomerView";
+import type { CustomerFieldKey, DrawerCustomerState } from "@/mappers/drawerCustomerView";
 
 /**
  * Plan CF · CF2 (`docs/PLAN_CAJON_FACTURAR.md` §2) — amber notices of a NEW customer's data. They only inform:
@@ -30,5 +30,17 @@ export function customerDataWarnings({ form, provetCity, defaultCity, state }: C
   if (city !== "" && !matchProvetCity(city) && fallback && form.cityKey === fallback.key) {
     out.push({ code: "city_replaced", text: `La ciudad de Provet («${city}») no está en la lista · se usó la de Ajustes (${fallback.label})` });
   }
+  return out;
+}
+
+const FROM_PROVET = ["name", "firstName", "lastName", "identificationType", "identificationNumber", "email", "address"] as const;
+
+/** Plan CF · CF7 (§2, cliente nuevo) — the small «Provet» / «Ajustes» beside each label. A value the person changed carries none. */
+export function customerFieldOrigins({ form, provet, provetCity, defaultCity }: { form: QuickEditFormValues; provet: QuickEditFormValues; provetCity: string | null | undefined; defaultCity: string | null | undefined }): Partial<Record<CustomerFieldKey, string>> {
+  const out: Partial<Record<CustomerFieldKey, string>> = {};
+  for (const k of FROM_PROVET) if ((provet[k] ?? "") !== "" && form[k] === provet[k]) out[k] = "Provet";
+  if (form.cityKey && form.cityKey === matchProvetCity(provetCity)?.key) out.cityKey = "Provet";
+  else if (form.cityKey && form.cityKey === findCityByKey(defaultCity)?.key) out.cityKey = "Ajustes";
+  if (form.fiscalResponsibility && form.fiscalResponsibility === provet.fiscalResponsibility) out.fiscalResponsibility = "Ajustes";
   return out;
 }

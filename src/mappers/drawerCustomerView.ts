@@ -13,7 +13,7 @@ import { GENERIC_DOCUMENT } from "@/mappers/siigoExternalMatch";
  */
 export type CustomerSelector = "Person" | "Company" | "FinalConsumer";
 export type DrawerCustomerState = "checking" | "existing" | "existing_diff" | "existing_no_email" | "new" | "unconfirmed" | "final_consumer";
-export type CustomerFieldKey = "name" | "firstName" | "lastName" | "identificationType" | "identificationNumber" | "email" | "address" | "cityKey" | "fiscalResponsibility";
+export type CustomerFieldKey = "name" | "firstName" | "lastName" | "identificationType" | "identificationNumber" | "email" | "address" | "cityKey" | "fiscalResponsibility" | "phone";
 
 export interface DrawerCustomerInput {
   siigo: SiigoCustomerState;
@@ -58,7 +58,8 @@ function differenceLabel(diffs: CustomerDifference[]): string {
 export function drawerCustomerView({ siigo, provet, form, selector, errors }: DrawerCustomerInput): DrawerCustomerView {
   const documentChanged = form.identificationType !== provet.identificationType || form.identificationNumber.trim() !== provet.identificationNumber.trim();
   const finalConsumer = selector === "FinalConsumer";
-  const all = fieldsFor(form.personType);
+  // Decision 5: the phone is never asked for; an invalid one from Provet still blocks (D21), so only then it shows.
+  const all: CustomerFieldKey[] = [...fieldsFor(form.personType), ...(errors.phone ? (["phone"] as const) : [])];
   const withError = all.filter((k) => errors[k]);
   const base = {
     differences: [] as CustomerDifference[],

@@ -30,7 +30,7 @@ export interface DrawerCustomerFieldsProps {
 export function DrawerCustomerFields({ view, values, errors, warnings, origins, disabled, onChange, onTouch }: DrawerCustomerFieldsProps) {
   const emailText = (): string => (values.email.trim() ? "Revise el correo: le falta algo después de la arroba" : "Escriba el correo");
   const box = (key: CustomerFieldKey, label: string, control: (cls: Record<string, unknown>) => ReactNode, hint?: ReactNode) => {
-    const error = errors[key] ? (key === "email" ? emailText() : errors[key]) : undefined;
+    const error = errors[key] ? (key === "email" ? emailText() : key === "phone" && values.phone.length < 7 ? "Mínimo 7 dígitos" : errors[key]) : undefined;
     const props = { id: `qe-${key}`, disabled, onBlur: onTouch(key), "aria-invalid": error ? true : undefined, "aria-describedby": error ? `qe-${key}-err` : undefined, className: error ? `${INPUT} ${INPUT_ERR}` : INPUT };
     return (
       <div key={key} className={`flex min-w-0 flex-col gap-1 ${FULL.has(key) ? "col-span-2" : ""}`}>
@@ -55,6 +55,7 @@ export function DrawerCustomerFields({ view, values, errors, warnings, origins, 
       {nit?.ok && <p className="text-xs text-muted" data-testid="nit-dv">NIT a emitir: {nit.base}-<strong>{nit.dv}</strong></p>}
       {nit && !nit.ok && nit.code === "ambiguous" && <p className="text-xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>}
     </>),
+    phone: () => box("phone", "Teléfono", (p) => <input value={values.phone} onChange={(e) => onChange({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="Ej. 3105550101" {...p} />),
     email: () => box("email", "Correo", (p) => <input type="email" value={values.email} onChange={(e) => onChange({ email: e.target.value })} {...p} />),
     address: () => box("address", "Dirección", (p) => <input value={values.address ?? ""} onChange={(e) => onChange({ address: e.target.value })} placeholder="Ej. Calle 80 #45-23" {...p} />),
     cityKey: () => box("cityKey", "Ciudad", (p) => (
