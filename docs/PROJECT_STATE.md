@@ -2230,7 +2230,22 @@ Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md` (pestaña «Notas crédito» según la fo
   - *Tests.* `src/content/ayuda.test.ts`: +1 (NP7: pasos de «Notas crédito» con crédito/sin confirmar y **Ya la hice en Siigo**, términos citados, sin «recibo»/«abono», «Paneles» por forma de pago, estado aprobado); «pendientes de aprobación» pasa de `["pantalla:paneles"]` a `[]` por el «sí» de Jean. RED confirmado (el test NP7 falla con el `ayuda.ts` anterior) antes de dejar el texto.
   - *Tamaños.* `creditNoteQueue.ts` 241 y `CreditNoteQueuePanel.tsx` 149 (sin tocar); `ayuda.ts` 449 → 449 (`src/content`, fuera del límite). Gates: `tsc` ✔, `vitest` 7123 ✔ (321 archivos, 16 `pg` omitidos), `next build` ✔. **Sin probar en navegador.** Plan NP completo.
 
+### Resolved — Plan CF
+
+Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», opción B «Resumen y confirmar»), **aprobado por Jean el 2026-11-22**. Tareas CF0…CF8 en §6, estado en §8. Mockup `docs/ui/mockups/33-cajon-facturar.html` (8 estados del cliente, selector crédito/contado). Hallazgos H1–H12 en §0 y decisiones de Jean 1–12 en §1.
+
+#### CF0 ✅ (2026-11-22)
+- **Qué:** plan registrado en `docs/PLAN_CAJON_FACTURAR.md` (§8 en «⏳» hasta este commit); mockup 33 añadido al menú y a la tabla de `docs/ui/mockups/index.html`. Índice de mockups: solo se añadió el 33; los 20–32 no están listados y quedan fuera de este cambio.
+- **Backlog:** opción B de dirección (H2) registrada como pendiente, fuera de este plan: para un cliente existente con otros datos, mandar solo el documento a Siigo, sin dirección.
+- **Pendiente de Jean (primera factura real, no bloquea):** en Siigo Nube, ver a qué correo envía Siigo cuando el tercero ya existe con contacto (`docs/apis/EVIDENCIA_APIS.md` §1.25 midió 5 de 40 terceros sin correo; el destino de envío no está medido).
+- **Gates:** `tsc` exit 0 · `vitest` 322 archivos / 7126 pasan (16 omitidos) · `next build` exit 0. Sin código ni tests nuevos: tarea documental.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF1, CF2, CF3, CF4 y CF6 (Sonnet, en cualquier orden), luego CF5, CF7 (Opus, `/code-review high`) y CF8.
+
 ## Last Update
+### Plan CF (cajón Facturar): CF0 ✅ (2026-11-22)
+- Plan `docs/PLAN_CAJON_FACTURAR.md` aprobado por Jean y registrado en `/subtarea` (prefijo CF). Detalle en `### Resolved — Plan CF`. Mockup 33 en el índice de mockups. Gates: `tsc` ✔, `vitest` 7126 ✔ (322 archivos), `next build` ✔. Siguiente: `/clear` y `/subtarea CF1` (Sonnet).
+
 ### Pendiente con Jean: explicarle el plan NP (anotado 2026-11-22)
 - Jean pidió que se le explique más tarde, con calma, cómo quedó la pestaña «Notas crédito» tras el plan NP (PR 129, desplegado el 2026-11-21): regla por forma de pago de cada factura, «Ya la hice en Siigo» en crédito y sin confirmar, chips y aviso de modo, controles del servidor, riesgos (marca de confianza, recibo de abono K-P4, «Facturas revertidas» sin salida tras anular en Siigo). Material: `docs/PLAN_NC_SEGUN_MODO_PAGO.md`, `docs/ayuda/GUIA_NOTAS_CREDITO.html` y la presentación de la reunión de dirección. Sin cambios de código pendientes.
 ### Plan NP: NP7 ✅ (2026-11-21) — plan NP completo
