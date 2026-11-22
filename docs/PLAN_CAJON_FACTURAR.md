@@ -1,6 +1,6 @@
 # Plan CF: rediseño del cajón «Facturar factura» (opción B, «Resumen y confirmar»)
 
-- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean** (aún sin código).
+- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-22** (aún sin código).
   Prefijo **CF** (Cajón Facturar). Ejecución: una sesión nueva por tarea, `/clear` y `/subtarea CF<n>` con el modelo de §6.
 - **Mockup aprobado en la conversación del 2026-11-22:** `docs/ui/mockups/33-cajon-facturar.html` (8 estados del cliente,
   selector crédito/contado). Copia del artifact revisado por Jean (versión 7).
