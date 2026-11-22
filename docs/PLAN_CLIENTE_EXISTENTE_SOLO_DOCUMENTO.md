@@ -1,11 +1,11 @@
 # Plan CE: cliente existente, la factura manda solo el documento (opción B de dirección del Plan CF)
 
-- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean** (sin código).
+- **Fecha:** 2026-11-22. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-22**, con los defaults de §10 (P-CE1…P-CE4) (aún sin código).
   Prefijo **CE** (Cliente Existente). Ejecución: una sesión nueva por tarea, `/clear` y `/subtarea CE<n>` con el modelo de §6.
   Origen: decisión 12 del Plan CF («la opción B de dirección va al backlog»). Ejemplo que lo motiva: un cliente que ya existe
   en Siigo con otro nombre (`CARLOS ANDRES CONSUEGRA PRIMO`) y el cajón le pide una dirección que Siigo descarta.
 - **A diferencia de CF, este plan SÍ toca la emisión** (el cuerpo de `POST /v1/invoices`, su Zod y la regla D22 del botón).
-  Por eso necesita tu aprobación explícita de §3, §4 y §10 antes de empezar.
+  Jean aprobó §3, §4 y §10 el 2026-11-22: eso autoriza tocar el cuerpo de la factura, su Zod y la regla D22 **solo** en lo que §6 asigna.
 
 ---
 
@@ -143,7 +143,7 @@ Por qué cada modelo (`AGENT_WORKFLOW_RULES.md` §4): CE2–CE4 cambian el cuerp
 
 | Tarea | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- |
-| CE0 | ⏳ | — | — |
+| CE0 | ✅ | 2026-11-22 | este commit |
 | CE1 | ⏳ | — | — |
 | CE2 | ⏳ | — | — |
 | CE3 | ⏳ | — | — |

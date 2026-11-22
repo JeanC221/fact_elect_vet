@@ -2322,7 +2322,19 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Aprobación (2026-11-22):** Jean aprobó los textos del cajón; `ayuda.ts` `facturar` ⇒ `aprobado`, `ayuda.test.ts` sin pendientes. **Para Jean:** (1) ~~«sí» a los textos~~ hecho. (2) Aprobar el cambio de nombre del botón en `GUIA_CREDITO.md`. (3) Primera factura real: ver en Siigo Nube a qué correo llegó (lista de activación CF0).
 - **Plan CF completo:** CF0–CF8 ✅.
 
+### Resolved — Plan CE
+
+Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la factura manda solo el documento; opción B de dirección del Plan CF), **aprobado por Jean el 2026-11-22** con los defaults de §10 (bandera `CUSTOMER_ID_ONLY_ENABLED` apagada por defecto, existente sin correo en Siigo sin cambio, historial con los datos de Siigo, documentación de Siigo como base y la primera factura real como medición). Tareas CE0…CE8 en §6, estado en §11. Toca el cuerpo de la factura, su Zod y la regla D22: solo en lo que §6 asigna.
+
+#### CE0 ✅ (2026-11-22)
+- **Qué:** plan aprobado y registrado: `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (§11 con CE0 ✅), prefijo `CE` en `.claude/skills/subtarea/SKILL.md` (descripción, argumento, fila del plan, orden y modelo, reglas y guard). Solo documentación: sin código ni tests; los gates no cambian.
+- **Pendiente de Jean:** CE8 (encender la bandera en Vercel y emitir una factura real supervisada con el contador a un cliente que ya existe; revisar en Siigo Nube a qué correo llegó).
+- **Siguiente:** `/clear` y `/subtarea CE1` (Sonnet): auditoría sin código de los lectores de `payload.customer.*` y del `formSnapshot`.
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE0 ✅ (2026-11-22)
+- Plan aprobado por Jean con los defaults de §10 y registrado (skill `/subtarea`, `PROJECT_STATE`). Solo documentación. Detalle en `### Resolved — Plan CE`. Siguiente: `/clear` y `/subtarea CE1` (Sonnet).
+
 ### Cajón: la insignia «nombre distinto» abre su globo de ayuda (2026-11-22)
 - `DrawerCustomerBlock.tsx` muestra el «?» (`AyudaGlobo term="nombre-distinto"`, texto aprobado) junto a la insignia solo cuando la diferencia incluye el **nombre** (no con «correo distinto», existente ni nuevo). 99 líneas. Refresco: ninguno nuevo (texto estático).
 - **Bug encontrado al probarlo en el navegador:** `AyudaGlobo` escuchaba Esc en `document` (captura) y el cajón (`useDialogBehavior`) también, registrado antes: el primer Esc cerraba el cajón entero. Primer uso del globo dentro de un cajón. Arreglo: el globo escucha en `window` (captura, corre antes). Test jsdom nuevo `AyudaGlobo.esc.test.ts` (RED confirmado): el primer Esc cierra solo el globo, el segundo cierra el cajón. Playwright (Chromium real): globo abre, Esc lo cierra y el cajón sigue abierto.
