@@ -21,7 +21,11 @@
  *   b) Sin la clave de la base: correr HISTORIAL_SQL (abajo) en el SQL Editor de Supabase, descargar el CSV y pasar
  *      --historial=ruta.csv. Columnas: invoice_id, invoice_number, emitted_at, email.
  *
+ *   c) --solo-siigo: sin historial de la app. Lee las últimas N facturas de Siigo (también las hechas a mano en
+ *      Siigo Nube) de los últimos --dias días. Responde (1), (2) solo frente al correo de Siigo, y (4); no (3).
+ *
  *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts [--n=40] [--detalle] [--historial=historial.csv]
+ *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts --solo-siigo [--n=40] [--dias=90]
  */
 
 import { readFileSync } from "node:fs";
@@ -132,18 +136,66 @@ const table = (title: string, m: Map<string, number>) => {
   for (const [k, v] of [...m].sort()) console.log(`| ${k} | ${v} |`);
 };
 
+const MAX_LIST_PAGES = 10;
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const createdAt = (r: Rec): number => {
+  const raw = isRec(r.metadata) && typeof r.metadata.created === "string" ? r.metadata.created : typeof r.date === "string" ? r.date : "";
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? 0 : t;
+};
+
+/** `--solo-siigo`: the last `n` invoices Siigo holds from the last `days` days, newest first. */
+async function listRecentInvoices(h: Record<string, string>, n: number, days: number) {
+  const start = ymd(new Date(Date.now() - days * 86_400_000));
+  const found: Rec[] = [];
+  let pages = 0;
+  let stoppedBy: string | null = null;
+  for (let page = 1; page <= MAX_LIST_PAGES; page++) {
+    if (page > 1) await sleep(PAUSE_MS);
+    const r = await http("GET", `/v1/invoices?created_start=${start}&page=${page}&page_size=100`, h);
+    if (r.status !== 200) {
+      stoppedBy = r.status === 429 ? `429 en el listado, página ${page} (Retry-After: ${r.retryAfter ?? "ausente"})` : `HTTP ${r.status} en el listado, página ${page}`;
+      break;
+    }
+    const results = isRec(r.json) && Array.isArray(r.json.results) ? r.json.results.filter(isRec) : [];
+    found.push(...results);
+    pages++;
+    if (results.length < 100) break;
+    if (page === MAX_LIST_PAGES) stoppedBy = `tope de ${MAX_LIST_PAGES} páginas del listado`;
+  }
+  const invoices = found.filter((f) => typeof f.id === "string").sort((a, b) => createdAt(b) - createdAt(a)).slice(0, n);
+  return { invoices, note: `listado desde ${start} (${days} d): ${found.length} facturas en ${pages} página(s)`, stoppedBy };
+}
+
 async function main(): Promise<void> {
   const n = Math.min(Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4)) || 40, 200);
   const detail = process.argv.includes("--detalle");
+  const soloSiigo = process.argv.includes("--solo-siigo");
+  const days = Number(process.argv.find((a) => a.startsWith("--dias="))?.slice(7)) || 90;
   const csv = process.argv.find((a) => a.startsWith("--historial="))?.slice(12);
-  const rows = csv ? historyFromCsv(csv, n) : await historyFromDb(n);
-  if (rows.length === 0) throw new Error("El historial no trajo ninguna factura.");
 
   const partnerId = env("SIIGO_PARTNER_ID");
   const auth = await http("POST", "/auth", { "Partner-Id": partnerId }, { username: env("SIIGO_USERNAME"), access_key: env("SIIGO_ACCESS_KEY") });
   const token = isRec(auth.json) && typeof auth.json.access_token === "string" ? auth.json.access_token : null;
   if (auth.status !== 200 || !token) throw new Error(`POST /auth respondió HTTP ${auth.status}.`);
   const h = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
+
+  const prefetched = new Map<string, Rec>();
+  let rows: HistoryRow[];
+  let source: string;
+  let stoppedBy: string | null = null;
+  if (soloSiigo) {
+    const list = await listRecentInvoices(h, n, days);
+    list.invoices.forEach((inv) => prefetched.set(inv.id as string, inv));
+    rows = list.invoices.map((inv) => ({ invoice_id: inv.id as string, invoice_number: typeof inv.name === "string" ? inv.name : null, email: null }));
+    source = `Siigo (--solo-siigo), ${list.note}`;
+    stoppedBy = list.stoppedBy;
+  } else {
+    rows = csv ? historyFromCsv(csv, n) : await historyFromDb(n);
+    source = csv ? "historial de la app (CSV)" : "historial de la app (base)";
+  }
+  if (rows.length === 0) throw new Error(soloSiigo ? "Siigo no devolvió facturas en ese rango: pruebe con más --dias." : "El historial no trajo ninguna factura.");
+  const customers = new Map<string, { status: number; results: Rec[] | null }>();
 
   const mailKeys = new Set<string>();
   const mailStatus = new Map<string, number>();
@@ -152,14 +204,17 @@ async function main(): Promise<void> {
   const cross = new Map<string, number>();
   const toReview: string[] = [];
   let read = 0;
-  let stoppedBy: string | null = null;
 
   for (const row of rows) {
-    if (read > 0) await sleep(PAUSE_MS);
-    const inv = await http("GET", `/v1/invoices/${encodeURIComponent(row.invoice_id)}`, h);
-    if (inv.status === 429) { stoppedBy = `429 en GET factura (Retry-After: ${inv.retryAfter ?? "ausente"})`; break; }
-    if (inv.status !== 200 || !isRec(inv.json)) { count(relation, `factura no legible (HTTP ${inv.status})`); continue; }
-    const invoice = inv.json;
+    if (stoppedBy) break;
+    let invoice = prefetched.get(row.invoice_id);
+    if (!invoice) {
+      if (read > 0) await sleep(PAUSE_MS);
+      const inv = await http("GET", `/v1/invoices/${encodeURIComponent(row.invoice_id)}`, h);
+      if (inv.status === 429) { stoppedBy = `429 en GET factura (Retry-After: ${inv.retryAfter ?? "ausente"})`; break; }
+      if (inv.status !== 200 || !isRec(inv.json)) { count(relation, `factura no legible (HTTP ${inv.status})`); continue; }
+      invoice = inv.json;
+    }
     const mail = isRec(invoice.mail) ? invoice.mail : null;
     Object.keys(mail ?? {}).forEach((k) => mailKeys.add(k));
     count(mailStatus, mail ? String(mail.status ?? "(sin status)") : "(sin bloque mail)");
@@ -167,10 +222,15 @@ async function main(): Promise<void> {
     const customer = isRec(invoice.customer) ? invoice.customer : null;
     const identification = customer && typeof customer.identification === "string" ? customer.identification : null;
     if (!identification) { count(relation, "factura sin customer.identification"); continue; }
-    await sleep(PAUSE_MS);
-    const cus = await http("GET", `/v1/customers?identification=${encodeURIComponent(identification)}&branch_office=0`, h);
-    if (cus.status === 429) { stoppedBy = `429 en GET tercero (Retry-After: ${cus.retryAfter ?? "ausente"})`; break; }
-    const results = isRec(cus.json) && Array.isArray(cus.json.results) ? cus.json.results.filter(isRec) : null;
+    let cus = customers.get(identification);
+    if (!cus) {
+      await sleep(PAUSE_MS);
+      const r = await http("GET", `/v1/customers?identification=${encodeURIComponent(identification)}&branch_office=0`, h);
+      if (r.status === 429) { stoppedBy = `429 en GET tercero (Retry-After: ${r.retryAfter ?? "ausente"})`; break; }
+      cus = { status: r.status, results: isRec(r.json) && Array.isArray(r.json.results) ? r.json.results.filter(isRec) : null };
+      customers.set(identification, cus);
+    }
+    const results = cus.results;
     read++;
     if (cus.status !== 200 || !results) { count(relation, `tercero no legible (HTTP ${cus.status})`); continue; }
     if (results.length !== 1) { count(relation, `tercero con ${results.length} coincidencias`); continue; }
@@ -185,7 +245,8 @@ async function main(): Promise<void> {
       : Math.abs(invCreated - created) <= CREATED_BY_INVOICE_MS ? "creado por esta factura" : "ya existía";
 
     const appEmail = row.email ? norm(row.email) : "";
-    const rel = !appEmail ? "app sin correo (snapshot vacío)"
+    const rel = soloSiigo ? (siigoEmails.length === 0 ? "Siigo sin correo" : "Siigo con correo")
+      : !appEmail ? "app sin correo (snapshot vacío)"
       : siigoEmails.length === 0 ? "Siigo sin correo"
       : siigoEmails.includes(appEmail) ? "igual" : "distinto";
     count(relation, `${origin} · ${rel}`);
@@ -202,7 +263,8 @@ async function main(): Promise<void> {
   }
 
   console.log("# M1 — correo del tercero en facturas emitidas (solo lectura, en serie, sin reintentos)");
-  console.log(`Fecha: ${new Date().toISOString()} · filas del historial: ${rows.length} (pedidas ${n}) · facturas leídas en Siigo: ${read}`);
+  console.log(`Fecha: ${new Date().toISOString()} · fuente: ${source}`);
+  console.log(`Facturas a revisar: ${rows.length} (pedidas ${n}) · analizadas: ${read} · terceros distintos consultados: ${customers.size}`);
   console.log(`Detenida por: ${stoppedBy ?? "—"}`);
   console.log(`Claves del bloque mail: ${[...mailKeys].sort().join(", ") || "(ninguna)"}`);
   table("mail.status", mailStatus);
