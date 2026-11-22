@@ -15,7 +15,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 ## Su día en 4 pasos
 1. Entre con su correo y contraseña.
 2. En **Por facturar**, deje el filtro en **Listas por facturar**.
-3. Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.
+3. Busque al cliente, pulse **Facturar** y luego **Emitir factura**.
 4. Una vez al día, mire la pestaña **Notas crédito**.
 
 **Regla de oro:** si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise al área que corresponde.
@@ -42,11 +42,14 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 ## Facturar consulta (panel)
 **Para qué sirve:** revisar los datos del cliente y enviar la factura. ⚑
 
+> **Por revisar (Plan CF · CF8, 2026-11-22):** el panel se rediseñó (opción B, «Resumen y confirmar»). Este texto reemplaza al anterior
+> y queda oculto («Texto en revisión», `estado: "porRevisar"` en `src/content/ayuda.ts`) hasta el «sí» de Jean.
+
 **Cómo se usa**
-1. Revise nombre, documento y correo del cliente.
-2. Elija la forma de pago.
-3. Mire que diga **Cuadra**.
-4. Pulse **Emitir factura de $…** (o Ctrl+Enter).
+1. Mire la insignia del cliente: **✓ Cliente existente**, **Cliente nuevo** u otra.
+2. Si es **Cliente nuevo**, corrija lo que esté en rojo. Esos datos solo van a Siigo.
+3. En contado, elija la forma de pago si falta.
+4. Pulse **Emitir factura**. Si el cliente es nuevo, el botón dice **Crear cliente y emitir**.
 5. Espere a que termine.
 
 **Si algo sale mal**
