@@ -108,6 +108,7 @@ export function QueueRowActions({ row, disableActions, onReview, direct, dismiss
   const r = direct.readings.get(row.id);
   if (direct.paymentMode !== "credito" || !r) return withQuit(review("Revisar y facturar")); // P1: contado (or unread) never offers «Facturar»
   if (r.kind === "hidden") return null;
+  if (r.reviewOnly) return withQuit(review("Revisar y facturar")); // «solo documento»: only D22 blocks, and only the drawer knows if Siigo has the customer
   const mine = direct.state.phase !== "idle" && direct.state.id === row.id ? direct.state.phase : "idle";
   if (mine === "emitting") {
     return (

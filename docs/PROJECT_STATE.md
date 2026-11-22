@@ -2529,7 +2529,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **`wc -l`:** sin cambios en `src/`.
 - **Plan CP: CP0–CP7 ✅.**
 
+#### CP8 ✅ fila de la cola sin aviso falso de dirección (2026-11-22)
+- **Qué:** con `CUSTOMER_ID_ONLY_ENABLED` encendida, si lo **único** que bloquea la fila es la dirección/ciudad (D22), la cola no muestra el aviso «Falta dirección o ciudad del cliente» ni el «Facturar» gris: queda solo «Revisar y facturar» (la fila no consulta a Siigo; el cajón sí sabe si el cliente existe). Cualquier otro bloqueo o la bandera apagada: la fila de hoy. Lectura nueva `reviewOnly` en `rowEmitReadiness` (`quickEmitReadiness.ts`), `QueueRowActions.tsx` la respeta, `page.tsx` pasa `options.customerIdOnly`. La emisión, `emissionEligibility.ts` y el cajón no cambian.
+- **Tests:** `quickEmitReadiness.soloDocumento.test.ts` (5; RED confirmado: 2 fallaban sin la lectura): bandera encendida + solo D22 ⇒ un botón y sin aviso; bandera apagada/ausente, otro bloqueo además de D22 y fila lista ⇒ como hoy.
+- **Gates:** `tsc` ✔, `vitest` 340 archivos / 7361 ✔, `next build` ✔.
+- **`wc -l`:** `quickEmitReadiness.ts` 90 → 93; `QueueRowActions.tsx` 148 → 149.
+- **Refresco:** sin dato de servidor nuevo (la bandera ya la refresca `emissionModeSync.ts`).
+- **Costo conocido:** en un cliente **nuevo** la fila ya no avisa la dirección faltante; se ve en rojo al abrir el cajón, que sigue exigiéndola.
+
 ## Last Update
+
+### Plan CP: CP8 ✅ fila de la cola sin aviso falso de dirección (2026-11-22)
+- Con la bandera «solo documento» encendida, la fila ya no dice «Falta dirección o ciudad» ni muestra «Facturar» gris cuando eso es lo único que falta: queda «Revisar y facturar». Gates: `tsc` ✔, `vitest` 7361 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP7 ✅ prueba en la app real (2026-11-22)
 - Los 5 casos de las capturas probados en Chromium sobre la app arrancada (1366 y 1920 px): cajón de 640 px sin scroll horizontal, correo largo contenido, cliente nuevo plegado, 20 ítems sin producto con un solo aviso agrupado y botón bloqueado. Sin cambios de código ni de textos. Plan CP: CP0–CP7 ✅. Detalle en `### Resolved — Plan CP`.
