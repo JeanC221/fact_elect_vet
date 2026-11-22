@@ -2231,6 +2231,8 @@ Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md` (pestaña «Notas crédito» según la fo
   - *Tamaños.* `creditNoteQueue.ts` 241 y `CreditNoteQueuePanel.tsx` 149 (sin tocar); `ayuda.ts` 449 → 449 (`src/content`, fuera del límite). Gates: `tsc` ✔, `vitest` 7123 ✔ (321 archivos, 16 `pg` omitidos), `next build` ✔. **Sin probar en navegador.** Plan NP completo.
 
 ## Last Update
+### Pendiente con Jean: explicarle el plan NP (anotado 2026-11-22)
+- Jean pidió que se le explique más tarde, con calma, cómo quedó la pestaña «Notas crédito» tras el plan NP (PR 129, desplegado el 2026-11-21): regla por forma de pago de cada factura, «Ya la hice en Siigo» en crédito y sin confirmar, chips y aviso de modo, controles del servidor, riesgos (marca de confianza, recibo de abono K-P4, «Facturas revertidas» sin salida tras anular en Siigo). Material: `docs/PLAN_NC_SEGUN_MODO_PAGO.md`, `docs/ayuda/GUIA_NOTAS_CREDITO.html` y la presentación de la reunión de dirección. Sin cambios de código pendientes.
 ### Plan NP: NP7 ✅ (2026-11-21) — plan NP completo
 - La ayuda de la app («Notas crédito», «Paneles»), `TEXTOS.md`, `GUIA_NOTAS_CREDITO.html` y `GUIA_CREDITO.md` explican las filas a crédito y sin confirmar: sin «Emitir», cerrar con «Ya la hice en Siigo», nada sobre el recibo. Textos aprobados por Jean (2026-11-21); ya no queda ningún texto `porRevisar`. Detalle en `### Resolved — Plan NP`. Gates: `tsc`, `vitest` 7123 ✔, `next build`. Pendiente fuera de NP: el hallazgo de NP6 (revertidas a crédito sin salida tras anular en Siigo).
 ### Plan NP: NP6 ✅ (2026-11-21)
