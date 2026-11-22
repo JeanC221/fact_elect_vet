@@ -18,6 +18,7 @@
  * SIIGO_PARTNER_ID). Ciérrese la app antes (el cupo de Provet es por cliente API).
  *
  *   npx tsx --env-file=.env.local scripts/medir-nombres-siigo.ts [--dias=30] [--max=60] [--detalle] > medicion-nombres.txt
+ *   (todos los clientes de la ventana: --max=1000; ≈ 1 s por cliente)
  */
 
 import { getProvetAccessToken } from "../src/services/provetAuth";
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
 
   // Un cliente por documento (varias consultas del mismo cliente no repiten la consulta a Siigo).
   const seen = new Set<string>();
-  const targets: { name: string; document: string; company: boolean }[] = [];
+  const targets: { name: string; email: string; document: string; company: boolean }[] = [];
   for (const con of consultations) {
     const client = byId.get(extractId(con.client) ?? "");
     if (!client) continue;
@@ -83,14 +84,14 @@ async function main(): Promise<void> {
     const document = customerLookupDocument(number, type === "NIT");
     if (!document || seen.has(document)) continue;
     seen.add(document);
-    targets.push({ name: clientName(client), document, company: type === "NIT" });
+    targets.push({ name: clientName(client), email: client.email?.trim() ?? "", document, company: type === "NIT" });
   }
 
   L(`# Medición de nombres Provet ↔ Siigo (${new Date().toISOString().slice(0, 10)})`);
-  L(`Consultas leídas: ${consultations.length} · clientes distintos con documento consultable: ${targets.length} · se consultan como máximo ${max}.`);
+  L(`Consultas leídas: ${consultations.length} · clientes distintos con documento consultable: ${targets.length} · se consultan como máximo ${max} (≈ ${Math.ceil(Math.min(max, targets.length) / 60)} min).`);
 
   const get = await siigoGetter();
-  const c = { asked: 0, notFound: 0, found: 0, same: 0, flagged: 0, unavailable: 0 };
+  const c = { asked: 0, notFound: 0, found: 0, same: 0, flagged: 0, unavailable: 0, noEmailSiigo: 0, emailDiffers: 0, provetNoEmail: 0 };
   const flaggedRows: { company: boolean; provet: string; siigo: string }[] = [];
   let stopped: string | null = null;
 
@@ -101,7 +102,12 @@ async function main(): Promise<void> {
       if (read.kind === "none") c.notFound++;
       else {
         c.found++;
-        const diff = customerDifferences({ name: t.name, email: "" }, read).find((d) => d.field === "name");
+        const diffs = customerDifferences({ name: t.name, email: t.email }, read);
+        const diff = diffs.find((d) => d.field === "name");
+        // Igual que `drawerCustomerView`: sin correo en Siigo no se cuenta como «correo distinto».
+        if (read.emails.length === 0) c.noEmailSiigo++;
+        else if (!t.email) c.provetNoEmail++;
+        else if (diffs.some((d) => d.field === "email")) c.emailDiffers++;
         if (diff) {
           c.flagged++;
           flaggedRows.push({ company: t.company, provet: t.name, siigo: read.name });
@@ -115,6 +121,7 @@ async function main(): Promise<void> {
       }
       c.unavailable++;
     }
+    if (c.asked % 25 === 0) console.error(`  ... ${c.asked}/${Math.min(max, targets.length)}`);
     await sleep(PAUSE_MS);
   }
 
@@ -123,7 +130,8 @@ async function main(): Promise<void> {
   L(`- Consultados en Siigo: ${c.asked} · no existen (cliente nuevo): ${c.notFound} · no se pudo leer: ${c.unavailable}`);
   L(`- Existen en Siigo: ${c.found} → mismo nombre: ${c.same} · MARCADOS «nombre distinto»: ${c.flagged}`);
   if (stopped) L(`- ${stopped}`);
-  if (c.found > 0) L(`- Tasa de marcado entre los que existen: ${((c.flagged / c.found) * 100).toFixed(0)} %`);
+  if (c.found > 0) L(`- Tasa de marcado entre los que existen: ${((c.flagged / c.found) * 100).toFixed(1)} %`);
+  L(`- Correo (de los que existen): sin correo en Siigo ${c.noEmailSiigo} · Provet sin correo ${c.provetNoEmail} · correo de Provet distinto de todos los de Siigo ${c.emailDiffers} (no se imprimen correos)`);
   L();
   L("## Forma de los marcados (sin nombres)");
   for (const r of flaggedRows) L(`- ${r.company ? "empresa" : "persona"}: Provet ${words(r.provet)} palabra(s) · Siigo ${words(r.siigo)} palabra(s)`);
