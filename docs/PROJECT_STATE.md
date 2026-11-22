@@ -2448,7 +2448,23 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Para Jean:** nada nuevo. La bandera sigue apagada en Vercel hasta CE8.
 - **Siguiente:** `/clear` y `/subtarea CE7` (Sonnet + `run`).
 
+#### CE7 ✅ (2026-11-22)
+- **Qué:** prueba en navegador (Playwright, Chromium real) del cajón con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida y apagada, y texto de ayuda nuevo. Entorno de `docs/ui/captura/README.md`: Postgres 16 local con datos ficticios, `next start -p 3100`, y `/api/emission-mode`, `/api/siigo-customer`, `/api/catalogs`, `/api/consultations` e `/api/invoices` interceptados en el navegador (no toca producción ni sandbox). Script en el scratchpad de la sesión, fuera de git.
+- **Resultado (8 escenarios × bandera, 0 `pageerror`):**
+  - **Encendida:** existente con correo en Siigo (mismo nombre u otro) ⇒ nota «solo con su documento», **ningún campo**, y el `POST /api/invoices` lleva `customer = { id_type, identification, branch_office: 0, contacts: [{ email de Siigo }] }`. Existente **con dirección vacía en Provet** ⇒ botón activo y la misma variante (CE4). Existente sin correo en Siigo ⇒ campos y cuerpo completo (P-CE2). Nuevo ⇒ «Crear cliente y emitir», campos de hoy y cuerpo completo; con dirección vacía el botón queda apagado (D22). Sin confirmar (Siigo 503) ⇒ campos de hoy, cuerpo completo. Consumidor final ⇒ cuerpo completo con `222222222222`.
+  - **Apagada:** ninguna nota, cuerpo completo en todos los estados. Existente con dirección vacía ⇒ botón apagado y el campo **Dirección** a la vista (opción A, como antes de CE).
+- **Hallazgo de entorno:** el catálogo interceptado debe traer `version` y `syncedAt` (`serverCatalogSchema`); sin ellos el panel bloquea con «catálogo de Siigo sin confirmar». No es un fallo de la app.
+- **Textos:** término nuevo `solo-documento` («Solo con su documento») en `src/content/ayuda.ts`, `estado: "porRevisar"` (oculto al personal hasta el «sí» de Jean), citado en `terminos` de `facturar`; texto completo y detalle para el personal en `docs/ayuda/TEXTOS.md` («POR REVISAR · Solo con su documento»). La pantalla `facturar` (aprobada) no cambia de texto ni de estado.
+- **Tests (RED confirmado, 2 fallos sin `ayuda.ts`):** `ayuda.test.ts`: pendientes = `["termino:solo-documento"]`; el término no sale en `terminosVisibles(facturar)` y lo aprobado sí.
+- **Evidence gate:** no hay guard; solo prueba y texto.
+- **Gates:** `tsc` ✔, `vitest` 337 archivos / 7341 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** sin cambios en `src/services`, `src/mappers` ni `src/components`; `ayuda.ts` 451 → 453 (`src/content` fuera de la regla).
+- **Para Jean:** (1) «sí» al texto `solo-documento` (TEXTOS.md): hasta entonces no se muestra. (2) CE8: encender la bandera en Vercel con el contador y emitir **una** factura a un cliente que ya existe en Siigo y tiene correo (§7 del plan); la prueba de hoy no mide que Siigo acepte el cuerpo reducido.
+- **Siguiente:** CE8 (Jean). Plan CE: CE0–CE7 ✅.
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE7 ✅ (2026-11-22)
+- Probado en Chromium real, con la bandera encendida y apagada, el cajón en los estados de §2: encendida, el existente con correo no pide nada y envía solo su documento y el correo de Siigo (también con la dirección vacía en Provet); nuevo, sin confirmar, sin correo y consumidor final siguen como hoy; apagada, el cajón es el de hoy. Texto de ayuda «Solo con su documento» en `porRevisar` (oculto hasta el «sí» de Jean). Gates: `tsc` ✔, `vitest` 7341 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: **CE8 (Jean)**: encender la bandera en Vercel y emitir una factura real supervisada.
 ### Plan CE (cliente existente, solo documento): CE5 ✅ (2026-11-22)
 - El cajón ya usa la variante: con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida y un cliente que Siigo tiene con nombre y correo, no pide dirección, ciudad ni nombre, lo dice en una nota y emite con solo el documento (el reenvío F.8 también). Bandera apagada o desconocida: el cajón de hoy. Gates: `tsc` ✔, `vitest` 7340 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE7` (Sonnet).
 ### Plan CE (cliente existente, solo documento): CE4 ✅ (2026-11-22)

@@ -156,9 +156,19 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy ninguna: Jean aprobó «Cliente existente · nombre distinto» el 2026-11-22)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy una: «Solo con su documento», Plan CE · CE7)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["termino:solo-documento"]);
+  });
+
+  it("Plan CE · CE7: «Solo con su documento» está por revisar: la pantalla del cajón no lo muestra", () => {
+    const facturar = PANTALLAS.find((p) => p.id === "facturar")!;
+    expect(facturar.terminos).toContain("solo-documento");
+    expect(terminoPorId("solo-documento")?.estado).toBe("porRevisar");
+    expect(terminosVisibles(facturar).map((t) => t.id)).not.toContain("solo-documento");
+    expect(terminosVisibles(facturar).map((t) => t.id)).toContain("nombre-distinto"); // lo aprobado sigue saliendo
+    // Lo que el cajón dice en pantalla (DrawerCustomerBlock) y el globo hablan de lo mismo.
+    expect(textoPlano(terminoPorId("solo-documento")!.globo)).toContain("solo con su documento");
   });
 
   it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {
