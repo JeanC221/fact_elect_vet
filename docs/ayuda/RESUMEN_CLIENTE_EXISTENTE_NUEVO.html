@@ -1,0 +1,45 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cliente existente y nuevo</title><style>
+:root{--bg:#F4F6F8;--card:#FFFFFF;--blue:#0052CC;--text:#1A202C;--muted:#5A6A85;--line:#E2E8F0;--head:#E9EEF5;
+--ok-bg:#D1E7DD;--ok-t:#0F5132;--ok-b:#BADACC;--warn-bg:#FFF3CD;--warn-t:#664D03;--warn-b:#FFECB5;--info-bg:#E8F0FC;--info-t:#0B3D91;--info-b:#B3CCF2;--err-bg:#F8D7DA;--err-t:#842029;--err-b:#F5C2C7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,sans-serif;padding:16px}
+main{max-width:860px;margin:0 auto}h1{font-size:20px;margin:0 0 4px;color:var(--blue)}.lead{color:var(--muted);margin:0 0 14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}ul{margin:4px 0 8px;padding-left:20px}li{margin:2px 0}
+.b{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border:1px solid;border-radius:6px;font-size:12px;font-weight:600}
+.ok{background:var(--ok-bg);color:var(--ok-t);border-color:var(--ok-b)}.warn{background:var(--warn-bg);color:var(--warn-t);border-color:var(--warn-b)}
+.info{background:var(--info-bg);color:var(--info-t);border-color:var(--info-b)}.neutral{background:var(--bg);color:var(--muted);border-color:var(--line)}
+.rule{background:var(--err-bg);color:var(--err-t);border:1px solid var(--err-b);border-radius:6px;padding:8px 10px;font-weight:600}
+table{width:100%;border-collapse:collapse;margin:6px 0}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--head)}
+@media(max-width:600px){body{padding:12px}}
+</style></head><body><main>
+<h1>Facturar: cliente existente y cliente nuevo</h1>
+<p class="lead">Cómo funciona el panel «Facturar» para recepción. Al abrirlo, la app pregunta a Siigo si el documento del cliente ya existe, y la insignia lo dice. <b>Provet nunca se modifica desde el panel.</b></p>
+
+<section><h2><span class="b ok">✓ Cliente existente</span></h2>
+<ul><li>Siigo ya tiene al cliente. El panel muestra los datos <b>de Siigo</b>, solo para leer: nombre, documento y correo.</li>
+<li><b>Siigo factura con sus propios datos.</b> Lo que se escriba en el panel no cambia la factura.</li>
+<li>Botón: <b>Emitir factura</b>. Solo puede faltar la forma de pago (si es contado) o un campo obligatorio.</li></ul>
+<p><b>Avisos en ámbar</b> (informan; no bloquean):</p>
+<table><thead><tr><th>Insignia</th><th>Qué significa</th><th>Qué hacer</th></tr></thead><tbody><tr><td><span class="b warn">Nombre distinto</span></td><td>El nombre de Siigo no coincide con el de Provet.</td><td>Confirmar el documento con el cliente. La factura sale con el nombre de Siigo.</td></tr><tr><td><span class="b warn">Correo distinto</span></td><td>El correo de Provet no está entre los de Siigo.</td><td>Es informativo: Siigo manda al correo que tiene guardado.</td></tr><tr><td><span class="b warn">Sin correo en Siigo</span></td><td>El cliente no tiene correo registrado en Siigo.</td><td>Agregarlo en Siigo Nube y pulsar <b>Reintentar</b>.</td></tr></tbody></table>
+</section>
+
+<section><h2><span class="b info">Cliente nuevo</span></h2>
+<ul><li>Siigo no conoce el documento. La app <b>crea el cliente en Siigo</b> con los datos de Provet.</li>
+<li>El panel muestra los campos editables, cada uno con su origen («Provet» o «Ajustes»), y los errores en rojo desde que se abre.</li>
+<li>Hay que completar o corregir: nombre, documento, <b>correo (obligatorio)</b>, dirección, ciudad y responsabilidad fiscal.</li>
+<li>Lo que se corrige va <b>solo a Siigo</b>. Provet no cambia.</li>
+<li>Botón: <b>Crear cliente y emitir</b>.</li>
+<li>Avisos en ámbar (no bloquean): nombre completo en un solo campo; ciudad de Provet sin coincidencia, reemplazada por la de Ajustes.</li></ul></section>
+
+<section><h2>Otros casos</h2>
+<table><thead><tr><th>Caso</th><th>Qué pasa</th></tr></thead><tbody><tr><td><span class="b neutral">Sin confirmar en Siigo</span></td><td>Siigo no respondió. El panel pide los datos como si fuera nuevo; se puede pulsar <b>Reintentar</b>. Si el cliente ya existía, Siigo usa sus datos.</td></tr><tr><td><span class="b neutral">Consumidor final</span></td><td>Tercer botón del selector (Persona / Empresa / Consumidor final). Documento 222222222222.</td></tr><tr><td>Cambiar el documento (lápiz ✎)</td><td>Vuelve a consultar Siigo. Nombre, correo y dirección quedan vacíos para no mezclar a dos personas. «Volver al de Provet» lo deshace.</td></tr></tbody></table>
+</section>
+
+<section><h2>Pago (igual en los dos casos)</h2>
+<ul><li><b>Contado:</b> hay que elegir la forma de pago si falta.</li>
+<li><b>Crédito:</b> aparece <span class="b info">Recibo pendiente</span>. Después de emitir, se registra el abono en Siigo.</li>
+<li>Un solo precio en el panel: <b>Total factura</b>. El botón no lleva monto.</li></ul></section>
+
+<p class="rule">Si dice «Resultado sin confirmar» o «Rechazada por la DIAN», no repita la factura. Avise a administración.</p>
+</main></body></html>
