@@ -2230,7 +2230,128 @@ Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md` (pestaña «Notas crédito» según la fo
   - *Tests.* `src/content/ayuda.test.ts`: +1 (NP7: pasos de «Notas crédito» con crédito/sin confirmar y **Ya la hice en Siigo**, términos citados, sin «recibo»/«abono», «Paneles» por forma de pago, estado aprobado); «pendientes de aprobación» pasa de `["pantalla:paneles"]` a `[]` por el «sí» de Jean. RED confirmado (el test NP7 falla con el `ayuda.ts` anterior) antes de dejar el texto.
   - *Tamaños.* `creditNoteQueue.ts` 241 y `CreditNoteQueuePanel.tsx` 149 (sin tocar); `ayuda.ts` 449 → 449 (`src/content`, fuera del límite). Gates: `tsc` ✔, `vitest` 7123 ✔ (321 archivos, 16 `pg` omitidos), `next build` ✔. **Sin probar en navegador.** Plan NP completo.
 
+### Resolved — Plan CF
+
+Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», opción B «Resumen y confirmar»), **aprobado por Jean el 2026-11-22**. Tareas CF0…CF8 en §6, estado en §8. Mockup `docs/ui/mockups/33-cajon-facturar.html` (8 estados del cliente, selector crédito/contado). Hallazgos H1–H12 en §0 y decisiones de Jean 1–12 en §1.
+
+#### CF0 ✅ (2026-11-22)
+- **Qué:** plan registrado en `docs/PLAN_CAJON_FACTURAR.md` (§8 en «⏳» hasta este commit); mockup 33 añadido al menú y a la tabla de `docs/ui/mockups/index.html`. Índice de mockups: solo se añadió el 33; los 20–32 no están listados y quedan fuera de este cambio.
+- **Backlog:** opción B de dirección (H2) registrada como pendiente, fuera de este plan: para un cliente existente con otros datos, mandar solo el documento a Siigo, sin dirección.
+- **Pendiente de Jean (primera factura real, no bloquea):** en Siigo Nube, ver a qué correo envía Siigo cuando el tercero ya existe con contacto (`docs/apis/EVIDENCIA_APIS.md` §1.25 midió 5 de 40 terceros sin correo; el destino de envío no está medido).
+- **Gates:** `tsc` exit 0 · `vitest` 322 archivos / 7126 pasan (16 omitidos) · `next build` exit 0. Sin código ni tests nuevos: tarea documental.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF1, CF2, CF3, CF4 y CF6 (Sonnet, en cualquier orden), luego CF5, CF7 (Opus, `/code-review high`) y CF8.
+
+#### CF1 ✅ (2026-11-22)
+- **Qué:** mapper puro `src/mappers/drawerCustomerView.ts` (95 líneas, nuevo): `drawerCustomerView({siigo, provet, form, selector, errors})` → estado (`checking`, `existing`, `existing_diff`, `existing_no_email`, `new`, `unconfirmed`, `final_consumer`), insignia, filas de solo lectura, diferencias (reusa `customerDifferences`), campos visibles/con error (opción A), chips del cliente nuevo, `documentChanged` + «Distinto de Provet (CC …)» y `canRetry`. Sin guard: nada bloquea; no toca emisión ni `emissionEligibility.ts`.
+- **Decisiones:** `documentChanged` se deriva de `form` vs `provet` (no es un parámetro aparte); tras ✎ la comparación usa los valores del formulario (CF2 los vacía), nunca los de Provet. «Sin correo en Siigo» gana a «correo distinto». El estado de 2 terceros no existe (H4).
+- **Tests:** `src/mappers/drawerCustomerView.test.ts`, 16 casos (RED confirmado: módulo inexistente; luego GREEN). Cubre los 8 estados de §2, opción A (existente + dirección vacía ⇒ solo `address`), `emails: []` y nunca «existente» sin `found`.
+- **Gates:** `tsc` exit 0 · `vitest` 323 archivos / 7142 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** `drawerCustomerView.ts` 0 → 95; ningún archivo de §5 tocado.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF2, CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
+#### CF2 ✅ (2026-11-22)
+- **Qué:** dos mappers puros nuevos. `src/mappers/customerDataWarnings.ts` (34 líneas): `customerDataWarnings({form, provetCity, defaultCity, state})` → avisos ámbar `single_name` (persona con nombres sin apellidos) y `city_replaced` (ciudad de Provet sin coincidencia exacta y el formulario quedó con la de Ajustes); solo en `new`/`unconfirmed`. `src/mappers/documentOverride.ts` (24 líneas): `applyDocumentOverride` (al cambiar el documento vacía nombre, nombres, apellidos, correo y dirección; conserva ciudad, responsabilidad fiscal, teléfono y pago; mismo documento ⇒ devuelve el mismo objeto) y `restoreProvetDocument` («Volver al de Provet»).
+- **Decisión:** `restoreProvetDocument` restaura solo la **identidad** de Provet (tipo/número, nombre, correo, dirección, personType) y conserva lo tecleado en el pago; el plan decía «= `initialValues`», que borraría forma de pago y neto confirmado. Si Jean prefiere el reinicio total, es cambiar una línea.
+- **Sin guard:** los avisos no entran en `emissionBlockers` ni `directEmissionBlockers` (test que lo comprueba con un detalle real); `emissionEligibility.ts` intacto.
+- **Tests:** `customerDataWarnings.test.ts` (8) y `documentOverride.test.ts` (5); RED confirmado (módulos inexistentes), luego GREEN.
+- **Gates:** `tsc` exit 0 · `vitest` 325 archivos / 7155 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** los dos archivos 0 → 34 y 0 → 24; `emissionEligibility.ts` 150 → 150.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
+#### CF3 ✅ (2026-11-22)
+- **Qué:** `customer_settings` en `src/services/errorTranslator.ts` deja de apuntar a «Corregir el correo» (`edit_email`, que Siigo ignora en un tercero existente, H5/H6). Ahora `quickAction: "reload"` y el texto manda a corregirlo en Siigo Nube: «El cliente no tiene contactos con correo en Siigo Nube. Agréguele uno en Siigo Nube, recargue la cola y vuelva a emitir.» Valores cambiados en su lugar; sin tipos ni ramas nuevas.
+- **Tests:** `errorTranslator.test.ts`: el caso «H-13» (esperaba `edit_email`) se reemplaza por el de CF3 (acción `reload`, ≠ `edit_email`, texto nombra Siigo Nube); el motivo: Siigo ignora el correo del cuerpo para un tercero existente. RED confirmado, luego GREEN.
+- **Gates:** `tsc` exit 0 · `vitest` 325 archivos / 7155 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** `errorTranslator.ts` 654 → 654 (Δ 0).
+- **Evidence gate:** no hay guard nuevo (el error ya existía y no bloquea nada nuevo); documentado en EVIDENCIA §1.11.
+- **Pendiente de Jean:** el texto entra como propuesta; su «sí» al copy no se pidió en esta sesión.
+- **Siguiente:** CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
+
+#### CF4 ✅ (2026-11-22)
+- **Qué:** `useSiigoCustomer` devuelve `{ state, retry }`. `retry()` borra la caché de **ese** documento (`forgetCustomer`) y repite la consulta sin debounce. Lógica pura movida a `src/hooks/siigoCustomerLookup.ts` (43 líneas, nuevo: `readSiigoCustomer`, `forgetCustomer`, `customerKey`); solo se guarda lo que Siigo confirmó (`found`/`not_found`); un fallo, red caída o respuesta ilegible ⇒ `unavailable`, nunca otro estado; `invalid_document` ⇒ `idle`.
+- **Refresco:** sin cambio de contrato: al abrir, al cambiar documento (700 ms) y ahora «Reintentar». Dueño: `useSiigoCustomer.ts`.
+- **Tests:** `siigoCustomerLookup.test.ts` (5; RED confirmado antes: módulo inexistente). Único consumidor actual (`QuickEditIdentityAids.tsx`) adaptado a `{ state }`; CF7 lo retira.
+- **Gates:** `tsc` ✔ · `vitest` 326 archivos / 7160 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `useSiigoCustomer.ts` 66 → 56; `siigoCustomerLookup.ts` 0 → 43.
+- **Evidence gate:** no aplica (no es guard; no bloquea nada).
+- **Siguiente:** CF6 o CF5 (CF5 requiere CF1, CF2, CF4 ✅: ya cumple), luego CF7 (Opus).
+
+#### CF6 ✅ (2026-11-22)
+- **Qué:** refactor sin cambio de comportamiento. Los avisos superiores del cajón salen de `QuickEditDrawer.tsx` a `DrawerAlerts.tsx` (rechazada, resultado sin confirmar, error de emisión, bloqueo de edición, estado de fila, «Provet cambió», modo; el scroll al error se movió con ellos). **Desviación del plan:** el archivo único habría pasado de 150 líneas (183), así que los avisos de configuración y datos de Provet (ítems sin mapear, configuración de Siigo, totales, nota crédito, casilla de neto, revertida) están en `DrawerDataAlerts.tsx`. `splitFirstSentence` pasó a `DrawerAlerts.tsx` (sin otros importadores). La casilla `qe-netConfirmed` y sus ids/`data-testid` no cambian.
+- **Tests:** `QuickEditDrawer.test.ts` y `.credito.test.ts` verdes **sin editar** (50). Nuevo `DrawerDataAlerts.test.ts` (4) por hallazgo del `/code-review high`. Sin RED: es un movimiento de código.
+- **`/code-review high`:** 5 nits, 4 corregidos (comentarios C-11/C-16/C-18 restaurados, comentario viejo, tests, desviación registrada); 1 omitido (`money` duplicado: ya existe igual en otros 4 archivos; limpieza aparte).
+- **Gates:** `tsc` ✔ · `vitest` 327 archivos / 7164 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `QuickEditDrawer.tsx` 590 → 423; `DrawerAlerts.tsx` 0 → 123; `DrawerDataAlerts.tsx` 0 → 97.
+- **Evidence gate:** no aplica (no es guard).
+- **Siguiente:** CF5 (Sonnet, `frontend-stack`), luego CF7 (Opus).
+
+#### CF5 ✅ (2026-11-22)
+- **Qué:** 5 componentes de presentación nuevos en `src/components/`, sin montar aún en el cajón (eso es CF7): `DrawerCustomerBlock` (insignia, solo lectura, tabla Provet ↔ «Sale en la factura», ✎, «Volver al de Provet», Reintentar), `DrawerCustomerFields` (campos de `view.visibleFields` con origen, chips ✓/✕, avisos ámbar, ids `qe-*`), `DrawerPaymentLedger` (libro `Forma ··· Crédito|Contado`, «Recibo pendiente», selector solo si falta el medio, «Pagado» solo si no cuadra), `DrawerItemsFold` (plegado, cuenta ítems) y `DrawerTotal` («Total factura», un solo precio; exporta `drawerMoney`).
+- **Tests (RED confirmado, módulos inexistentes):** `DrawerCustomerBlock.test.ts` (12, los 8 estados de §2 + consultando + opción A + edición del documento sin ids duplicados) y `DrawerPaymentParts.test.ts` (8).
+- **Gates:** `tsc` ✔ · `vitest` 329 archivos / 7184 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `DrawerCustomerBlock` 94 · `DrawerCustomerFields` 82 · `DrawerPaymentLedger` 81 · `DrawerItemsFold` 31 · `DrawerTotal` 14 (todos < 150).
+- **Decisiones para CF7:** (1) el ledger de contado muestra también «Medio ··· Efectivo» cuando hay medio (dato que sale en la factura; el mockup solo muestra «Contado»); quitar si Jean lo prefiere. (2) `DrawerCustomerFields` trae su propio NIT-DV (`nit-dv`, `nit-ambiguous`) y el cajón aún tiene el suyo: CF7 borra el viejo. (3) `DrawerPaymentLedger` recibe `mode` ausente como contado. (4) Los errores a mostrar los decide el padre (`errors`): CF7 pasa todos al abrir si el cliente es nuevo (H10). (5) El selector Persona / Empresa / Consumidor final y el estado `editingDocument` viven en CF7.
+- **Evidence gate:** no aplica (no es guard; ningún estado bloquea).
+- **Siguiente:** CF7 (Opus, `/code-review high`); CF8 después.
+
+#### CF7 ✅ (2026-11-22)
+- **Qué:** el cajón monta la opción B. `QuickEditDrawer.tsx` usa `DrawerCustomerSection` (nuevo: selector Persona / Empresa / Consumidor final con el mismo `FINAL_CONSUMER_PATCH`, `DrawerCustomerBlock` + `DrawerCustomerFields`, ✎ vía `applyDocumentOverride`), `DrawerPaymentLedger`, `DrawerItemsFold`, `DrawerTotal` y `DrawerFooter` (nuevo: botón «Crear cliente y emitir» / «Emitir factura» / «Reintentar emisión», sin monto; sin «Esc cierra»; sin el resumen «Total · Pagado · Cuadra»). Estado y efectos del formulario a `src/hooks/useQuickEditForm.ts` (mismo comportamiento); la lectura de Siigo + vista CF1/CF2 a `src/hooks/useDrawerCustomer.ts`; props a `quickEditDrawerProps.ts`. Errores visibles al abrir salvo en «sin confirmar» (E-02; dirección, ciudad y responsabilidad siempre, como antes). Los destinos `qe-*` y «Corregir…» abren el campo oculto (H11). Se borran `QuickEditIdentityAids.tsx` y `QuickEditFinalConsumer.tsx` (+ tests); el patch pasa a `documentOverride.ts` y su test a `finalConsumerPatch.test.ts`.
+- **Desviaciones (mínimas, en archivos de CF1/CF5):** `drawerCustomerView` gana el campo `phone`, visible **solo** si Provet trae uno inválido (si no, D21 «teléfono válido» apuntaría a un campo inexistente); `DrawerPaymentLedger` gana `forceSelector` (si faltaba el medio al abrir, el selector no desaparece al elegir) y `onMethodBlur`; `customerFieldOrigins` (origen «Provet»/«Ajustes») en `customerDataWarnings.ts`; `useSiigoCustomer` arranca en `loading` si hay documento, para que `idle` signifique «Siigo lo rechazó» ⇒ «sin confirmar».
+- **Emisión sin cambio:** payload de 3 formularios (existente, nuevo, consumidor final) capturado **antes** del cambio en `__snapshots__/QuickEditDrawer.payload.test.ts.snap` (jsdom: se pulsa el botón y se arma el cuerpo) y **idéntico** después. `src/app/**`, Zod, `emissionEligibility.ts` (150) y sus tests, `consultationQueue.ts` (599), `errorTranslator.ts` (654) y el golden de contado intactos. Ningún guard nuevo: ningún estado del cliente bloquea.
+- **Tests:** nuevos `QuickEditDrawer.estados.test.ts` (13: los estados de §2, opción A, teléfono, un precio, consultando, documento inválido, D13), `.interaccion.test.ts` (4, jsdom: selector ida y vuelta, ✎ + «Volver al de Provet», «Corregir el correo» abre el campo, venta de mostrador 222222222222 ⇒ Persona abre el documento), `.payload.test.ts` (3 snapshots), `finalConsumerPatch.test.ts` (4), y casos en `drawerCustomerView`, `DrawerPaymentParts`, `customerDataWarnings`. RED confirmado (18). Tests viejos del cajón: `vi.mock` de la lectura en «sin confirmar» (= comportamiento previo) y 15 aserciones cambiadas con su motivo en línea (botón sin monto, un solo precio, sin `<details>`, «Forma ··· Crédito» + «Recibo pendiente», origen en la etiqueta, nota de rama X). `zeroTotalRows`: «Cuadra» ⇒ «Total factura».
+- **Ayuda:** la pantalla `facturar` describía el cajón viejo («Mire que diga Cuadra», «Emitir factura de $…»): reescrita y pasada a **`porRevisar`** (oculta al personal: «Texto en revisión») hasta el «sí» de Jean en CF8; término `direccion-ciudad` retirado (ya no sale en pantalla). `ayuda.test.ts` actualizado.
+- **`/code-review high`:** 5 hallazgos; 4 corregidos (venta de mostrador con documento genérico sin salida, «Consultando…» eterno tras `invalid_document`, D13 sin motivo en el pie, error de forma de pago al salir del campo) con tests; 1 diferido a CF8 (ayuda oculta y `docs/ayuda/TEXTOS.md` / `GUIA_CREDITO.md` aún dicen «Emitir factura de $…»).
+- **Gates:** `tsc` exit 0 · `vitest` 331 archivos / 7207 pasan · `next build` exit 0.
+- **`wc -l`:** `QuickEditDrawer.tsx` 423 → 142; nuevos `DrawerCustomerSection` 71, `DrawerFooter` 89, `quickEditDrawerProps.ts` 39, `useQuickEditForm.ts` 65, `useDrawerCustomer.ts` 40; `DrawerCustomerFields` 82 → 83, `DrawerPaymentLedger` 81 → 84, `drawerCustomerView.ts` 95 → 96, `customerDataWarnings.ts` 34 → 46, `documentOverride.ts` 24 → 37, `useSiigoCustomer.ts` 56 → 57; `consultationQueue.ts` 599, `errorTranslator.ts` 654, `emissionEligibility.ts` 150 sin cambio. `QuickEditIdentityAids` 33 y `QuickEditFinalConsumer` 36 borrados.
+- **Evidence gate:** no aplica (no hay guard; ningún estado bloquea).
+- **Para Jean:** (1) tras ✎ hacia un tercero que ya existe en Siigo, el Zod exige nombre, correo y dirección (vaciados por la decisión 11) aunque Siigo los ignore: es la opción A; la opción B de dirección (backlog) lo resolvería. (2) La nota A2 «vencimiento el mismo día» ya no sale (el mockup aprobado la reemplaza por «Recibo pendiente»). (3) **No desplegar CF7 sin CF8** (ayuda del cajón en revisión).
+- **Siguiente:** CF8 (Sonnet + `run`): Playwright de los estados y textos de ayuda.
+
+#### CF8 ✅ (2026-11-22)
+- **Qué:** prueba en navegador (Playwright, Chromium real) del cajón «Facturar factura» y textos de ayuda. Entorno: Postgres 16 local con datos ficticios, `next start -p 3100`, `/api/siigo-customer`, `/api/catalogs` e `/api/invoices` interceptados en el navegador (procedimiento de `docs/ui/captura/README.md`; no toca producción ni sandbox). Script en el scratchpad de la sesión, fuera de git.
+- **Resultado (9 escenarios, todos OK):** `existente` (✓ Cliente existente; nombre, documento ✎, correo de Siigo) · `existente con otros datos` (insignia «nombre distinto», tabla Provet ↔ «Sale en la factura», «corríjalo en Siigo y recargue») · `sin correo en Siigo` (aviso + Reintentar; no bloquea) · `nuevo` (chips ✓, campos con origen «Provet»/«Ajustes», botón «Crear cliente y emitir») · `sin confirmar` (Siigo 503 ⇒ «Sin confirmar en Siigo»; **Reintentar** ⇒ pasa a existente) · `consumidor final` (222222222222; ida y vuelta a Persona) · `documento cambiado` (✎ ⇒ nombre/correo/dirección vacíos, «Distinto de Provet (CC …)», **Volver al de Provet** restaura) · opción A (existente + dirección vacía ⇒ solo «Correo» y «Dirección» editables) · pago (contado sin medio ⇒ botón apagado con «Para emitir falta: forma de pago»; al elegir, habilita; **un** `POST /api/invoices`). En todos: un solo precio («Total factura»), sin «Esc cierra», sin «Saldo/Cuadra», sin enlaces «Abrir/Revisar en Siigo».
+- **Hallazgo de entorno (no del cajón):** las filas del fixture de capturas no traen `invoiceId`/`consultationId` (Plan V); la emisión se detiene en el cliente con «Esta fila no trae la factura de Provet…». El script de CF8 las añade. Las capturas viejas (`capture.cjs`) siguen sin ellas; `lib.cjs` apunta a `chromium-1194` (hoy `chromium-1243`) y a un `playwright-core` que no está en `node_modules`: se resolvió en el script sin tocar `lib.cjs`.
+- **Textos:** `docs/ayuda/TEXTOS.md` sección «Facturar consulta (panel)» reemplazada por el texto nuevo (igual al de `ayuda.ts`, `estado: "porRevisar"`, oculto al personal hasta el «sí» de Jean); «Emitir factura de $…» ⇒ «Emitir factura» en `TEXTOS.md` (Su día en 4 pasos), `GUIA_CREDITO.md` (§1, texto ya aprobado el 2026-11-16: solo cambia el nombre del botón) e `INVENTARIO.md`. `src/content/ayuda.ts` sin cambios en CF8 (CF7 ya dejó el texto en `porRevisar`).
+- **Gates:** `tsc` exit 0 · `vitest` 331 archivos / 7207 pasan (16 omitidos) · `next build` exit 0 (corrido antes de la prueba; desde entonces solo cambió documentación).
+- **`wc -l`:** sin cambios en `src/` (`QuickEditDrawer.tsx` 142).
+- **Evidence gate:** no aplica (no hay guard).
+- **Aprobación (2026-11-22):** Jean aprobó los textos del cajón; `ayuda.ts` `facturar` ⇒ `aprobado`, `ayuda.test.ts` sin pendientes. **Para Jean:** (1) ~~«sí» a los textos~~ hecho. (2) Aprobar el cambio de nombre del botón en `GUIA_CREDITO.md`. (3) Primera factura real: ver en Siigo Nube a qué correo llegó (lista de activación CF0).
+- **Plan CF completo:** CF0–CF8 ✅.
+
 ## Last Update
+### Plan CF (cajón Facturar): CF8 ✅ (2026-11-22)
+- Prueba en navegador de los estados del cajón (9 escenarios OK) y textos de ayuda del cajón actualizados en `TEXTOS.md` (siguen `porRevisar` hasta el «sí» de Jean). Gates: `tsc` ✔, `vitest` 7207 ✔ (331 archivos), `next build` ✔. Plan CF completo. Detalle en `### Resolved — Plan CF`. Pendiente de Jean: «sí» a los textos; no desplegar CF7 sin ellos.
+
+### Plan CF (cajón Facturar): CF7 ✅ (2026-11-22)
+- El cajón monta la opción B (selector Persona / Empresa / Consumidor final, bloque del cliente según Siigo, pago en libro, ítems plegados, «Total factura», botón sin monto); `QuickEditDrawer.tsx` 423 → 142. Payload de 3 formularios idéntico al capturado antes. Ayuda `facturar` en `porRevisar` hasta CF8. Gates: `tsc` ✔, `vitest` 7207 ✔ (331 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF8` (Sonnet + `run`).
+
+### Plan CF (cajón Facturar): CF5 ✅ (2026-11-22)
+- 5 componentes de presentación del cajón (`DrawerCustomerBlock`, `DrawerCustomerFields`, `DrawerPaymentLedger`, `DrawerItemsFold`, `DrawerTotal`), aún sin montar; 20 tests. Gates: `tsc` ✔, `vitest` 7184 ✔ (329 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF7` (**Opus**, `/code-review high`).
+
+### Plan CF (cajón Facturar): CF6 ✅ (2026-11-22)
+- Avisos del cajón extraídos a `DrawerAlerts.tsx` y `DrawerDataAlerts.tsx`; `QuickEditDrawer.tsx` 590 → 423; tests del cajón sin editar. Gates: `tsc` ✔, `vitest` 7164 ✔ (327 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF5` (Sonnet).
+
+### Plan CF (cajón Facturar): CF4 ✅ (2026-11-22)
+- `useSiigoCustomer` gana `retry()`; lógica pura en `siigoCustomerLookup.ts` (5 tests). Gates: `tsc` ✔, `vitest` 7160 ✔ (326 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF6` (Sonnet; luego CF5).
+
+### Plan CF (cajón Facturar): CF3 ✅ (2026-11-22)
+- `customer_settings` ⇒ acción `reload` y texto «agréguele un contacto con correo en Siigo Nube». Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF4` (Sonnet).
+
+### Plan CF (cajón Facturar): CF2 ✅ (2026-11-22)
+- Mappers `customerDataWarnings.ts` y `documentOverride.ts` (13 tests). Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF3` (Sonnet + `ux-copy`).
+
+### Plan CF (cajón Facturar): CF1 ✅ (2026-11-22)
+- Mapper `drawerCustomerView.ts` (16 tests). Gates: `tsc` ✔, `vitest` 7142 ✔ (323 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF2` (Sonnet).
+
+### Plan CF (cajón Facturar): CF0 ✅ (2026-11-22)
+- Plan `docs/PLAN_CAJON_FACTURAR.md` aprobado por Jean y registrado en `/subtarea` (prefijo CF). Detalle en `### Resolved — Plan CF`. Mockup 33 en el índice de mockups. Gates: `tsc` ✔, `vitest` 7126 ✔ (322 archivos), `next build` ✔. Siguiente: `/clear` y `/subtarea CF1` (Sonnet).
+
+### Pendiente con Jean: explicarle el plan NP (anotado 2026-11-22)
+- Jean pidió que se le explique más tarde, con calma, cómo quedó la pestaña «Notas crédito» tras el plan NP (PR 129, desplegado el 2026-11-21): regla por forma de pago de cada factura, «Ya la hice en Siigo» en crédito y sin confirmar, chips y aviso de modo, controles del servidor, riesgos (marca de confianza, recibo de abono K-P4, «Facturas revertidas» sin salida tras anular en Siigo). Material: `docs/PLAN_NC_SEGUN_MODO_PAGO.md`, `docs/ayuda/GUIA_NOTAS_CREDITO.html` y la presentación de la reunión de dirección. Sin cambios de código pendientes.
 ### Plan NP: NP7 ✅ (2026-11-21) — plan NP completo
 - La ayuda de la app («Notas crédito», «Paneles»), `TEXTOS.md`, `GUIA_NOTAS_CREDITO.html` y `GUIA_CREDITO.md` explican las filas a crédito y sin confirmar: sin «Emitir», cerrar con «Ya la hice en Siigo», nada sobre el recibo. Textos aprobados por Jean (2026-11-21); ya no queda ningún texto `porRevisar`. Detalle en `### Resolved — Plan NP`. Gates: `tsc`, `vitest` 7123 ✔, `next build`. Pendiente fuera de NP: el hallazgo de NP6 (revertidas a crédito sin salida tras anular en Siigo).
 ### Plan NP: NP6 ✅ (2026-11-21)

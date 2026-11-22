@@ -111,14 +111,15 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "facturar",
     audiencia: "recepcion",
     titulo: "Facturar consulta",
+    // Plan CF · CF7: el cajón cambió (opción B). Aprobado por Jean el 2026-11-22.
     estado: "aprobado",
     fiscal: true,
     paraQue: "Revisar los datos del cliente y enviar la factura.",
     pasos: [
-      "Revise nombre, documento y correo del cliente.",
-      "Elija la forma de pago.",
-      "Mire que diga **Cuadra**.",
-      "Pulse **Emitir factura de $…**.",
+      "Mire la insignia del cliente: **✓ Cliente existente**, **Cliente nuevo** u otra.",
+      "Si es **Cliente nuevo**, corrija lo que esté en rojo. Esos datos solo van a Siigo.",
+      "En contado, elija la forma de pago si falta.",
+      "Pulse **Emitir factura**. Si el cliente es nuevo, el botón dice **Crear cliente y emitir**.",
       "Espere a que termine.",
     ],
     fallas: [
@@ -126,7 +127,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise al área que corresponde.",
       "Ve **Sin producto en Siigo**: avise al área que corresponde. Recepción no puede arreglarlo.",
     ],
-    terminos: ["cuadra", "direccion-ciudad"],
+    terminos: ["cuadra"],
   },
   {
     id: "historial",
@@ -372,7 +373,6 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "nota-credito", termino: "Nota crédito", globo: "Documento que descuenta o cancela una factura. Una factura no se borra: se anula con una nota crédito.", estado: "aprobado", fiscal: true },
   { id: "vencida", termino: "Vencida", globo: "Ya pasó el plazo de 3 días hábiles para emitir la nota crédito. Es una alerta interna de la clínica.", estado: "aprobado", fiscal: true },
   { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
-  { id: "direccion-ciudad", termino: "Dirección, ciudad y responsabilidad fiscal", globo: "Solo cuentan si el cliente es nuevo en Siigo. Si ya existe, se usan los datos de Siigo Nube.", estado: "aprobado", fiscal: false },
   { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
   { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "codigo-respaldo", termino: "Código de respaldo", globo: "Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código.", estado: "aprobado", fiscal: true },

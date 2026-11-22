@@ -736,6 +736,26 @@ Lectura: 44 NC en Siigo frente a 66 en Provet (§1.23): ≈ 22 NC de Provet no t
 **Los motivos 5, 6 y 7 no se usaron nunca**: la contradicción de §1.8 (¿6 y 7, o 5 y 6?) no afecta la práctica de la clínica. Lo que **sigue sin saberse**: si Siigo acepta `items.taxed_price` en una NC (el listado devuelve lo guardado, no prueba qué acepta el `POST`).
 
 
+### 1.25 OBSERVADO (clase A/B, validez: facturas de la clínica hasta 2026-11-22) — Bloque `mail` de la factura y correo del tercero en Siigo producción (2026-11-22)
+
+Medido por Jean con `scripts/medir-correo-tercero.ts --solo-siigo --n=40` (solo lectura; listado `GET /v1/invoices`
+desde 2026-08-24, 1000 facturas en 10 páginas, tope alcanzado ⇒ las 40 «más recientes» lo son dentro de esas 1000;
+36 terceros distintos; sin 429). La tabla `invoices` de la app estaba vacía: la app aún no había emitido, así que
+**todas son facturas hechas a mano en Siigo Nube**.
+
+- **Clase A — forma.** El bloque `mail` trae solo `status` y `observations`. Valores de `status` vistos:
+  `not_sent` (36), `read` (3), `sent` (1).
+- **`mail.observations` nunca nombra un correo** (40 de 40). La API no dice a qué dirección se envió una factura:
+  la pregunta «¿Siigo usa el correo del cuerpo o el guardado, para un tercero existente?» **no se puede medir por
+  la API**. Queda para la primera factura real emitida por la app (revisar el destinatario en Siigo Nube).
+- **Clase B — datos de la clínica.** 5 de 40 facturas (12,5 %) son de terceros **sin correo en Siigo**; 35 con correo.
+  Los 40 terceros ya existían antes de su factura.
+- **Relación con un riesgo abierto** (`src/schemas/siigo.ts`, `CREDIT_NOTE_CUSTOMER_HAS_CONTACT`; AUDIT_REPORT §H):
+  la app decide `mail.send` con el contacto del **cuerpo** (`mailSendFor`), pero Siigo ignora el cuerpo de un tercero
+  existente (§1.14). Un tercero existente sin contactos puede devolver `customer_settings` (4xx, nada creado;
+  documentado, §1.11). Esta medición da la frecuencia posible en la clínica: ≈ 1 de cada 8 facturas. Sin medir: si
+  `customer_settings` salta en ese caso.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

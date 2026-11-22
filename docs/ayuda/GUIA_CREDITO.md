@@ -22,7 +22,7 @@ forma real del pago. «Crédito» es solo el nombre contable: la deuda dura hora
 
 ## 1. Recepción
 
-**Su día no cambia:** Por facturar → **Facturar** → **Emitir factura de $…**. Cobre y registre el pago en Provet como
+**Su día no cambia:** Por facturar → **Facturar** → **Emitir factura**. Cobre y registre el pago en Provet como
 siempre.
 
 **Lo nuevo que verá**

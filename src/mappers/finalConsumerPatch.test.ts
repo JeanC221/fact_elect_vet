@@ -1,11 +1,13 @@
-import { createElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import { FINAL_CONSUMER_PATCH, QuickEditFinalConsumer } from "@/components/QuickEditFinalConsumer";
-import { QuickEditDrawer } from "@/components/QuickEditDrawer";
+import { describe, expect, it } from "vitest";
+import { FINAL_CONSUMER_PATCH, isFinalConsumerForm } from "@/mappers/documentOverride";
 import { emissionBlockers, formErrors, initialValues } from "@/mappers/emissionEligibility";
 import type { QuickEditDetail } from "@/mappers/consultationQueue";
 
+/**
+ * V4.2 · «Consumidor final». Moved from `QuickEditFinalConsumer.test.ts` by Plan CF · CF7 (H9): the button became the
+ * third option of the drawer's selector and the patch moved to `documentOverride.ts`, unchanged. The drawer side is in
+ * `QuickEditDrawer.estados.test.ts` / `.interaccion.test.ts`.
+ */
 const detail: QuickEditDetail = {
   id: "C1", clientName: "María Pérez", identificationType: "CC", identificationNumber: "123456789", email: "a@b.co", phone: "3105550101",
   patientName: "Firulais", paymentMethod: "Efectivo", paymentMethodOptions: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 1 }], total: 85000,
@@ -15,7 +17,7 @@ const detail: QuickEditDetail = {
 };
 const gate = { mode: "production", modeConfirmed: true, canEmit: true, reason: null } as never;
 
-describe("V4.2 · «Consumidor final» en el cajón", () => {
+describe("V4.2 · «Consumidor final» (patch del selector)", () => {
   it("el preset fija el documento 222222222222 de la DIAN, sin tocar correo, teléfono, monto ni forma de pago", () => {
     expect(FINAL_CONSUMER_PATCH.identificationNumber).toBe("222222222222");
     expect(FINAL_CONSUMER_PATCH.identificationType).toBe("CC");
@@ -34,25 +36,9 @@ describe("V4.2 · «Consumidor final» en el cajón", () => {
     expect(blockers.map((b) => b.code)).not.toContain("D28");
   });
 
-  it("el botón llama onApply con el preset y se apaga mientras se envía", () => {
-    const onApply = vi.fn();
-    const el = QuickEditFinalConsumer({ onApply, disabled: false }) as ReactElement<{ children: unknown }>;
-    const button = (function find(n: unknown): ReactElement<{ onClick?: () => void }> | null {
-      if (!n || typeof n !== "object") return null;
-      const e = n as ReactElement<{ onClick?: () => void; children?: unknown }>;
-      if (e.type === "button" || (typeof e.type !== "string" && e.props?.onClick)) return e;
-      const kids = ([] as unknown[]).concat(e.props?.children ?? []);
-      for (const k of kids) { const r = find(k); if (r) return r; }
-      return null;
-    })(el);
-    button?.props.onClick?.();
-    expect(onApply).toHaveBeenCalledWith(FINAL_CONSUMER_PATCH);
-    expect(renderToStaticMarkup(createElement(QuickEditFinalConsumer, { onApply, disabled: true }))).toMatch(/<button[^>]*disabled=""/);
-  });
-
-  it("el cajón muestra la acción y avisa que «Facturar» directo sigue bloqueado", () => {
-    const out = renderToStaticMarkup(createElement(QuickEditDrawer, { detail, isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1, gate, onClose: () => {}, onSubmit: () => {} }));
-    expect(out).toContain("Consumidor final");
-    expect(out).toContain("222222222222");
+  it("el selector lee «Consumidor final» con la misma prueba de D28 (solo dígitos)", () => {
+    expect(isFinalConsumerForm({ identificationNumber: "222222222222" })).toBe(true);
+    expect(isFinalConsumerForm({ identificationNumber: "222.222.222.222" })).toBe(true);
+    expect(isFinalConsumerForm({ identificationNumber: "123456789" })).toBe(false);
   });
 });

@@ -41,7 +41,8 @@ describe("O2 — the drawer with total $ 0", () => {
 describe("O2 — total > 0 is unchanged", () => {
   const out = drawer(detail({ total: 50000, items: [{ id: "i1", code: "X", name: "Consulta", quantity: 1, unitPrice: 50000, total: 50000 } as never] }));
   it("no zero-total text", () => expect(out).not.toContain(ZERO_TEXT));
-  it("«Cuadra» stays", () => expect(out).toContain("Cuadra"));
+  // CF7 (H7, decision 7): a matching payment no longer prints «Cuadra»; the drawer shows its one price instead.
+  it("«Total factura» is shown", () => expect(out).toContain('data-testid="drawer-total"'));
 });
 
 describe("O2 — the row's tooltip", () => {

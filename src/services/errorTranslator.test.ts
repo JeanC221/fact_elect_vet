@@ -116,10 +116,12 @@ describe("translateSiigoError", () => {
     expect(r).toMatchObject({ severity: "error", quickAction: "edit_email", retryable: false });
   });
 
-  it("H-13 — maps customer_settings to error/edit_email/non-retryable (already in the table; was missing its own test)", () => {
+  it("CF3 — customer_settings: se corrige en Siigo Nube y se recarga, no en el cajón (Siigo ignora el correo del cuerpo en un tercero existente)", () => {
     const r = translateSiigoError(new SiigoApiError("customer_settings", "x"));
-    expect(r).toMatchObject({ code: "customer_settings", severity: "error", quickAction: "edit_email", retryable: false });
+    expect(r).toMatchObject({ code: "customer_settings", severity: "error", quickAction: "reload", retryable: false });
+    expect(r.quickAction).not.toBe("edit_email");
     expect(r.message).toContain("Siigo Nube");
+    expect(r.message).toMatch(/corr[ií]jalo|agr[eé]gue|cree/i);
   });
 
   it("10.19 — requests_limit no promete reintento automático", () => {
