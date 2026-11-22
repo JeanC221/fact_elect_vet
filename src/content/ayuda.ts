@@ -111,8 +111,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     id: "facturar",
     audiencia: "recepcion",
     titulo: "Facturar consulta",
-    // Plan CF · CF7: el cajón cambió (opción B). Texto propuesto, oculto hasta el «sí» de Jean (CF8).
-    estado: "porRevisar",
+    // Plan CF · CF7: el cajón cambió (opción B). Aprobado por Jean el 2026-11-22.
+    estado: "aprobado",
     fiscal: true,
     paraQue: "Revisar los datos del cliente y enviar la factura.",
     pasos: [

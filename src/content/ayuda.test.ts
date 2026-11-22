@@ -156,9 +156,9 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: «facturar», reescrita en CF7 para el cajón nuevo; la aprueba CF8)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy ninguna: «facturar» la aprobó Jean el 2026-11-22)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual(["pantalla:facturar"]);
+    expect(pendientesDeRevision()).toEqual([]);
   });
 
   it("Plan V · V5.3: «Sin finalizar» y «Ya facturadas» viven en «Otras», no son un estado de la columna", () => {

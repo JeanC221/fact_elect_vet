@@ -2319,7 +2319,7 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Gates:** `tsc` exit 0 · `vitest` 331 archivos / 7207 pasan (16 omitidos) · `next build` exit 0 (corrido antes de la prueba; desde entonces solo cambió documentación).
 - **`wc -l`:** sin cambios en `src/` (`QuickEditDrawer.tsx` 142).
 - **Evidence gate:** no aplica (no hay guard).
-- **Para Jean:** (1) «sí» a los textos de ayuda del cajón (`porRevisar` ⇒ `aprobado` en `ayuda.ts`; **no desplegar CF7 sin esto**, §CF7). (2) Aprobar el cambio de nombre del botón en `GUIA_CREDITO.md`. (3) Primera factura real: ver en Siigo Nube a qué correo llegó (lista de activación CF0).
+- **Aprobación (2026-11-22):** Jean aprobó los textos del cajón; `ayuda.ts` `facturar` ⇒ `aprobado`, `ayuda.test.ts` sin pendientes. **Para Jean:** (1) ~~«sí» a los textos~~ hecho. (2) Aprobar el cambio de nombre del botón en `GUIA_CREDITO.md`. (3) Primera factura real: ver en Siigo Nube a qué correo llegó (lista de activación CF0).
 - **Plan CF completo:** CF0–CF8 ✅.
 
 ## Last Update
