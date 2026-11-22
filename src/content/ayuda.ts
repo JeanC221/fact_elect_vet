@@ -374,8 +374,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "vencida", termino: "Vencida", globo: "Ya pasó el plazo de 3 días hábiles para emitir la nota crédito. Es una alerta interna de la clínica.", estado: "aprobado", fiscal: true },
   // Detalle en `docs/ayuda/TEXTOS.md` («Cliente existente · nombre distinto»). Aprobado por Jean el 2026-11-22.
   { id: "nombre-distinto", termino: "Cliente existente · nombre distinto", globo: "El documento ya existe en Siigo con otro nombre. La factura sale a nombre del tercero de Siigo, no del de Provet.", estado: "aprobado", fiscal: true },
-  // Plan CE · CE7 — por revisar: no sale al personal hasta el «sí» de Jean (docs/ayuda/TEXTOS.md).
-  { id: "solo-documento", termino: "Solo con su documento", globo: "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.", estado: "porRevisar", fiscal: true },
+  // Plan CE · CE7 — aprobado por Jean el 2026-11-22 (docs/ayuda/TEXTOS.md).
+  { id: "solo-documento", termino: "Solo con su documento", globo: "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.", estado: "aprobado", fiscal: true },
   { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
   { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
   { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },

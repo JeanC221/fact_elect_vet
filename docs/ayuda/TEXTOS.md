@@ -362,9 +362,9 @@ segundo nombre, una tilde, el orden, un apodo entre paréntesis o un error de un
 
 ---
 
-# POR REVISAR · «Solo con su documento» (Plan CE · CE7) — espera el «sí» de Jean ⚑
+# APROBADO · «Solo con su documento» (Plan CE · CE7) — «sí» de Jean, 2026-11-22 ⚑
 
-Glosario en `src/content/ayuda.ts` (`solo-documento`, `estado: "porRevisar"`: no se muestra al personal hasta que Jean lo apruebe);
+Glosario en `src/content/ayuda.ts` (`solo-documento`, `estado: "aprobado"`);
 la pantalla `facturar` lo cita en `terminos`. Solo sale en pantalla con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida (CE8).
 
 **Globo (máx. 2 frases):** «Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.»
