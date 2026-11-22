@@ -45,6 +45,21 @@ describe("customerDifferences", () => {
     expect(customerDifferences({ name: "Medina Cordero Sara Daniela", email: "s@mail.com" }, { ...sara, name: "Sara Medina" })).toEqual([]);
   });
 
+  it.each([
+    ["coma pegada a la palabra", "MEDINA CORDERO, SARA", "Sara Medina Cordero"],
+    ["siglas con puntos", "Agropecuaria La Prueba S.A.S.", "AGROPECUARIA LA PRUEBA SAS"],
+    ["Ltda con punto", "Veterinaria El Prado Ltda.", "Veterinaria El Prado LTDA"],
+    ["guion entre nombres", "Maria-Jose Perez", "Maria Jose Perez"],
+    ["inicial en vez del nombre", "Sara D. Medina", "Sara Daniela Medina"],
+    ["inicial al otro lado", "Sara Daniela Medina", "Sara D Medina"],
+  ])("%s → sin diferencias", (_t, typed, siigoName) => {
+    expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toEqual([]);
+  });
+
+  it("una inicial que no corresponde a ninguna palabra sigue marcando", () => {
+    expect(customerDifferences({ name: "Sara X. Medina", email: "" }, { kind: "one", name: "Sara Daniela Medina", emails: [] })).toHaveLength(1);
+  });
+
   it("una sola palabra en común no basta; apellido distinto sigue siendo diferencia", () => {
     expect(customerDifferences({ name: "Ana", email: "ana@mail.com" }, siigo)).toEqual([{ field: "name", typed: "Ana", siigo: "Ana María Pérez" }]);
     expect(customerDifferences({ name: "Ana María Gómez", email: "ana@mail.com" }, siigo)).toHaveLength(1);

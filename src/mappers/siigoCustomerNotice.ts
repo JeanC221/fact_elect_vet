@@ -51,25 +51,30 @@ export interface CustomerDifference {
   siigo: string | null;
 }
 
+/** Words of a name: no accents or case; dots and apostrophes vanish («S.A.S.» = «SAS»); commas, hyphens and the like split. */
 const nameWords = (raw: string): string[] =>
   raw
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .split(/\s+/)
+    .replace(/[.'’]/g, "")
+    .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
+/** A word of the shorter name is in the longer one as is, or — an initial («D.») — as the start of one of its words. */
+const found = (w: string, longer: string[]): boolean => longer.includes(w) || (w.length === 1 && longer.some((l) => l.startsWith(w)));
+
 /**
- * Same person's name however it is cased, accented or ordered («PEREZ ana maría» = «Ana María Pérez»), or when one
- * side lacks a middle name («SARA MEDINA CORDERO» = «Medina Cordero Sara Daniela»): all the words of the shorter name
- * (at least two) appear in the longer one. This only feeds an informative notice; it never blocks an emission.
+ * Same person's name however it is cased, accented, punctuated or ordered («PEREZ ana maría» = «Ana María Pérez»), or
+ * when one side lacks a middle name or abbreviates it («SARA MEDINA CORDERO» = «Medina Cordero Sara Daniela»,
+ * «Sara D. Medina» = «Sara Daniela Medina»): every word of one name (at least two) is in the other.
+ * This only feeds an informative notice; it never blocks an emission.
  */
 const sameName = (a: string, b: string): boolean => {
-  const [x, y] = [nameWords(a), nameWords(b)].sort((p, q) => p.length - q.length);
-  if (x.join(" ") === y.join(" ")) return true;
-  const sx = [...x].sort().join(" ");
-  const sy = [...y].sort().join(" ");
-  return sx === sy || (x.length >= 2 && x.every((w) => y.includes(w)));
+  const [x, y] = [nameWords(a), nameWords(b)];
+  if ([...x].sort().join(" ") === [...y].sort().join(" ")) return true;
+  const within = (small: string[], big: string[]) => small.length >= 2 && small.every((w) => found(w, big));
+  return within(x, y) || within(y, x);
 };
 
 export function customerDifferences(typed: TypedCustomer, siigo: Extract<SiigoCustomerRead, { kind: "one" }>): CustomerDifference[] {

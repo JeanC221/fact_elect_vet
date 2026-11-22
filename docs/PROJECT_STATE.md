@@ -2324,6 +2324,7 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 
 ## Last Update
 ### Fix cajón: «nombre distinto» solo si de verdad es otro (2026-11-22)
+- **Ampliación (2026-11-22):** la comparación también ignora puntuación (`S.A.S.` = `SAS`, `Ltda.` = `LTDA`, coma y guion separan) y acepta una inicial por el nombre (`Sara D. Medina` = `Sara Daniela Medina`; en ambos sentidos). Una inicial sin palabra correspondiente, una sola palabra en común o un apellido distinto siguen marcando. 7 tests nuevos (RED confirmado). Gates: `tsc` ✔, `vitest` 7216 ✔ (331 archivos), `next build` ✔. `siigoCustomerNotice.ts` 119 líneas.
 - Hallazgo de Jean en producción: «SARA MEDINA CORDERO» (Provet) vs «Medina Cordero Sara Daniela» (Siigo) salía «Cliente existente · nombre distinto». `customerDifferences` (`siigoCustomerNotice.ts`) ahora trata como mismo nombre el que está contenido en el otro (≥ 2 palabras, sin importar tildes, mayúsculas ni orden). Es un aviso informativo; no bloquea ni toca la emisión. Una sola palabra en común o un apellido distinto sigue marcando diferencia.
 - Tests: 2 nuevos en `siigoCustomerNotice.test.ts` (RED confirmado); `QuickEditDrawer.estados.test.ts` cambia «MARIA PEREZ» por «CARLOS RAMIREZ» (el viejo caía en el caso nuevo). Gates: `tsc` ✔, `vitest` 7209 ✔ (331 archivos), `next build` ✔. `siigoCustomerNotice.ts` 104 → 114.
 
