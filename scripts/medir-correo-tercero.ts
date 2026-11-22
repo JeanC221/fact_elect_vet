@@ -25,7 +25,7 @@
  *      Siigo Nube) de los últimos --dias días. Responde (1), (2) solo frente al correo de Siigo, y (4); no (3).
  *
  *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts [--n=40] [--detalle] [--historial=historial.csv]
- *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts --solo-siigo [--n=40] [--dias=90]
+ *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts --solo-siigo [--n=40] [--dias=7]
  */
 
 import { readFileSync } from "node:fs";
@@ -150,6 +150,7 @@ async function listRecentInvoices(h: Record<string, string>, n: number, days: nu
   const found: Rec[] = [];
   let pages = 0;
   let stoppedBy: string | null = null;
+  let warning: string | null = null;
   for (let page = 1; page <= MAX_LIST_PAGES; page++) {
     if (page > 1) await sleep(PAUSE_MS);
     const r = await http("GET", `/v1/invoices?created_start=${start}&page=${page}&page_size=100`, h);
@@ -161,17 +162,17 @@ async function listRecentInvoices(h: Record<string, string>, n: number, days: nu
     found.push(...results);
     pages++;
     if (results.length < 100) break;
-    if (page === MAX_LIST_PAGES) stoppedBy = `tope de ${MAX_LIST_PAGES} páginas del listado`;
+    if (page === MAX_LIST_PAGES) warning = `tope de ${MAX_LIST_PAGES} páginas: el listado quedó incompleto; baje --dias para que «las más recientes» sean exactas`;
   }
   const invoices = found.filter((f) => typeof f.id === "string").sort((a, b) => createdAt(b) - createdAt(a)).slice(0, n);
-  return { invoices, note: `listado desde ${start} (${days} d): ${found.length} facturas en ${pages} página(s)`, stoppedBy };
+  return { invoices, note: `listado desde ${start} (${days} d): ${found.length} facturas en ${pages} página(s)`, stoppedBy, warning };
 }
 
 async function main(): Promise<void> {
   const n = Math.min(Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4)) || 40, 200);
   const detail = process.argv.includes("--detalle");
   const soloSiigo = process.argv.includes("--solo-siigo");
-  const days = Number(process.argv.find((a) => a.startsWith("--dias="))?.slice(7)) || 90;
+  const days = Number(process.argv.find((a) => a.startsWith("--dias="))?.slice(7)) || 7;
   const csv = process.argv.find((a) => a.startsWith("--historial="))?.slice(12);
 
   const partnerId = env("SIIGO_PARTNER_ID");
@@ -188,8 +189,9 @@ async function main(): Promise<void> {
     const list = await listRecentInvoices(h, n, days);
     list.invoices.forEach((inv) => prefetched.set(inv.id as string, inv));
     rows = list.invoices.map((inv) => ({ invoice_id: inv.id as string, invoice_number: typeof inv.name === "string" ? inv.name : null, email: null }));
-    source = `Siigo (--solo-siigo), ${list.note}`;
-    stoppedBy = list.stoppedBy;
+    source = `Siigo (--solo-siigo), ${list.note}${list.warning ? ` · AVISO: ${list.warning}` : ""}`;
+    // A failed listing page still leaves the pages read: analyse them and report why the listing stopped.
+    if (list.stoppedBy) source += ` · listado detenido por: ${list.stoppedBy}`;
   } else {
     rows = csv ? historyFromCsv(csv, n) : await historyFromDb(n);
     source = csv ? "historial de la app (CSV)" : "historial de la app (base)";
