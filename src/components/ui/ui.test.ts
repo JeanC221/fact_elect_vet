@@ -82,6 +82,10 @@ describe("Drawer", () => {
     expect(drawerClasses()).toContain("w-[480px]");
     expect(drawerClasses("wide")).toContain("w-[560px]");
   });
+  it("CP6 · «xl» (640 px) es el ancho del cajón de facturar: medido, no corta nombres de 44 caracteres ni el select de responsabilidad fiscal", () => {
+    expect(drawerClasses("xl")).toContain("sm:w-[640px]");
+    expect(drawerClasses("xl")).toContain("max-w-full");
+  });
   it("cerrado no pinta nada", () => {
     expect(renderToStaticMarkup(createElement(Drawer, { open: false, title: "T", onClose: () => {} }, "x"))).toBe("");
   });

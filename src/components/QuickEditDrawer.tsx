@@ -91,7 +91,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
 
   return (
     <Drawer
-      open busy={isSubmitting} onClose={onClose} footer={showHelp ? helpFooter : footer}
+      open width="xl" busy={isSubmitting} onClose={onClose} footer={showHelp ? helpFooter : footer}
       title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>

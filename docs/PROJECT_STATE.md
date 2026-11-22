@@ -1486,7 +1486,20 @@ confirmación humana, ahora sin el hueco.
 
 ### Resolved — sesión 13, H-14 (detector de anulaciones, 2026-09-16)
 
-Detalle completo en `## Last Update` inmediatamente abajo. Resumen para
+Detalle completo en `
+
+#### CP6 ✅ (2026-11-22)
+- **Qué:** nuevo ancho `xl` = 640 px en `ui/Drawer.tsx` (`md` 480 y `wide` 560 no cambian, los demás drawers siguen igual); `QuickEditDrawer.tsx` lo usa (`width="xl"`, misma línea, Δ 0).
+- **Medición (Playwright, Chromium, CSS real del build; el cajón renderizado con `renderToStaticMarkup`, sin Provet/Siigo):** 6 casos (nuevo, existente con correo distinto, correo de 76 caracteres, sin correo en Siigo, 20 ítems, 177 ítems) × 480/560/640: **0 px de scroll horizontal y 0 de desborde en los tres anchos** (CP2 resolvió el correo largo). Lista de 177 ítems con nombres de 44 caracteres: **83 truncados a 480, 13 a 560, 0 a 640**. Select «Responsabilidad fiscal» (texto 224 px): **175 px disponibles a 480 (cortado), 215 a 560 (cortado), 255 a 640 (entra)**. Cliente nuevo abierto: a 640 el formulario es 27 px más bajo que a 480 (menos líneas partidas).
+- **Decisión:** 640 px (P-CP3 por defecto: medir y elegir). Por debajo de 640 px de pantalla el panel sigue siendo de pantalla completa (`max-w-full`).
+- **Límite de la medición:** el detalle de ítems y el cliente plegado se midieron con el markup estático (la lista abierta se renderizó aparte con `DrawerItemsFold open`); no se probó con datos reales de la clínica ni con la app arrancada (sin credenciales en la sesión): eso es CP7.
+- **Tests:** `ui.test.ts` +1 (RED confirmado: `drawerClasses("xl")` con `sm:w-[640px]` y `max-w-full`).
+- **Gates:** `tsc` ✔, `vitest` 339 archivos / 7356 tests ✔ (16 skipped), `next build` ✔. Emisión, snap y golden intactos.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 143 → 143; `ui/Drawer.tsx` 64 → 64.
+- **Playwright de la app real: sin correr** (la app no arranca sin `.env.local`); la medición de arriba es sobre el cajón aislado. CP7 la cubre.
+- **Siguiente:** `/subtarea CP7` (Sonnet).
+
+## Last Update` inmediatamente abajo. Resumen para
 referencia rápida desde el backlog: nuevo `GET /api/annulment-detector`
 (admin-only, `ADMIN_ONLY_RULES` + `requireAdmin`) que cruza los créditos
 recientes de Provet (`fetchCreditNotesInProvet`, filtro nativo
@@ -2504,6 +2517,9 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Siguiente:** `/subtarea CP6` (Sonnet; ya están CP3, CP4 y CP5).
 
 ## Last Update
+
+### Plan CP: CP6 ✅ (2026-11-22)
+- El cajón «Facturar factura» pasa de 480 a 640 px (nuevo ancho `xl`): medido, a 480 se truncaban 83 de 177 ítems de 44 caracteres y el select de responsabilidad fiscal quedaba cortado; a 640 ninguno. Gates: `tsc` ✔, `vitest` 7356 ✔, `next build` ✔. Playwright sobre el cajón aislado; la app real queda para CP7. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP7` (Sonnet).
 
 ### Plan CP: CP5 ✅ (2026-11-22)
 - Ítems del cajón como «nombre ····· cantidad × valor» (sin tabla, nombre largo cortado con `title`, insignia «Sin producto en Siigo»). Gates: `tsc` ✔, `vitest` 7355 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP6` (Sonnet).
