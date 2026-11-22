@@ -67,4 +67,4 @@ Todas son **Sonnet** (solo presentación; la emisión no cambia). Ninguna lleva 
 | CP4 | ✅ 2026-11-22 |
 | CP5 | ✅ 2026-11-22 |
 | CP6 | ✅ 2026-11-22 (ancho 640 px, medido; Playwright sobre el cajón aislado) |
-| CP7 | ⏳ |
+| CP7 | ✅ 2026-11-22 (Playwright sobre la app real arrancada, 5 casos × 1366/1920; 0 errores de página) |

@@ -2516,7 +2516,23 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Refresco:** sin dato de servidor nuevo.
 - **Siguiente:** `/subtarea CP6` (Sonnet; ya están CP3, CP4 y CP5).
 
+#### CP7 ✅ (2026-11-22)
+- **Qué:** prueba en Playwright (Chromium real) del cajón «Facturar factura» sobre la **app real** (`next build` + `next start -p 3100`, Postgres 16 local con datos ficticios, entorno de `docs/ui/captura/README.md`; `/api/consultations`, `/api/catalogs`, `/api/emission-mode` con `customerIdOnly: true` y `/api/siigo-customer` interceptados en el navegador: no toca producción ni sandbox). Script en el scratchpad, fuera de git. Sin cambios en `src/`.
+- **Resultado (5 casos × 1366 y 1920 px, 0 `pageerror`):**
+  - Ancho del cajón **640 px** en ambos; **0 scroll horizontal**, 0 `<table>` en todos.
+  - **Existente con correo distinto** y **existente con correo largo (97 caracteres)**: nota «La factura sale con los datos de Siigo», etiqueta «Sale en la factura · dato de Siigo»; el correo parte la línea y no se sale.
+  - **Existente sin correo en Siigo:** sin nota, campos de hoy (P-CE2).
+  - **Cliente nuevo:** plegado a una línea (nombre, documento, chips ✓) con todo en verde; botón «Crear cliente y emitir».
+  - **20 ítems sin producto:** aviso **una sola vez**, agrupado (««Medicamento Recetado» ×14, «GASES VENOSOS» ×6»), detalle de ítems cerrado, botón bloqueado con el motivo «producto en Siigo de 20 ítems».
+- **Textos:** sin cambios (`ayuda.ts` y `TEXTOS.md` no se tocaron). **Jean:** el nombre del término «La factura sale con los datos de Siigo» (CP2) sigue por confirmar.
+- **Gates:** `tsc` ✔, `vitest` 339 archivos / 7356 ✔, `next build` ✔ (sin cambios de código desde CP6).
+- **`wc -l`:** sin cambios en `src/`.
+- **Plan CP: CP0–CP7 ✅.**
+
 ## Last Update
+
+### Plan CP: CP7 ✅ prueba en la app real (2026-11-22)
+- Los 5 casos de las capturas probados en Chromium sobre la app arrancada (1366 y 1920 px): cajón de 640 px sin scroll horizontal, correo largo contenido, cliente nuevo plegado, 20 ítems sin producto con un solo aviso agrupado y botón bloqueado. Sin cambios de código ni de textos. Plan CP: CP0–CP7 ✅. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP6 ✅ (2026-11-22)
 - El cajón «Facturar factura» pasa de 480 a 640 px (nuevo ancho `xl`): medido, a 480 se truncaban 83 de 177 ítems de 44 caracteres y el select de responsabilidad fiscal quedaba cortado; a 640 ninguno. Gates: `tsc` ✔, `vitest` 7356 ✔, `next build` ✔. Playwright sobre el cajón aislado; la app real queda para CP7. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP7` (Sonnet).
