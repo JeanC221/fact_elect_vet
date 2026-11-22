@@ -60,6 +60,8 @@ import {
   DIRECT_NOT_ELIGIBLE_CODE,
   DIRECT_NOT_ELIGIBLE_MESSAGE,
 } from "@/services/directEmission";
+import { customerIdOnlyEnabled, CUSTOMER_ID_ONLY_DISABLED_CODE, CUSTOMER_ID_ONLY_DISABLED_MESSAGE } from "@/services/idOnlyFlag";
+import { isCustomerRef } from "@/schemas/customerRef";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { CREDIT_PAYMENT_LABEL } from "@/mappers/paymentMode";
@@ -584,6 +586,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: DIRECT_NOT_ELIGIBLE_CODE, message: DIRECT_NOT_ELIGIBLE_MESSAGE } }, { status: 400 });
     }
     if (origin === "direct" && !directEmissionEnabled()) return directEmissionDisabled();
+    // Plan CE · CE2 (P-CE1) — the «solo referencia» customer only with its switch on; nothing read, nothing held.
+    if (isCustomerRef(payload.customer) && !customerIdOnlyEnabled()) {
+      return NextResponse.json({ error: { code: CUSTOMER_ID_ONLY_DISABLED_CODE, message: CUSTOMER_ID_ONLY_DISABLED_MESSAGE } }, { status: 400 });
+    }
 
     // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
     // `credentials_config`, not by the browser: a tab with a stale cached mode,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveCatalog } from "@/mappers/siigoCatalogSnapshot";
 import { loadCatalog, pollCatalog, pollMapping, readProducts } from "./emissionOptionsStorage";
+import { parseServerModeRead } from "./serverModeRead";
 
 describe("readProducts (10.10)", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
@@ -141,5 +142,15 @@ describe("Siigo catalog from the server (C-12)", () => {
       expect(await pollMapping({ version: 7 })).toBeNull();
       expect(await pollMapping({ version: 7 })).toBeNull();
     });
+  });
+});
+
+describe("parseServerModeRead (CE5)", () => {
+  it("la bandera solo es verdadera con el booleano true", () => {
+    expect(parseServerModeRead({ mode: "production", customerIdOnly: true })).toEqual({ mode: "production", customerIdOnly: true });
+    for (const v of [false, undefined, "true", 1, null]) expect(parseServerModeRead({ mode: "sandbox", customerIdOnly: v }).customerIdOnly).toBe(false);
+  });
+  it("un modo inválido sigue fallando (no se inventa uno)", () => {
+    expect(() => parseServerModeRead({ mode: "x", customerIdOnly: true })).toThrow();
   });
 });

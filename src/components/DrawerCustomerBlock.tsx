@@ -4,6 +4,7 @@ import type { DrawerCustomerView } from "@/mappers/drawerCustomerView";
 import { IDENTIFICATION_TYPES, identificationTypes } from "@/mappers/identificationTypes";
 import type { QuickEditFormValues } from "@/mappers/consultationQueue";
 import { Badge, type BadgeTone } from "./ui/Badge";
+import { AyudaGlobo } from "./AyudaGlobo";
 
 const TONE: Record<DrawerCustomerView["badge"]["tone"], BadgeTone> = { ok: "ok", warn: "warn", info: "info", muted: "neutral" };
 const BOX: Record<DrawerCustomerView["badge"]["tone"], string> = { ok: "border-grid-line", warn: "border-status-draft-border", info: "border-info-border", muted: "border-grid-line" };
@@ -16,6 +17,8 @@ const NOTES: Partial<Record<DrawerCustomerView["state"], string>> = {
   unconfirmed: "No se pudo consultar Siigo. Si el cliente ya existe, Siigo usará sus datos.",
   new: "Estos datos crean el cliente en Siigo. Provet no cambia.",
 };
+
+const ID_ONLY_NOTE = "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa sus datos y su correo.";
 
 export interface DrawerCustomerBlockProps {
   view: DrawerCustomerView;
@@ -34,14 +37,19 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
   const own = new Set(view.visibleFields);
   const final = view.state === "final_consumer";
   const docRow = view.rows.find((r) => r.label === "Documento");
-  const note = NOTES[view.state];
+  // CE5: «solo documento» — Siigo already has this customer, so only the document goes out (its name and e-mail stay Siigo's).
+  const note = view.idOnly ? ID_ONLY_NOTE : NOTES[view.state];
   const pencil = view.rows.length > 0 && !final && (
     <button type="button" aria-label="Cambiar el documento" title="Facturar a otro documento" onClick={onEditDocument} disabled={disabled} className="inline-flex align-middle text-clinical-blue disabled:opacity-40"><Pencil className="ml-1 h-3 w-3" aria-hidden="true" /></button>
   );
   return (
     <div className={`flex flex-col gap-2 rounded-md border p-2.5 ${BOX[view.badge.tone]}`} data-testid="customer-block" data-state={view.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
+        <span className="inline-flex items-center">
+          <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
+          {/* The «?» explains the NAME case only; it renders nothing while the term is «porRevisar». */}
+          {view.differences.some((d) => d.field === "name") && <AyudaGlobo term="nombre-distinto" />}
+        </span>
         {view.canRetry && <button type="button" onClick={onRetry} disabled={disabled} className={LINK}>Reintentar</button>}
       </div>
       {view.rows.length > 0 && (

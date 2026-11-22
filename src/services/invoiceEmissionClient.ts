@@ -2,6 +2,8 @@ import { buildInvoicePayloadFromQuickEdit, formatCOP, sumQuickEditItems, type Qu
 import { parseHistoryResult, type HistoryResult } from "@/mappers/invoiceHistory";
 import { EMISSION_GATE_MESSAGES, type EmissionGate } from "@/mappers/emissionModeState";
 import type { ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
+import { buildCustomerRef, customerRefSource, idOnlySnapshot, type CustomerRefInput } from "@/mappers/customerRef";
+export type { CustomerRefInput };
 import { siigoInvoiceResponseSchema, type SiigoInvoicePayload, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { externalInvoiceMatchErrorSchema, type ExternalInvoiceMatch } from "@/schemas/invoiceRequest";
 import type { ApiRequestOptions, ApiResult } from "./apiClient";
@@ -82,15 +84,20 @@ export function gateRefusal(settings: EmissionSettings): EmissionOutcome | null 
 
 export async function submitEmission(
   deps: EmissionDeps, target: EmissionTarget, values: QuickEditFormValues,
-  opts: { settings: EmissionSettings; confirmedExternalMatches?: string[] },
+  opts: { settings: EmissionSettings; confirmedExternalMatches?: string[]; customerRef?: CustomerRefInput },
 ): Promise<EmissionOutcome> {
   const { settings } = opts;
   const refused = gateRefusal(settings);
   if (refused) return refused;
   try {
-    const payload = buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, settings, target.detail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
+    // Plan CE · CE3 — an existing customer with an email in Siigo, flag on: only its document (`customerRef.ts`). Otherwise today's body.
+    const ref = opts.customerRef ? customerRefSource(opts.customerRef, values) : null;
+    const build = { enforceTotalMatch: !values.netConfirmed };
+    const payload: SiigoInvoicePayload | undefined = ref
+      ? buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, { ...settings, customer: (client) => buildCustomerRef(client, ref.email) }, target.detail ?? undefined, build)
+      : buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, settings, target.detail ?? undefined, build);
     if (!payload) return notSent("payload_not_built", "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise al área que corresponde.", "error", false);
-    const body = emissionBody(target, values, payload, opts.confirmedExternalMatches);
+    const body = emissionBody(target, ref ? idOnlySnapshot(values, ref) : values, payload, opts.confirmedExternalMatches);
     const idempotencyKey = deps.newKey();
     const { response, server } = await retryWithBackoff(async () => {
       const { ok, status, data } = await sendOrLost("invoice", () => deps.request("/api/invoices", { method: "POST", idempotencyKey, body }));

@@ -45,6 +45,16 @@ describe("DrawerCustomerBlock (CF5) — estados de §2", () => {
     expect(out).toContain("corríjalo en Siigo y recargue");
   });
 
+  it("«nombre distinto» lleva el «?» con el globo aprobado; correo distinto, existente y nuevo no", () => {
+    const name = render(found("LUCIA FERNANDA ORTEGA"));
+    expect(name).toContain('aria-label="Qué es: Cliente existente · nombre distinto"');
+    expect(render(found(undefined, ["otro@mail.com"]))).not.toContain("Qué es:");
+    expect(render(found())).not.toContain("Qué es:");
+    expect(render({ status: "not_found" })).not.toContain("Qué es:");
+    const both = render(found("LUCIA FERNANDA ORTEGA", ["otro@mail.com"]));
+    expect(both).toContain("Qué es: Cliente existente · nombre distinto");
+  });
+
   it("existente sin correo en Siigo: aviso ámbar, instrucción y Reintentar; no es un bloqueo", () => {
     const out = render(found(undefined, []));
     expect(out).toContain("Cliente existente · sin correo en Siigo");

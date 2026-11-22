@@ -119,7 +119,8 @@ const validConfig = {
 const putBody = { ...validConfig, expectedMode: "sandbox" as const };
 const savedConfig = { ...validConfig, updatedAt: SERVER_NOW.toISOString(), previousMode: "sandbox" };
 
-const DEFAULT_CONFIG = { mode: "sandbox", configured: {}, updatedAt: "1970-01-01T00:00:00.000Z" };
+/** Plan CE · CE2 — the GET also says whether the «solo documento» customer is on (`CUSTOMER_ID_ONLY_ENABLED`, off by default). */
+const DEFAULT_CONFIG = { mode: "sandbox", configured: {}, updatedAt: "1970-01-01T00:00:00.000Z", customerIdOnly: false };
 
 function rowOf(config: typeof validConfig) {
   return { mode: config.mode, configured: config.configured, updated_at: new Date(config.updatedAt) };
@@ -144,7 +145,7 @@ describe("GET /api/emission-mode", () => {
     const res = await GET(authed("http://localhost/api/emission-mode"));
     const json = await res.json();
     expect(res.status).toBe(200);
-    expect(json).toEqual(validConfig);
+    expect(json).toEqual({ ...validConfig, customerIdOnly: false });
     expect(JSON.stringify(json)).not.toMatch(/secret-|access-key-/i);
   });
 
@@ -181,6 +182,30 @@ describe("GET /api/emission-mode", () => {
     const res = await GET(authed("http://localhost/api/emission-mode"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(DEFAULT_CONFIG);
+  });
+
+  describe("CE2 — customerIdOnly mirrors CUSTOMER_ID_ONLY_ENABLED (exact `true` only)", () => {
+    const before = process.env.CUSTOMER_ID_ONLY_ENABLED;
+    afterEach(() => {
+      if (before === undefined) delete process.env.CUSTOMER_ID_ONLY_ENABLED;
+      else process.env.CUSTOMER_ID_ONLY_ENABLED = before;
+    });
+
+    it.each([[undefined, false], ["", false], ["1", false], ["TRUE", false], ["true", true]] as const)("%j ⇒ %s, with and without a saved row", async (value, expected) => {
+      if (value === undefined) delete process.env.CUSTOMER_ID_ONLY_ENABLED;
+      else process.env.CUSTOMER_ID_ONLY_ENABLED = value;
+      queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+      expect((await (await GET(authed("http://localhost/api/emission-mode"))).json()).customerIdOnly).toBe(expected);
+      queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf(validConfig)] });
+      expect(await (await GET(authed("http://localhost/api/emission-mode"))).json()).toEqual({ ...validConfig, customerIdOnly: expected });
+    });
+
+    it("a failed read is still a 503 without the flag (the client keeps its last confirmed value)", async () => {
+      process.env.CUSTOMER_ID_ONLY_ENABLED = "true";
+      queryMock.mockRejectedValue(new Error("network blip"));
+      const json = await (await GET(authed("http://localhost/api/emission-mode"))).json();
+      expect(json.customerIdOnly).toBeUndefined();
+    });
   });
 });
 
@@ -314,7 +339,7 @@ describe("GET/PUT /api/emission-mode — role asymmetry enforced by the handler 
     queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf(validConfig)] });
     const res = await GET(await sessionRequest("/api/emission-mode", EMPLOYEE_SESSION));
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual(validConfig);
+    await expect(res.json()).resolves.toEqual({ ...validConfig, customerIdOnly: false });
   });
 
   it("refuses an EMPLOYEE PUT with 403 — PUT is what flips the account into DIAN production", async () => {

@@ -7,6 +7,7 @@ import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeEmissionModeChange } from "@/mappers/auditEvent";
 import { opaqueError } from "@/services/routeErrors";
+import { customerIdOnlyEnabled } from "@/services/idOnlyFlag";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  if (result.rowCount === 0) return NextResponse.json(DEFAULT_CONFIG);
+  // Plan CE · CE2 — `customerIdOnly`: the «solo documento» switch (P-CE1), read by the drawer through emissionModeSync.ts.
+  const customerIdOnly = customerIdOnlyEnabled();
+  if (result.rowCount === 0) return NextResponse.json({ ...DEFAULT_CONFIG, customerIdOnly });
 
   const parsed = credentialsConfigSchema.safeParse(rowToConfig(result.rows[0]));
   if (!parsed.success) {
@@ -92,7 +95,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       { status: 503 },
     );
   }
-  return NextResponse.json(parsed.data);
+  return NextResponse.json({ ...parsed.data, customerIdOnly });
 }
 
 async function putEmissionMode(req: NextRequest): Promise<NextResponse> {

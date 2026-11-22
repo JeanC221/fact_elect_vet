@@ -1,6 +1,6 @@
 import type { Consultation, Client, Patient } from "@/schemas/provet";
 import { formatColombiaDate, roundTo } from "@/schemas/provet";
-import { customerHasContact, mailSendFor, type SiigoInvoicePayload, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
+import { customerHasContact, mailSendFor, type SiigoCustomer, type SiigoInvoicePayload, type SiigoInvoicePayloadWith, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { resolveInvoicePayment } from "@/mappers/paymentMode";
 export { PaymentTypeRequiresDueDateError } from "@/mappers/paymentMode";
@@ -22,17 +22,14 @@ export function todayInColombia(): string {
 }
 
 /** Dynamic emission context supplied by the caller (Settings UI state). */
-export interface ProvetToSiigoOptions {
+export interface ProvetToSiigoOptions<C extends SiigoInvoicePayload["customer"] = SiigoCustomer> {
   /** User-editable catalog mapping — governs payments and product codes. */
   mapping: CatalogMapping;
   /** Active Siigo product catalog (source of product codes). */
   siigoProducts: SiigoProduct[];
   /**
-   * Active Siigo payment-type catalog — H-6. Used only to check the mapped
-   * payment type's `due_date` flag before emission; optional and defaults to
-   * empty so existing callers/tests that don't exercise this guard are
-   * unaffected (the guard simply can't fire without the catalog, matching
-   * today's behavior).
+   * Active Siigo payment-type catalog — H-6. Used only to check the mapped payment type's `due_date` flag before
+   * emission; optional, defaults to empty (the guard simply can't fire without the catalog, matching today's behavior).
    */
   siigoPaymentTypes?: SiigoPaymentType[];
   /** Environment mode — gates DIAN stamping via stampSendFor. */
@@ -42,6 +39,8 @@ export interface ProvetToSiigoOptions {
   /** Active Siigo seller id — required, throws MissingEmissionSettingError if not configured in Ajustes. */
   sellerId?: number;
   fallbackItemCode?: string;
+  /** Plan CE · CE3 — builds the customer block; absent = the full one (9.2). Only `customerRef.ts` passes the reference. */
+  customer?: (client: Client) => C;
 }
 
 /** Thrown when the account's Siigo document type or seller has not been configured in Ajustes → Mapeo. Never silently falls back to another account's id. */
@@ -369,12 +368,10 @@ const lineUnitPrice = (it: Consultation["items"][number]): number =>
 const sumLineTotals = (items: Consultation["items"]): number =>
   round2(items.reduce((sum, it) => sum + lineUnitPrice(it) * it.quantity, 0));
 
-export function provetToSiigoInvoice(
-  consultation: Consultation,
-  client: Client,
-  patient: Patient,
-  options: ProvetToSiigoOptions = DEFAULT_OPTIONS,
-): SiigoInvoicePayload {
+export function provetToSiigoInvoice<C extends SiigoInvoicePayload["customer"] = SiigoCustomer>(
+  consultation: Consultation, client: Client, patient: Patient,
+  options: ProvetToSiigoOptions<C> = DEFAULT_OPTIONS as ProvetToSiigoOptions<C>,
+): SiigoInvoicePayloadWith<C> {
   void patient; // reserved for future audit/logging
   const { mapping, siigoProducts, mode, documentTypeId, sellerId, fallbackItemCode, siigoPaymentTypes = [] } = options;
   if (documentTypeId === undefined) throw new MissingEmissionSettingError("documentTypeId");
@@ -407,7 +404,7 @@ export function provetToSiigoInvoice(
   const { lines, unmapped } = resolveLineProducts(sourceItems, { mapping, siigoProducts }, usesFallback);
   if (unmapped.length > 0) throw new UnmappedItemError(unmapped);
   const paymentValue = sumLineTotals(sourceItems);
-  const customer = buildSiigoCustomer(client);
+  const customer = options.customer ? options.customer(client) : (buildSiigoCustomer(client) as C);
 
   return {
     document: { id: documentTypeId },

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { hasMaxDecimals, sanitizedText } from "./provet";
-import { identificationTypeBySiigoCode, SIIGO_ID_TYPE_CODES } from "@/mappers/identificationTypes";
-import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
+import { invoiceCustomerSchema, refineIdentification, siigoIdentificationShape } from "./customerRef";
 import { FISCAL_RESPONSIBILITY_CODES, isListedCity } from "@/mappers/customerFiscalCatalog";
 import { initialDianRecord, stampReadOf } from "@/mappers/dianIdentifier";
 
@@ -127,22 +126,7 @@ export const siigoContactSchema = z.object({
 export const siigoCustomerSchema = z
   .object({
     person_type: z.enum(["Person", "Company"]),
-    id_type: z
-      .string()
-      .trim()
-      .refine((code) => SIIGO_ID_TYPE_CODES.includes(code), "id_type is not in the identification catalog"),
-    identification: z
-      .string()
-      .trim()
-      .min(1)
-      .max(30)
-      .regex(/^[A-Za-z0-9]+$/, "identification must be alphanumeric"),
-    check_digit: z
-      .string()
-      .trim()
-      .regex(/^\d$/, "check_digit must be a single digit")
-      .optional(),
-    branch_office: z.literal(0),
+    ...siigoIdentificationShape, // id_type, identification, check_digit, branch_office 0 (shared with CE2's reference)
     name: z
       .array(sanitizedText({ max: 100 }))
       .min(1)
@@ -184,29 +168,7 @@ export const siigoCustomerSchema = z
         message: "Person customers must emit [first names, last names]",
       });
     }
-    const type = identificationTypeBySiigoCode(customer.id_type);
-    if (!type) return; // already reported on id_type
-    if (type.key !== "NIT") {
-      // The DIAN check digit only exists for a NIT; Siigo must not receive one on a cédula.
-      if (customer.check_digit !== undefined) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: `check_digit only applies to a NIT (id_type ${customer.id_type})` });
-      }
-    }
-    // A number the base regex already refused is reported once, not twice.
-    if (/^[A-Za-z0-9]+$/.test(customer.identification) && !type.pattern.test(customer.identification)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["identification"],
-        message: `identification does not match the format of id_type ${customer.id_type}`,
-      });
-      return;
-    }
-    if (type.key !== "NIT" || !type.pattern.test(customer.identification)) return;
-    if (customer.check_digit === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit is required for a NIT" });
-    } else if (/^\d$/.test(customer.check_digit) && customer.check_digit !== computeNitCheckDigit(customer.identification)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit does not match the NIT" });
-    }
+    refineIdentification(customer, ctx);
   });
 
 /**
@@ -325,7 +287,7 @@ export const CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true;
 export const siigoInvoicePayloadSchema = z.object({
   document: siigoDocumentTypeSchema,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
-  customer: siigoCustomerSchema,
+  customer: invoiceCustomerSchema(siigoCustomerSchema), // CE2 — full block, or the «solo referencia» one (customerRef.ts)
   seller: z.number().int().positive(),
   items: z.array(siigoInvoiceItemSchema).min(1),
   payments: z.array(siigoPaymentSchema).min(1),
@@ -454,6 +416,11 @@ export type SiigoContact = z.infer<typeof siigoContactSchema>;
 export type SiigoCustomer = z.infer<typeof siigoCustomerSchema>;
 export type SiigoInvoiceItem = z.infer<typeof siigoInvoiceItemSchema>;
 export type SiigoPayment = z.infer<typeof siigoPaymentSchema>;
+/** What the route and Siigo accept: `customer` is the full block or the CE2 reference. */
 export type SiigoInvoicePayload = z.infer<typeof siigoInvoicePayloadSchema>;
+/** CE3 — the payload with a given customer block (full, or the «solo referencia» of `customerRef.ts`). */
+export type SiigoInvoicePayloadWith<C extends SiigoInvoicePayload["customer"]> = Omit<SiigoInvoicePayload, "customer"> & { customer: C };
+/** What the mapper builds from Provet by default: the full customer block (the reference only through `options.customer`). */
+export type SiigoFullInvoicePayload = SiigoInvoicePayloadWith<SiigoCustomer>;
 export type SiigoInvoiceResponse = z.infer<typeof siigoInvoiceResponseSchema>;
 export type SiigoError = z.infer<typeof siigoErrorSchema>;

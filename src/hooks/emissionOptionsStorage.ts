@@ -1,5 +1,4 @@
 import { parseCatalogMapping, parsePaymentTypesCache, catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapping";
-import { environmentModeSchema, type EnvironmentMode } from "@/mappers/credentials";
 import { parseCachedMode, type CachedModeRead } from "@/mappers/emissionModeState";
 import type { SiigoDocumentTypeCatalogEntry, SiigoPaymentType, SiigoProduct, SiigoSeller } from "@/schemas/siigo";
 import {
@@ -212,13 +211,4 @@ export async function pollMapping(current: Pick<CatalogMapping, "version">): Pro
  * Server is the source of truth for the emission mode (sandbox/production) — never contains secrets.
  * Returns null when the request failed; the caller must NOT read that as a confirmed sandbox.
  */
-export async function fetchServerMode(): Promise<EnvironmentMode | null> {
-  try {
-    // `no-store`: el modo se relee para enterarse de un cambio; una copia del navegador lo taparía.
-    const { ok, data } = await apiRequest<{ mode?: unknown }>("/api/emission-mode", { cache: "no-store" });
-    if (!ok) return null;
-    return environmentModeSchema.parse(data?.mode);
-  } catch {
-    return null;
-  }
-}
+export { fetchServerMode } from "./serverModeRead";

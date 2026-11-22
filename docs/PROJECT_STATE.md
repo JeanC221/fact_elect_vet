@@ -2322,7 +2322,170 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Aprobación (2026-11-22):** Jean aprobó los textos del cajón; `ayuda.ts` `facturar` ⇒ `aprobado`, `ayuda.test.ts` sin pendientes. **Para Jean:** (1) ~~«sí» a los textos~~ hecho. (2) Aprobar el cambio de nombre del botón en `GUIA_CREDITO.md`. (3) Primera factura real: ver en Siigo Nube a qué correo llegó (lista de activación CF0).
 - **Plan CF completo:** CF0–CF8 ✅.
 
+### Resolved — Plan CE
+
+Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la factura manda solo el documento; opción B de dirección del Plan CF), **aprobado por Jean el 2026-11-22** con los defaults de §10 (bandera `CUSTOMER_ID_ONLY_ENABLED` apagada por defecto, existente sin correo en Siigo sin cambio, historial con los datos de Siigo, documentación de Siigo como base y la primera factura real como medición). Tareas CE0…CE8 en §6, estado en §11. Toca el cuerpo de la factura, su Zod y la regla D22: solo en lo que §6 asigna.
+
+#### CE0 ✅ (2026-11-22)
+- **Qué:** plan aprobado y registrado: `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (§11 con CE0 ✅), prefijo `CE` en `.claude/skills/subtarea/SKILL.md` (descripción, argumento, fila del plan, orden y modelo, reglas y guard). Solo documentación: sin código ni tests; los gates no cambian.
+- **Pendiente de Jean:** CE8 (encender la bandera en Vercel y emitir una factura real supervisada con el contador a un cliente que ya existe; revisar en Siigo Nube a qué correo llegó).
+- **Siguiente:** `/clear` y `/subtarea CE1` (Sonnet): auditoría sin código de los lectores de `payload.customer.*` y del `formSnapshot`.
+
+#### CE1 ✅ (2026-11-22)
+- **Qué:** auditoría **sin código**, registrada en el plan §0.1. Lectores de `payload.customer.*`: solo `route.ts:864-865` y `invoiceHistory.ts:256` (`identification`, `id_type`, ambos conservados por la variante); ningún lector usa `name`, dirección, ciudad ni responsabilidad fiscal; claims, reconciliador y notas crédito no leen `customer`. El `formSnapshot` es el formulario del cajón (no se deriva del cuerpo); su esquema guardado exige `name`, `email`, `paymentMethod`, `paidAmount` y deja `address`/`cityKey`/`fiscalResponsibility`/`phone` opcionales.
+- **Decisión (P-CE3):** en la variante el cajón rellena `name` y `email` del formulario con los de Siigo; el historial muestra eso. Sin cambio de esquema ni DDL. Sin nombre de Siigo ⇒ no hay variante.
+- **Gates:** no aplican (solo documentación; ningún archivo de `src/` tocado). `wc -l`: sin cambios en `src/`.
+- **Siguiente:** `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
+
+#### CE2 ✅ (2026-11-22)
+- **Qué:** variante «solo referencia» del cliente en el cuerpo de `POST /v1/invoices`, detrás de la bandera `CUSTOMER_ID_ONLY_ENABLED` (apagada salvo el texto exacto `true`).
+  - `src/schemas/customerRef.ts` (nuevo, 104): `siigoCustomerRefSchema` estricto `{ id_type, identification, check_digit?, branch_office: 0, contacts: [{ email }] }` (exactamente un correo; sin correo no hay variante). Las reglas de identificación de 9.5 (`siigoIdentificationShape`, `refineIdentification`) se movieron aquí desde `siigo.ts` y las usan las dos ramas. `invoiceCustomerSchema` elige la rama por la presencia de `person_type`/`name`/`address`/`fiscal_responsibilities`. No es `z.union`, para que los errores de la rama completa conserven su ruta (`customer.address`, …). `isCustomerRef`.
+  - `siigo.ts`: `payload.customer` = completo o referencia. La unión vive en el esquema del payload, no en `invoiceRequestSchema`, porque `siigoApi.ts` vuelve a validar con él antes del POST. `invoiceRequest.ts` no cambia. Tipo nuevo `SiigoFullInvoicePayload`, lo que arma el mapper. `provetToSiigo.ts`, `consultationQueue.ts` y `src/mocks/siigo.ts` solo cambian el nombre del tipo (Δ 0).
+  - `src/services/idOnlyFlag.ts` (nuevo, 24): `customerIdOnlyEnabled()` y el 400 `customer_id_only_disabled`.
+  - `invoices/route.ts`: con la bandera apagada, una referencia es 400 antes de leer nada (0 claim, 0 Provet, 0 POST). `auditEvent.ts`: el código cuenta como `blocked` (Δ 0).
+  - `GET /api/emission-mode` devuelve `customerIdOnly` (el 503 no la lleva). README y `.env.example` documentan la variable.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: con la bandera apagada (default) no cambia nada. Encendida, un rechazo de Siigo es 4xx sin crear nada y se apaga la bandera; el tercero facturado es el mismo de hoy (H2).
+- **Tests (RED confirmado):**
+  - `customerRef.test.ts` (12).
+  - `idOnlyFlag.test.ts` (9).
+  - `invoices/route.test.ts` CE2 (9): bandera apagada en 5 valores ⇒ 400 sin claim ni POST, auditoría `blocked`; completo intacto; encendida ⇒ 200 con la referencia tal cual; cuerpo a medias o sin correo ⇒ `invalid_payload`.
+  - `emission-mode/route.test.ts` (+6; 3 aserciones ampliadas con `customerIdOnly: false`).
+  - Golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 3 nits.
+  - Corregidos: texto neutro para ventas de mostrador; despacho por los campos de la rama completa, para que un cuerpo sin `person_type` nombre ese campo.
+  - Queda para CE3/CE4: consumidor final siempre con el cuerpo completo; lo decide el cliente.
+- **Gates:** `tsc` ✔, `vitest` 334 archivos / 7274 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** `siigo.ts` 458 → 423, `route.ts` 1139 → 1145 (solo la comprobación), `emission-mode/route.ts` 148 → 151 (`src/app` fuera de la regla de 150), `provetToSiigo.ts` 466 → 466, `consultationQueue.ts` 599 → 599, `auditEvent.ts` 829 → 829. `emissionEligibility.ts` (150) y `errorTranslator.ts` (654) no se tocaron.
+- **Siguiente:** `/clear` y `/subtarea CE3` (**Opus**, `/code-review high`) o CE6 (Sonnet).
+
+#### CE3 ✅ (2026-11-22)
+- **Qué:** el cuerpo que arma el cliente lleva la referencia cuando aplica; en cualquier otro caso es el de hoy, byte a byte.
+  - `src/mappers/customerRef.ts` (nuevo, 74), puro:
+    - `customerRefSource`: la regla única que CE4/CE5 deben reutilizar, sin copiarla. Exige bandera encendida, Siigo `found` con nombre (≤ 100, el límite del `formSnapshot` guardado) y un correo válido (el primero válido), y que no sea consumidor final. Si no se cumple, `null`: cuerpo completo.
+    - `buildCustomerRef`: `id_type`, `identification` y `check_digit` (solo NIT) con las mismas funciones del bloque completo (`mapIdentificationType`, `splitNitCheckDigit`), más `branch_office: 0` y el único contacto.
+    - `idOnlySnapshot` (P-CE3): el historial guarda el nombre y el correo de Siigo, sin dirección, ciudad, responsabilidad ni nombres/apellidos tecleados.
+  - `provetToSiigo.ts` y `consultationQueue.ts`: opción genérica `customer?` en `ProvetToSiigoOptions`; si no se pasa, se usa `buildSiigoCustomer` como hoy. Hacía falta porque el bloque completo **lanza** si falta dirección, ciudad o nombre: la variante no puede ser «armar completo y reemplazar». `siigo.ts`: tipo `SiigoInvoicePayloadWith<C>`.
+  - `invoiceEmissionClient.ts`: `submitEmission(…, { customerRef })`. Sin él (camino directo y cajón hasta CE5) nada cambia. El hook y el cajón **aún no lo pasan**: eso lo conecta CE5.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: con la bandera apagada, o con un cliente nuevo, sin confirmar, sin correo, sin nombre o consumidor final, el cuerpo es el de hoy (test byte a byte). El tercero facturado no cambia (H2).
+- **Tests (RED confirmado):**
+  - `customerRef.test.ts` (17).
+  - `invoiceEmissionClient.test.ts` (+9):
+    - variante exacta y validada por `siigoInvoicePayloadSchema`;
+    - se arma sin dirección, ciudad ni nombres;
+    - en producción `mail.send: true` por el contacto;
+    - 5 estados con el cuerpo de hoy byte a byte;
+    - sin variante, una dirección vacía sigue frenando antes de enviar.
+  - Golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 6 hallazgos.
+  - Corregidos (3): nombre de Siigo > 100 ⇒ 400 del historial (ahora cae al cuerpo completo), comentario huérfano en `siigo.ts`, teléfono del snapshot documentado como solo visualización.
+  - Para CE4/CE5 (3): la regla de «existente» del cajón debe ser `customerRefSource` (un correo malformado hoy cuenta como existente en `drawerCustomerView`); `useSiigoCustomer` no expone el documento consultado; el cast `as C` del genérico.
+- **Gates:** `tsc` ✔, `vitest` 335 archivos / 7300 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:**
+  - Bajan: `provetToSiigo.ts` 466 → 463.
+  - Sin cambio: `consultationQueue.ts` 599, `emissionEligibility.ts` 150, `errorTranslator.ts` 654.
+  - Suben: `siigo.ts` 423 → 425 (bajo los 458 de referencia del plan), `invoiceEmissionClient.ts` 130 → 136.
+- **Siguiente:** CE6 (Sonnet) si no está hecha, luego `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
+
+#### CE6 ✅ (2026-11-22)
+- **Qué:** mensajes humanos cuando Siigo rechaza el cliente o el servidor rechaza la variante (solo texto; sin lógica de emisión).
+  - `invalid_reference` y `parameter_inactive`: el texto nombra al cliente («debe existir y estar activo en Siigo Nube»), pide recargar la cola y volver a emitir; `quickAction` pasa de `none` a `reload`. El texto de catálogos (Ajustes) se conserva como segunda lectura, porque estos códigos también los usa el catálogo y la nota crédito.
+  - `customer_id_only_disabled` (400 del servidor con la bandera apagada, CE2): se muestra el texto del servidor («recargue; el panel enviará los datos completos»), nunca «verifique los datos».
+  - No se inventó el código con el que Siigo rechaza un tercero inexistente: no está medido (clase A′). Los dos códigos de arriba son los documentados para referencia inexistente o inactiva; lo confirma CE8.
+- **Evidence gate:** no hay guard nuevo; solo texto y acción de UI. Blast radius: un texto más largo y un botón «recargar»; no bloquea ni habilita emisiones.
+- **Tests (RED confirmado):** `errorTranslator.test.ts` +2 (cliente en `invalid_reference`/`parameter_inactive`; `customer_id_only_disabled` con texto del servidor).
+- **Gates:** `tsc` ✔, `vitest` 335 archivos / 7302 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** `errorTranslator.ts` 654 → 653.
+- **Siguiente:** `/clear` y `/subtarea CE4` (**Opus**, `/code-review high`).
+
+#### CE4 ✅ (2026-11-22)
+- **Qué:** la regla del botón (`emissionBlockers`) deja de pedir lo que la variante no envía.
+  - `src/mappers/idOnlyEligibility.ts` (nuevo, 28), puro: `formErrors` movido aquí sin cambios (reexportado desde `emissionEligibility.ts`, los importadores no cambian). `eligibilityErrors(values, customerRef?)`: sin variante, `formErrors` de hoy. Con variante (`customerRefSource`, la misma regla de CE3, sin copiarla), valida el formulario que se guarda (`idOnlySnapshot`: nombre y correo de Siigo) y descarta `firstName`, `lastName`, `address`, `cityKey` y `fiscalResponsibility`. Quedan off D18, D20 y D22. Siguen activos D19 (documento), D21 (teléfono, que el snapshot guarda), D23 y D24.
+  - `emissionEligibility.ts`: `EmissionInput.customerRef?: CustomerRefInput` (el mismo objeto que recibe `submitEmission`). `DirectContext` lo excluye: el camino directo no envía la variante, así que el botón directo no puede divergir del envío. Nadie lo pasa todavía: lo conecta CE5.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: sin `customerRef`, con la bandera apagada, o con un cliente nuevo, sin confirmar, sin correo, sin nombre o consumidor final, los bloqueos son los de hoy (test de igualdad). Con la variante, el botón se habilita solo cuando `submitEmission` arma la referencia (test de acuerdo botón ↔ envío).
+- **Tests (RED confirmado, 4/17 con stub):** `idOnlyEligibility.test.ts` (17).
+  - Reexportación idéntica.
+  - Existente + dirección, ciudad y nombres vacíos ⇒ sin D18/D20/D22.
+  - Nuevo + dirección vacía ⇒ D22.
+  - 6 estados sin variante ⇒ bloqueos idénticos a hoy.
+  - Consumidor final.
+  - D19, D21, D23, D24, D16 y D17 siguen.
+  - Sin bloqueos ⇒ `submitEmission` envía la referencia exacta.
+  - `emissionEligibility.test.ts`, golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 3 hallazgos, todos para CE5 (fuera de los archivos de CE4):
+  - `useSiigoCustomer` no expone el documento consultado: tras ✎, un `found` viejo habilitaría la variante con otro documento. CE5 debe pasar `customerRef` solo si coincide con `values.identificationNumber`.
+  - `QuickEditDrawer.tsx:44` muestra los errores de campo con `formErrors`: CE5 debe usar `eligibilityErrors` para que los campos y el botón coincidan.
+  - Un teléfono inválido sigue dando D21: CE5 debe dejarlo visible (`drawerCustomerView` ya muestra los campos marcados).
+- **Gates:** `tsc` ✔, `vitest` 336 archivos / 7319 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:**
+  - Bajan: `emissionEligibility.ts` 150 → 149.
+  - Sin cambio: `provetToSiigo.ts` 463, `consultationQueue.ts` 599, `errorTranslator.ts` 653.
+  - Nuevo: `idOnlyEligibility.ts` 28.
+- **Siguiente:** `/clear` y `/subtarea CE5` (Sonnet + `frontend-stack`), con los 3 puntos de arriba.
+
+#### CE5 ✅ (2026-11-22)
+- **Qué:** el cajón activa la variante «solo documento» (CE2–CE4 ya existían; nadie la pasaba).
+  - **Bandera:** `src/hooks/serverModeRead.ts` (nuevo, 31): una sola lectura de `GET /api/emission-mode` (`mode` + `customerIdOnly`). Solo el booleano `true` la enciende. `useEmissionOptions` guarda esa lectura y expone `customerIdOnly`; refresco: el de `emissionModeSync.ts` (aviso al guardar, volver a la pestaña, sondeo de 60 s). `nextServerRead`: una relectura fallida conserva la última confirmada; sin lectura previa, apagada. El chip de la barra no cambia (`fetchServerMode` sigue igual, ahora en el archivo nuevo y reexportado).
+  - **Hallazgo 1 del code-review de CE4 (documento viejo):** `useSiigoCustomer` guarda cada respuesta con su documento (`settledCustomerState`): una respuesta de otro documento (tras ✎, antes de que corra el efecto) se ve como «consultando», nunca habilita la variante.
+  - **Hallazgos 2 y 3:** `useDrawerCustomer` calcula `customerRef = { enabled, siigo }` y los errores con `eligibilityErrors(values, customerRef)`; el cajón usa esos errores para campos **y** botón (`emissionBlockers` recibe el mismo `customerRef`), así coinciden. Un teléfono inválido sigue dando D21 y su campo sigue visible.
+  - **Envío:** el cajón pasa `customerRef` a `onSubmit` → `submitInvoice` → `submitEmission`; el reenvío F.8 («Emitir de todos modos») lo conserva en `externalMatch`, para armar el mismo cuerpo. Camino directo: sin cambio.
+  - **Vista:** `drawerCustomerView` gana `idOnly` (solo con Siigo `found`, no consumidor final); `DrawerCustomerBlock` muestra la nota «Siigo ya tiene a este cliente: la factura se envía solo con su documento…». Estados nuevo, sin confirmar, sin correo en Siigo (P-CE2) y consumidor final: idénticos a hoy.
+- **Evidence gate:** sin guard nuevo; usa `customerRefSource` (CE3), la única regla. Blast radius: bandera apagada o desconocida ⇒ cajón y cuerpo de hoy. Si la pantalla y el servidor discreparan, el servidor sigue rechazando la variante con la bandera apagada (`customer_id_only_disabled`, CE2/CE6) y el panel dice «recargue».
+- **Tests (RED confirmado, 13 fallos sin la implementación):** `QuickEditDrawer.soloDocumento.test.ts` (10: bandera encendida/apagada, nuevo, sin correo, sin confirmar, consumidor final, D21, `customerRef` llega a `onSubmit`), `siigoCustomerLookup.test.ts` +4, `emissionOptionsStorage.test.ts` +2, `emissionModeSync.test.ts` +3 (y el chequeo de `no-store` apunta al archivo nuevo), `drawerCustomerView.test.ts` +2. Golden de contado, `emissionEligibility.test.ts`, `QuickEditDrawer.test.ts` y el snapshot del payload sin editar y verdes.
+- **Gates:** `tsc` ✔, `vitest` 337 archivos / 7340 ✔ (236 skipped), `next build` ✔. Playwright: es CE7.
+- **`wc -l` (antes → después):** `useEmissionOptions.ts` 213 → 212, `emissionOptionsStorage.ts` 224 → 214, `useInvoiceEmission.ts` 110 → 110, `QuickEditDrawer.tsx` 142 → 143, `invoiceEmissionClient.ts` 136 → 137, `useDrawerCustomer.ts` 40 → 50, `drawerCustomerView.ts` 96 → 102, `DrawerCustomerBlock.tsx` 99 → 102. Los archivos sobre 150 no crecen.
+- **Para Jean:** nada nuevo. La bandera sigue apagada en Vercel hasta CE8.
+- **Siguiente:** `/clear` y `/subtarea CE7` (Sonnet + `run`).
+
+#### CE7 ✅ (2026-11-22)
+- **Qué:** prueba en navegador (Playwright, Chromium real) del cajón con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida y apagada, y texto de ayuda nuevo. Entorno de `docs/ui/captura/README.md`: Postgres 16 local con datos ficticios, `next start -p 3100`, y `/api/emission-mode`, `/api/siigo-customer`, `/api/catalogs`, `/api/consultations` e `/api/invoices` interceptados en el navegador (no toca producción ni sandbox). Script en el scratchpad de la sesión, fuera de git.
+- **Resultado (8 escenarios × bandera, 0 `pageerror`):**
+  - **Encendida:** existente con correo en Siigo (mismo nombre u otro) ⇒ nota «solo con su documento», **ningún campo**, y el `POST /api/invoices` lleva `customer = { id_type, identification, branch_office: 0, contacts: [{ email de Siigo }] }`. Existente **con dirección vacía en Provet** ⇒ botón activo y la misma variante (CE4). Existente sin correo en Siigo ⇒ campos y cuerpo completo (P-CE2). Nuevo ⇒ «Crear cliente y emitir», campos de hoy y cuerpo completo; con dirección vacía el botón queda apagado (D22). Sin confirmar (Siigo 503) ⇒ campos de hoy, cuerpo completo. Consumidor final ⇒ cuerpo completo con `222222222222`.
+  - **Apagada:** ninguna nota, cuerpo completo en todos los estados. Existente con dirección vacía ⇒ botón apagado y el campo **Dirección** a la vista (opción A, como antes de CE).
+- **Hallazgo de entorno:** el catálogo interceptado debe traer `version` y `syncedAt` (`serverCatalogSchema`); sin ellos el panel bloquea con «catálogo de Siigo sin confirmar». No es un fallo de la app.
+- **Textos:** término nuevo `solo-documento` («Solo con su documento») en `src/content/ayuda.ts`, `estado: "aprobado"` (Jean lo aprobó el 2026-11-22; nació `porRevisar`), citado en `terminos` de `facturar`; texto completo y detalle para el personal en `docs/ayuda/TEXTOS.md` («POR REVISAR · Solo con su documento»). La pantalla `facturar` (aprobada) no cambia de texto ni de estado.
+- **Tests (RED confirmado, 2 fallos sin `ayuda.ts`):** `ayuda.test.ts`: pendientes = `["termino:solo-documento"]`; el término no sale en `terminosVisibles(facturar)` y lo aprobado sí.
+- **Evidence gate:** no hay guard; solo prueba y texto.
+- **Gates:** `tsc` ✔, `vitest` 337 archivos / 7341 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** sin cambios en `src/services`, `src/mappers` ni `src/components`; `ayuda.ts` 451 → 453 (`src/content` fuera de la regla).
+- **Para Jean:** (1) ~~«sí» al texto `solo-documento`~~ hecho. (2) CE8: encender la bandera en Vercel con el contador y emitir **una** factura a un cliente que ya existe en Siigo y tiene correo (§7 del plan); la prueba de hoy no mide que Siigo acepte el cuerpo reducido.
+- **Siguiente:** CE8 (Jean). Plan CE: CE0–CE7 ✅.
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE7 ✅ (2026-11-22)
+- Probado en Chromium real, con la bandera encendida y apagada, el cajón en los estados de §2: encendida, el existente con correo no pide nada y envía solo su documento y el correo de Siigo (también con la dirección vacía en Provet); nuevo, sin confirmar, sin correo y consumidor final siguen como hoy; apagada, el cajón es el de hoy. Texto de ayuda «Solo con su documento» aprobado por Jean el 2026-11-22. Gates: `tsc` ✔, `vitest` 7341 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: **CE8 (Jean)**: encender la bandera en Vercel y emitir una factura real supervisada.
+### Plan CE (cliente existente, solo documento): CE5 ✅ (2026-11-22)
+- El cajón ya usa la variante: con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida y un cliente que Siigo tiene con nombre y correo, no pide dirección, ciudad ni nombre, lo dice en una nota y emite con solo el documento (el reenvío F.8 también). Bandera apagada o desconocida: el cajón de hoy. Gates: `tsc` ✔, `vitest` 7340 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE7` (Sonnet).
+### Plan CE (cliente existente, solo documento): CE4 ✅ (2026-11-22)
+- Con la variante activa para el cliente, el botón ya no pide nombre, dirección, ciudad ni responsabilidad fiscal (`src/mappers/idOnlyEligibility.ts`). En todo otro estado, los bloqueos son los de hoy. El cajón todavía no la pasa: lo hace CE5. Gates: `tsc` ✔, `vitest` 7319 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE5` (Sonnet).
+### Plan CE (cliente existente, solo documento): CE6 ✅ (2026-11-22)
+- Si Siigo rechaza el cliente (inexistente o inactivo) o el servidor rechaza la variante con la bandera apagada, el panel dice qué pasó, nombra Siigo Nube y ofrece recargar. Solo textos. Gates: `tsc` ✔, `vitest` 7302 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE4` (**Opus**).
+
+### Plan CE (cliente existente, solo documento): CE3 ✅ (2026-11-22)
+- Con la bandera encendida y un cliente que Siigo tiene con nombre y correo, el cuerpo que arma el cliente lleva solo la referencia (`src/mappers/customerRef.ts`); en todo otro caso es el de hoy, byte a byte. El cajón todavía no la activa (CE5). Gates: `tsc` ✔, `vitest` 7300 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE6` (Sonnet) y luego `/subtarea CE4` (**Opus**).
+
+### Plan CE (cliente existente, solo documento): CE2 ✅ (2026-11-22)
+- El servidor acepta el cliente «solo referencia» (documento + el correo de Siigo) solo con `CUSTOMER_ID_ONLY_ENABLED=true`; apagada (default) responde 400 antes de leer nada. `GET /api/emission-mode` expone `customerIdOnly`. El cuerpo completo no cambia (golden verde sin editar). Gates: `tsc` ✔, `vitest` 7274 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE3` (**Opus**) o CE6 (Sonnet).
+
+### Plan CE (cliente existente, solo documento): CE1 ✅ (2026-11-22)
+- Auditoría sin código (plan §0.1): ningún lector del cuerpo necesita nombre/dirección/ciudad/responsabilidad; el historial guarda el formulario (con `name` y `email` de Siigo en la variante). Solo documentación. Detalle en `### Resolved — Plan CE`. Siguiente: `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
+
+### Cajón: la insignia «nombre distinto» abre su globo de ayuda (2026-11-22)
+- `DrawerCustomerBlock.tsx` muestra el «?» (`AyudaGlobo term="nombre-distinto"`, texto aprobado) junto a la insignia solo cuando la diferencia incluye el **nombre** (no con «correo distinto», existente ni nuevo). 99 líneas. Refresco: ninguno nuevo (texto estático).
+- **Bug encontrado al probarlo en el navegador:** `AyudaGlobo` escuchaba Esc en `document` (captura) y el cajón (`useDialogBehavior`) también, registrado antes: el primer Esc cerraba el cajón entero. Primer uso del globo dentro de un cajón. Arreglo: el globo escucha en `window` (captura, corre antes). Test jsdom nuevo `AyudaGlobo.esc.test.ts` (RED confirmado): el primer Esc cierra solo el globo, el segundo cierra el cajón. Playwright (Chromium real): globo abre, Esc lo cierra y el cajón sigue abierto.
+- Gates: `tsc` ✔, `vitest` 332 archivos / 7237 ✔, `next build` ✔. La emisión no cambia.
+
 ### Ayuda: «Cliente existente · nombre distinto» (2026-11-22)
 - A pedido de Jean: término de glosario `nombre-distinto` en `src/content/ayuda.ts` (`estado: "aprobado"`), citado en `terminos` de la pantalla `facturar`; detalle para explicar al personal en `docs/ayuda/TEXTOS.md` (qué significa, qué pasa si se emite, qué hacer antes, dónde se corrige cada dato, cuándo sale). `ayuda.test.ts` espera `["termino:nombre-distinto"]` como pendiente. No está enlazado a la insignia de la pantalla (cambio de UI aparte). Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. **Aprobado por Jean el 2026-11-22** (`estado: "aprobado"`, `ayuda.test.ts` sin pendientes).
 

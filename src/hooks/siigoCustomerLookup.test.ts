@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { forgetCustomer, readSiigoCustomer, type SiigoCustomerCache } from "./siigoCustomerLookup";
+import { customerKey, forgetCustomer, readSiigoCustomer, settledCustomerState, type SiigoCustomerCache } from "./siigoCustomerLookup";
 
 const found = { ok: true, data: { status: "found", name: "Ana", emails: ["a@x.co"] } };
 
@@ -43,5 +43,22 @@ describe("readSiigoCustomer", () => {
     expect(cache.size).toBe(1);
     expect(await readSiigoCustomer("2", true, cache, vi.fn().mockResolvedValue({ ok: false, data: { error: { code: "invalid_document" } } }))).toEqual({ status: "idle" });
     expect(cache.size).toBe(1);
+  });
+});
+
+describe("settledCustomerState (CE5)", () => {
+  const held = { key: "D:123", value: { status: "found" as const, name: "Ana", emails: ["a@x.co"] } };
+  it("la respuesta de ese documento se usa tal cual", () => {
+    expect(settledCustomerState(held, "D:123")).toEqual(held.value);
+  });
+  it("una respuesta de otro documento nunca se usa (tras ✎): consultando", () => {
+    expect(settledCustomerState(held, "D:999")).toEqual({ status: "loading" });
+  });
+  it("sin documento: idle", () => {
+    expect(settledCustomerState(held, null)).toEqual({ status: "idle" });
+    expect(settledCustomerState({ key: null, value: { status: "idle" } }, null)).toEqual({ status: "idle" });
+  });
+  it("el tipo de documento cuenta: NIT y CC con el mismo número no se confunden", () => {
+    expect(settledCustomerState({ ...held, key: customerKey("123", true) }, customerKey("123", false))).toEqual({ status: "loading" });
   });
 });

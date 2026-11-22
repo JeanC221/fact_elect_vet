@@ -6,6 +6,19 @@ export type SiigoCustomerRequest = (identification: string, isNit: boolean) => P
 
 export const customerKey = (identification: string, isNit: boolean) => `${isNit ? "N" : "D"}:${identification.trim()}`;
 
+/** A Siigo answer tagged with the document it was read for (`customerKey`; `null` = no document was asked about). */
+export interface HeldCustomer { key: string | null; value: SiigoCustomerState }
+
+/**
+ * Plan CE · CE5 — the state the drawer may use NOW. An answer held for another document (✎ just changed it, the effect
+ * has not run yet) is never shown nor used: a stale `found` must not enable the «solo documento» body for a different
+ * document. No document ⇒ `idle`; a document with no answer for it yet ⇒ `loading`.
+ */
+export function settledCustomerState(held: HeldCustomer, key: string | null): SiigoCustomerState {
+  if (held.key === key) return held.value;
+  return key === null ? { status: "idle" } : { status: "loading" };
+}
+
 const parseRead = (data: unknown): SiigoCustomerState | null => {
   const d = data as { status?: unknown; name?: unknown; emails?: unknown } | null;
   if (d?.status === "not_found") return { status: "not_found" };

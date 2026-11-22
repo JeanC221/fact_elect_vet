@@ -3629,6 +3629,86 @@ describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => 
 });
 
 /**
+ * Plan CE · CE2 (§3, P-CE1) — the «solo referencia» customer is behind
+ * `CUSTOMER_ID_ONLY_ENABLED`, off by default: with the switch off the route
+ * answers 400 before anything is read or held; on, it emits as any body.
+ */
+describe("POST /api/invoices — CE2: the reference-only customer behind its switch", () => {
+  const stamped = { id: "INV-CE2", number: 9301, cufe: "CUFE-CE2", status: "Accepted" as const, observations: undefined };
+  const ref = { id_type: "13", identification: validPayload.customer.identification, branch_office: 0, contacts: [{ email: "carlos@example.com" }] };
+  const refBody = { ...validBody, payload: { ...validPayload, customer: ref } };
+  const switchBefore = process.env.CUSTOMER_ID_ONLY_ENABLED;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.CUSTOMER_ID_ONLY_ENABLED;
+    else process.env.CUSTOMER_ID_ONLY_ENABLED = switchBefore;
+  });
+
+  it.each([undefined, "", "false", "1", "TRUE"])("switch %j → 400 customer_id_only_disabled before anything is read; no claim, no POST", async (value) => {
+    if (value === undefined) delete process.env.CUSTOMER_ID_ONLY_ENABLED;
+    else process.env.CUSTOMER_ID_ONLY_ENABLED = value;
+    const res = await POST(makeRequest(refBody));
+    const json = await res.json();
+    expect(res.status).toBe(400);
+    expect(json.error.code).toBe("customer_id_only_disabled");
+    expect(json.error.message).toContain("No se envió nada a Siigo");
+    expect(claims.size).toBe(0);
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(getProvetAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 400, code: "customer_id_only_disabled" })]);
+  });
+
+  it("switch off → the full customer is not affected: 200, same body to Siigo", async () => {
+    delete process.env.CUSTOMER_ID_ONLY_ENABLED;
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(submitInvoice).mock.calls[0][0].customer).toEqual(validPayload.customer);
+  });
+
+  it("switch on → the reference body reaches Siigo as sent (no customer field added) and the claim is emitted", async () => {
+    process.env.CUSTOMER_ID_ONLY_ENABLED = "true";
+    const res = await POST(makeRequest(refBody));
+    expect(res.status).toBe(200);
+    expect(claims.get(DOCUMENT_KEY)?.status).toBe("emitted");
+    expect(vi.mocked(submitInvoice).mock.calls[0][0].customer).toEqual(ref);
+  });
+
+  it("switch on → a half body (name without address) is still a 400 invalid_payload before any claim", async () => {
+    process.env.CUSTOMER_ID_ONLY_ENABLED = "true";
+    const res = await POST(makeRequest({ ...refBody, payload: { ...refBody.payload, customer: { ...ref, name: ["CARLOS", "CONSUEGRA"] } } }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
+    expect(claims.size).toBe(0);
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("switch on → a reference without the Siigo email is a 400 invalid_payload (no variant without email, P-CE2)", async () => {
+    process.env.CUSTOMER_ID_ONLY_ENABLED = "true";
+    const { contacts, ...noEmail } = ref;
+    void contacts;
+    const res = await POST(makeRequest({ ...refBody, payload: { ...refBody.payload, customer: noEmail } }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+});
+
+/**
  * P4/A2 T6 (plan §3.3) — the server decides the payment mode: the payload,
  * built in the browser from a mapping cached up to 60 s (V-1), must match the
  * mode saved in `catalog_mapping`, before the claim and before Siigo.

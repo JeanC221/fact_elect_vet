@@ -174,3 +174,18 @@ describe("drawerCustomerView (CF7) — teléfono", () => {
     }
   });
 });
+
+describe("CE5 · idOnly", () => {
+  it("solo un cliente existente (found) y no consumidor final puede ser «solo documento»", () => {
+    expect(drawerCustomerView(input(found(), { idOnly: true })).idOnly).toBe(true);
+    expect(drawerCustomerView(input(found())).idOnly).toBe(false);
+    expect(drawerCustomerView(input({ status: "not_found" }, { idOnly: true })).idOnly).toBe(false);
+    expect(drawerCustomerView(input({ status: "unavailable" }, { idOnly: true })).idOnly).toBe(false);
+    expect(drawerCustomerView(input(found(), { idOnly: true, selector: "FinalConsumer" })).idOnly).toBe(false);
+  });
+  it("sin errores de lo que no se envía, el bloque no muestra campos aunque falten", () => {
+    const form = { ...PROVET, address: "", cityKey: undefined, fiscalResponsibility: undefined };
+    const v = drawerCustomerView(input(found(), { form, idOnly: true, errors: {} }));
+    expect(v.visibleFields).toEqual([]);
+  });
+});

@@ -4,6 +4,7 @@ import type { UnmappedItem } from "@/mappers/provetToSiigo";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
 import type { QueueStateStatus, QueueStateWire } from "@/mappers/queueStateWire";
+import type { CustomerRefInput } from "@/mappers/customerRef";
 import type { QuickAction } from "@/services/errorTranslator";
 
 /** Props of `QuickEditDrawer` (moved out of the component by Plan CF · CF7 to keep it under 150 lines). */
@@ -27,7 +28,10 @@ export interface QuickEditDrawerProps {
   paymentMode?: InvoicePaymentMode;
   /** Emission-mode gate. Blocks the button when the mode could not be confirmed. */
   gate: EmissionGate; isRetryingMode?: boolean; onRetryMode?: () => void;
-  onClose: () => void; onSubmit: (values: QuickEditFormValues) => void;
+  onClose: () => void; /** CE5: `customerRef` is what the button was enabled with; `submitEmission` must build the same body (`null` = the full one). */
+  onSubmit: (values: QuickEditFormValues, customerRef?: CustomerRefInput | null) => void;
+  /** Plan CE · CE5 — `CUSTOMER_ID_ONLY_ENABLED` as the server last confirmed it (`useEmissionOptions`); off when unknown. */
+  customerIdOnly?: boolean;
   /** M.4 — this consultation's last emission ended without a known outcome: the button stays off until the queue confirms. */
   emissionBlocked?: boolean;
   /** Soft edit lock (T5). Advisory: only drives a notice, never `canSubmit`. */

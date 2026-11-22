@@ -5,6 +5,7 @@ import {
   EMISSION_MODE_POLL_MS,
   announceEmissionModeChange,
   nextServerMode,
+  nextServerRead,
   subscribeEmissionModeSync,
   type ModeSyncEnv,
 } from "./emissionModeSync";
@@ -102,6 +103,24 @@ describe("quién usa el refresco del modo", () => {
     expect(src.match(/announceEmissionModeChange\(\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
   it("la lectura del modo nunca se sirve de una copia del navegador", () => {
-    expect(read("./emissionOptionsStorage.ts")).toMatch(/fetchServerMode[\s\S]{0,400}no-store/);
+    expect(read("./serverModeRead.ts")).toMatch(/fetchServerModeRead[\s\S]{0,400}no-store/);
+  });
+});
+
+describe("nextServerRead (CE5): la bandera «solo documento» sigue la misma relectura del modo", () => {
+  const on = { mode: "production" as const, customerIdOnly: true };
+  const off = { mode: "production" as const, customerIdOnly: false };
+  it("lo que el servidor confirma gana, bandera incluida", () => {
+    expect(nextServerRead(off, on)).toEqual(on);
+    expect(nextServerRead(on, off)).toEqual(off);
+  });
+  it("si la relectura falla queda la última lectura confirmada; sin lectura previa, nada (bandera apagada)", () => {
+    expect(nextServerRead(on, null)).toEqual(on);
+    expect(nextServerRead(null, null)).toBeNull();
+  });
+  it("useEmissionOptions la lee de la misma relectura del modo y la expone", () => {
+    const src = read("./useEmissionOptions.ts");
+    expect(src).toContain("nextServerRead");
+    expect(src).toContain("customerIdOnly: read?.customerIdOnly ?? false");
   });
 });

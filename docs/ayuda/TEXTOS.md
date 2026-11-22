@@ -359,3 +359,22 @@ Documento equivocado: en Provet, o con el lápiz ✎ solo para esta factura.
 *Cuándo sale el aviso.* Sale cuando el nombre es de verdad distinto (posible documento equivocado). No sale cuando solo cambia un
 segundo nombre, una tilde, el orden, un apodo entre paréntesis o un error de una o dos letras. En la medición con datos reales
 (2026-11-22) salió en 11 de 423 clientes que ya existen en Siigo (2,6 %).
+
+---
+
+# APROBADO · «Solo con su documento» (Plan CE · CE7) — «sí» de Jean, 2026-11-22 ⚑
+
+Glosario en `src/content/ayuda.ts` (`solo-documento`, `estado: "aprobado"`);
+la pantalla `facturar` lo cita en `terminos`. Solo sale en pantalla con la bandera `CUSTOMER_ID_ONLY_ENABLED` encendida (CE8).
+
+**Globo (máx. 2 frases):** «Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.»
+
+**Detalle para explicarle al personal** (guía; no sale en pantalla)
+
+*Qué significa.* El documento del cliente ya existe en Siigo Nube y Siigo tiene su nombre y su correo. El panel deja de pedir dirección,
+ciudad y responsabilidad fiscal: Siigo ya las tiene.
+
+*Qué pasa si emito.* La factura sale al tercero de Siigo, con el nombre de Siigo, y Siigo la envía al correo que tiene de ese cliente.
+Lo que se vea en la ficha de Provet no cambia la factura.
+
+*Cuándo no aplica.* Cliente nuevo, sin confirmar en Siigo, existente **sin correo** en Siigo y consumidor final: el panel pide los datos de siempre.
