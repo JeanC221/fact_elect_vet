@@ -2472,7 +2472,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Aprobado por Jean el 2026-11-22**, con un ajuste (P-CP5): en un cliente existente el cajón dice con claridad «La factura sale con los datos de Siigo» (entra en CP2). Elegir el ancho se decide midiendo en CP6.
 - **Siguiente:** `/subtarea CP2` y `/subtarea CP3` (no necesitan el mockup); tras su «aprobado», CP4 y CP5.
 
+#### CP2 ✅ (2026-11-22)
+- **Qué:** `DrawerCustomerBlock.tsx`: la tabla Provet ↔ «Sale en la factura» pasa a filas apiladas (etiqueta arriba, dato a todo el ancho, `min-w-0` + `break-words`), sin `<table>` ni scroll horizontal; etiqueta «Sale en la factura · dato de Siigo». Nota P-CP5 con la bandera encendida: «**La factura sale con los datos de Siigo.** Siigo ya tiene a este cliente: se envía solo su documento y Siigo usa su nombre, su correo y su dirección. Para cambiarlos, edite el cliente en Siigo Nube.»; apagada no sale (como hoy).
+- **Tests:** `DrawerCustomerBlock.test.ts` +2 (RED confirmado: estructura apilada con correo de 70 caracteres; nota P-CP5); `QuickEditDrawer.soloDocumento.test.ts` cambia la frase buscada a «La factura sale con los datos de Siigo» (misma lógica bandera on/off).
+- **Glosario:** el término `solo-documento` se renombra a «La factura sale con los datos de Siigo» en `ayuda.ts` (`ayuda.test.ts` exige que el nombre exista en pantalla). Globo y `estado: "aprobado"` sin cambios; **Jean: confirme el nombre** (y si quiere, el globo).
+- **Gates:** `tsc` 0 errores · `vitest` 337 archivos / 7343 tests verdes (16 skipped, 236 skipped tests) · `next build` OK. Emisión, snap y golden intactos.
+- **`wc -l`:** `DrawerCustomerBlock.tsx` 102 → 110 (≤ 150).
+- **Siguiente:** `/subtarea CP3` (Sonnet).
+
 ## Last Update
+### Plan CP: CP2 ✅ correo largo apilado + nota P-CP5 (2026-11-22)
+- Detalle en `### Resolved — Plan CP`. Siguiente: CP3.
+
 ### Plan CP: CP1 ✅ mockup listo (2026-11-22)
 - `docs/ui/mockups/34-cajon-pulido.html`: cliente plegable, ítems «nombre ····· valor», aviso agrupado de ítems sin producto, correo largo y anchos 480/560/640. Aprobado por Jean (ajuste P-CP5: «La factura sale con los datos de Siigo»); CP4–CP6 desbloqueadas. Solo documentación y mockup: sin gates. Siguiente: CP2 y CP3 (sin mockup). Detalle en `### Resolved — Plan CP`.
 ### Plan CP (pulido del cajón) aprobado + backlog Plan CU (2026-11-22)
