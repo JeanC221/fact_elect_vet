@@ -4,6 +4,7 @@ import type { DrawerCustomerView } from "@/mappers/drawerCustomerView";
 import { IDENTIFICATION_TYPES, identificationTypes } from "@/mappers/identificationTypes";
 import type { QuickEditFormValues } from "@/mappers/consultationQueue";
 import { Badge, type BadgeTone } from "./ui/Badge";
+import { AyudaGlobo } from "./AyudaGlobo";
 
 const TONE: Record<DrawerCustomerView["badge"]["tone"], BadgeTone> = { ok: "ok", warn: "warn", info: "info", muted: "neutral" };
 const BOX: Record<DrawerCustomerView["badge"]["tone"], string> = { ok: "border-grid-line", warn: "border-status-draft-border", info: "border-info-border", muted: "border-grid-line" };
@@ -41,7 +42,11 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
   return (
     <div className={`flex flex-col gap-2 rounded-md border p-2.5 ${BOX[view.badge.tone]}`} data-testid="customer-block" data-state={view.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
+        <span className="inline-flex items-center">
+          <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
+          {/* The «?» explains the NAME case only; it renders nothing while the term is «porRevisar». */}
+          {view.differences.some((d) => d.field === "name") && <AyudaGlobo term="nombre-distinto" />}
+        </span>
         {view.canRetry && <button type="button" onClick={onRetry} disabled={disabled} className={LINK}>Reintentar</button>}
       </div>
       {view.rows.length > 0 && (

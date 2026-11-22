@@ -2323,6 +2323,11 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Plan CF completo:** CF0–CF8 ✅.
 
 ## Last Update
+### Cajón: la insignia «nombre distinto» abre su globo de ayuda (2026-11-22)
+- `DrawerCustomerBlock.tsx` muestra el «?» (`AyudaGlobo term="nombre-distinto"`, texto aprobado) junto a la insignia solo cuando la diferencia incluye el **nombre** (no con «correo distinto», existente ni nuevo). 99 líneas. Refresco: ninguno nuevo (texto estático).
+- **Bug encontrado al probarlo en el navegador:** `AyudaGlobo` escuchaba Esc en `document` (captura) y el cajón (`useDialogBehavior`) también, registrado antes: el primer Esc cerraba el cajón entero. Primer uso del globo dentro de un cajón. Arreglo: el globo escucha en `window` (captura, corre antes). Test jsdom nuevo `AyudaGlobo.esc.test.ts` (RED confirmado): el primer Esc cierra solo el globo, el segundo cierra el cajón. Playwright (Chromium real): globo abre, Esc lo cierra y el cajón sigue abierto.
+- Gates: `tsc` ✔, `vitest` 332 archivos / 7237 ✔, `next build` ✔. La emisión no cambia.
+
 ### Ayuda: «Cliente existente · nombre distinto» (2026-11-22)
 - A pedido de Jean: término de glosario `nombre-distinto` en `src/content/ayuda.ts` (`estado: "aprobado"`), citado en `terminos` de la pantalla `facturar`; detalle para explicar al personal en `docs/ayuda/TEXTOS.md` (qué significa, qué pasa si se emite, qué hacer antes, dónde se corrige cada dato, cuándo sale). `ayuda.test.ts` espera `["termino:nombre-distinto"]` como pendiente. No está enlazado a la insignia de la pantalla (cambio de UI aparte). Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. **Aprobado por Jean el 2026-11-22** (`estado: "aprobado"`, `ayuda.test.ts` sin pendientes).
 

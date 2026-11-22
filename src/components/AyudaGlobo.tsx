@@ -54,14 +54,15 @@ export function AyudaGlobo({ term }: { term: string }) {
     };
     const onOtro = (e: Event) => { if ((e as CustomEvent<string>).detail !== id) setPos(null); };
     const cerrar = () => setPos(null);
-    // En captura, para ganarle a un Drawer que también escucha Esc.
-    document.addEventListener("keydown", onKey, true);
+    // En `window` y en captura: corre antes que el `document` de un Drawer (que se registró primero y también escucha Esc);
+    // así el primer Esc cierra solo el globo y el segundo, el cajón.
+    window.addEventListener("keydown", onKey, true);
     document.addEventListener("mousedown", onDown);
     window.addEventListener(EVENTO_ABRIR, onOtro);
     window.addEventListener("scroll", cerrar, true);
     window.addEventListener("resize", cerrar);
     return () => {
-      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keydown", onKey, true);
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener(EVENTO_ABRIR, onOtro);
       window.removeEventListener("scroll", cerrar, true);
