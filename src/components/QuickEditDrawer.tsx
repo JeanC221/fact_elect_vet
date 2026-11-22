@@ -132,7 +132,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </section>
         <section className={SECTION} aria-labelledby="qe-sec-items">
           <h3 id="qe-sec-items" className={SECTION_TITLE}>Detalle</h3>
-          <DrawerItemsFold items={detail.items} open={f.itemsOpen ?? unmappedCodeSet.size > 0} unmappedCodes={unmappedCodeSet} onToggle={() => f.setItemsOpen(!(f.itemsOpen ?? unmappedCodeSet.size > 0))} />
+          <DrawerItemsFold items={detail.items} open={f.itemsOpen ?? false} unmappedCodes={unmappedCodeSet} onToggle={() => f.setItemsOpen(!f.itemsOpen)} />
           <QuickEditNonBillableNote items={detail.items} />
         </section>
         <DrawerTotal total={itemsTotal} />

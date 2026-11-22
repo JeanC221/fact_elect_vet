@@ -2480,7 +2480,17 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **`wc -l`:** `DrawerCustomerBlock.tsx` 102 → 110 (≤ 150).
 - **Siguiente:** `/subtarea CP3` (Sonnet).
 
+#### CP3 ✅ (2026-11-22)
+- **Qué:** el detalle de ítems del cajón **nunca** se abre solo (`QuickEditDrawer.tsx`: `open={f.itemsOpen ?? false}`, Δ 0 líneas). El aviso de ítems sin producto (`DrawerDataAlerts.tsx`) sale **una vez** y agrupado por nombre («20 ítems no tienen producto en Siigo: «Medicamento Recetado» ×14, «GASES VENOSOS» ×6»); el detalle plegable (códigos distintos, máx. 5 y «y N más») ahora lo ven también administradores, sin repetir el texto. Mapper puro nuevo `src/mappers/unmappedSummary.ts`. El botón sigue bloqueado (D15, `emissionEligibility.ts` intacto) y el motivo «producto en Siigo de N ítems» no cambia.
+- **Tests:** `unmappedSummary.test.ts` (3: 4 grupos, texto, detalle) y +1 en `QuickEditDrawer.test.ts` (20 ítems: aviso agrupado, detalle cerrado, sin `<table>`, botón bloqueado). RED confirmado antes. Un assert de `QuickEditDrawer.test.ts` (insignia «Sin producto en Siigo» con el detalle autoabierto) pasa a `not.toContain`: la insignia con el detalle abierto ya la cubre `DrawerPaymentParts.test.ts`.
+- **Gates:** `tsc` ✔, `vitest` 7347 ✔, `next build` ✔.
+- **`wc -l` antes → después:** `QuickEditDrawer.tsx` 143 → 143; `DrawerDataAlerts.tsx` 97 → 99; `unmappedSummary.ts` nuevo 42. `useQuickEditForm.ts` sin cambios (65).
+- **Evidence gate:** no hay guard nuevo (solo presentación; el bloqueo es el de hoy).
+
 ## Last Update
+
+### Plan CP: CP3 ✅ (2026-11-22)
+- Ítems sin producto: el detalle del cajón queda siempre cerrado y el aviso sale una sola vez, agrupado («Medicamento Recetado ×14, …»); el botón sigue bloqueado. Gates: `tsc` ✔, `vitest` 7347 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`. Siguiente: `/subtarea CP4` (Sonnet; mockup ya aprobado).
 ### Plan CP: CP2 ✅ correo largo apilado + nota P-CP5 (2026-11-22)
 - Detalle en `### Resolved — Plan CP`. Siguiente: CP3.
 

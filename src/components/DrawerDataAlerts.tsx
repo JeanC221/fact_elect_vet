@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { formatCOP, type QuickEditDetail } from "@/mappers/consultationQueue";
-import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
+import type { UnmappedItem } from "@/mappers/provetToSiigo";
+import { groupUnmapped, unmappedGroupsDetail, unmappedGroupsText } from "@/mappers/unmappedSummary";
 import { Alert } from "./ui/Alert";
 
 const money = (value: number): string => formatCOP(value).replace("$", "$ ");
@@ -33,9 +34,10 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
   // C-18: independent of totalMismatch: with a real credit note items/total AGREE (the ordinaria's rows alone), so totalMismatch is null
   // and the review checkbox must gate on this flag too, or the button would submit with no review exactly where one is most needed.
   const hasCreditNote = detail.hasCreditNote ?? false;
-  const names = unmappedItems.map((i) => `«${i.name}»`);
-  const unmappedTitle = unmappedItems.length === 1 ? `${names[0]} no tiene producto en Siigo` : `${unmappedItems.length} ítems no tienen producto en Siigo: ${names.join(", ")}`;
-  const unmappedCodes = unmappedItems.map((i) => `«${i.name}» (${unmappedItemDetail(i)})`).join(", ");
+  // CP3: one line, grouped by name («Medicamento Recetado ×14»): 20 lines are never listed twice.
+  const groups = groupUnmapped(unmappedItems);
+  const unmappedTitle = unmappedItems.length === 1 ? `«${unmappedItems[0].name}» no tiene producto en Siigo` : `${unmappedItems.length} ítems no tienen producto en Siigo: ${unmappedGroupsText(groups)}`;
+  const unmappedCodes = unmappedGroupsDetail(groups);
   const catalogLink = <Link href="/settings/mapping" className="font-semibold underline">Ajustes → Mapeo de Catálogo</Link>;
 
   return (
@@ -48,9 +50,9 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
       {/* 10.10. Same check as the mapper's UnmappedItemError, shown before submit. E-04: reception cannot open the catalog, so it is told to ask. */}
       {unmappedItems.length > 0 && (
         <div data-testid="unmapped-items" id="qe-unmapped" tabIndex={-1}>
-          <Alert tone="err" icon={WARN_ICON} title={unmappedTitle} detail={isAdmin ? undefined : unmappedCodes} detailLabel="Detalle para administración">
+          <Alert tone="err" icon={WARN_ICON} title={unmappedTitle} detail={unmappedCodes} detailLabel="Detalle para administración">
             {isAdmin
-              ? <>Sin producto de Siigo válido: {unmappedCodes}. Mapee cada ítem y sincronice el catálogo en {catalogLink} antes de emitir.</>
+              ? <>Mapee cada ítem y sincronice el catálogo en {catalogLink} antes de emitir.</>
               : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise al área que corresponde para que lo configure; después vuelva a abrir esta consulta."}
           </Alert>
         </div>

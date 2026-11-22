@@ -63,4 +63,5 @@ Todas son **Sonnet** (solo presentación; la emisión no cambia). Ninguna lleva 
 | CP0 | ✅ 2026-11-22 (este commit) |
 | CP1 | ✅ 2026-11-22 (mockup **aprobado por Jean** el 2026-11-22 con el ajuste P-CP5) |
 | CP2 | ✅ 2026-11-22 |
-| CP3–CP7 | ⏳ |
+| CP3 | ✅ 2026-11-22 |
+| CP4–CP7 | ⏳ |

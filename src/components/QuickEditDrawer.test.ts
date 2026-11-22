@@ -178,11 +178,22 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(rec).toContain("«Consulta» no tiene producto en Siigo");
     expect(rec).toContain("Avise al área que corresponde");
     expect(rec).toContain("Detalle para administración");
-    expect(rec).toContain("Sin producto en Siigo</span>");
+    expect(rec).not.toContain("Sin producto en Siigo</span>"); // CP3: the detail stays closed, the badge shows only once opened (DrawerPaymentParts.test)
     expect(rec).not.toContain("/settings/mapping");
     const adm = render(items, true);
     expect(adm).toContain("Ajustes → Mapeo de Catálogo");
     expect(adm).toContain('href="/settings/mapping"');
+  });
+
+  it("CP3: 20 ítems sin producto ⇒ detalle cerrado, aviso agrupado una sola vez y botón bloqueado", () => {
+    const many = [...Array.from({ length: 14 }, (_, i) => ({ name: "Medicamento Recetado", code: `M${i}`, reason: "no_mapping" as const })), ...Array.from({ length: 6 }, (_, i) => ({ name: "GASES VENOSOS", code: `G${i}`, reason: "no_mapping" as const }))];
+    const out = render(many);
+    expect(out).toContain("«Medicamento Recetado» ×14, «GASES VENOSOS» ×6");
+    expect(out.split("«Medicamento Recetado»").length - 1).toBeLessThanOrEqual(3);
+    expect(out).toMatch(/aria-expanded="false"[^>]*>\s*<b>/);
+    expect(out).not.toContain("<table");
+    expect(submitDisabled(out)).toBe(true);
+    expect(out).toContain("producto en Siigo de 20 ítems");
   });
 
   it("with every line mapped, no notice and the button stays enabled", () => {
