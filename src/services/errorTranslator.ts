@@ -205,9 +205,9 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   customer_settings: {
     message:
-      "El cliente no tiene contactos creados en su perfil de Siigo Nube. Cree un contacto para este cliente o verifique que tenga correo electrónico.",
+      "El cliente no tiene contactos con correo en Siigo Nube. Agréguele uno en Siigo Nube, recargue la cola y vuelva a emitir.",
     severity: "error",
-    quickAction: "edit_email",
+    quickAction: "reload",
     retryable: false,
   },
   invalid_email: {

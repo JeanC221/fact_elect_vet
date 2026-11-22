@@ -2261,7 +2261,19 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Evidence gate:** no aplica (no es guard).
 - **Siguiente:** CF3, CF4, CF6 (Sonnet, cualquier orden), luego CF5.
 
+#### CF3 ✅ (2026-11-22)
+- **Qué:** `customer_settings` en `src/services/errorTranslator.ts` deja de apuntar a «Corregir el correo» (`edit_email`, que Siigo ignora en un tercero existente, H5/H6). Ahora `quickAction: "reload"` y el texto manda a corregirlo en Siigo Nube: «El cliente no tiene contactos con correo en Siigo Nube. Agréguele uno en Siigo Nube, recargue la cola y vuelva a emitir.» Valores cambiados en su lugar; sin tipos ni ramas nuevas.
+- **Tests:** `errorTranslator.test.ts`: el caso «H-13» (esperaba `edit_email`) se reemplaza por el de CF3 (acción `reload`, ≠ `edit_email`, texto nombra Siigo Nube); el motivo: Siigo ignora el correo del cuerpo para un tercero existente. RED confirmado, luego GREEN.
+- **Gates:** `tsc` exit 0 · `vitest` 325 archivos / 7155 pasan (16 omitidos) · `next build` exit 0.
+- **`wc -l`:** `errorTranslator.ts` 654 → 654 (Δ 0).
+- **Evidence gate:** no hay guard nuevo (el error ya existía y no bloquea nada nuevo); documentado en EVIDENCIA §1.11.
+- **Pendiente de Jean:** el texto entra como propuesta; su «sí» al copy no se pidió en esta sesión.
+- **Siguiente:** CF4, CF6 (Sonnet, cualquier orden), luego CF5.
+
 ## Last Update
+### Plan CF (cajón Facturar): CF3 ✅ (2026-11-22)
+- `customer_settings` ⇒ acción `reload` y texto «agréguele un contacto con correo en Siigo Nube». Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF4` (Sonnet).
+
 ### Plan CF (cajón Facturar): CF2 ✅ (2026-11-22)
 - Mappers `customerDataWarnings.ts` y `documentOverride.ts` (13 tests). Gates: `tsc` ✔, `vitest` 7155 ✔ (325 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF3` (Sonnet + `ux-copy`).
 
