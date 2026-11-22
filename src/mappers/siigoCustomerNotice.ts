@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameName } from "./customerNameMatch";
 
 /**
  * Plan V · V4.3 (`docs/PLAN_VENTAS_MOSTRADOR.md` P4, H-10) — pure half of the drawer's notice «este tercero ya
@@ -50,62 +51,6 @@ export interface CustomerDifference {
   typed: string;
   siigo: string | null;
 }
-
-/** Words of a name: no accents or case; dots and apostrophes vanish («S.A.S.» = «SAS»); commas, hyphens and the like split. */
-const nameWords = (raw: string): string[] =>
-  raw
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[.'’]/g, "")
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-
-/** Edit distance (insert, delete, replace). */
-function editDistance(a: string, b: string): number {
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = row;
-  }
-  return prev[b.length];
-}
-
-/**
- * Two words of a name that are the same, typos allowed: equal; an initial («D.») and the start of a word; or, with the
- * same document already matching, one slip of the keyboard (4+ letters) or two (5+ letters). 3 letters or fewer: exact.
- */
-const sameWord = (a: string, b: string): boolean => {
-  if (a === b) return true;
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  if (short.length === 1) return long.startsWith(short);
-  if (short.length < 4) return false;
-  return editDistance(a, b) <= (long.length >= 5 ? 2 : 1);
-};
-
-/** Every word of `small` (at least two of them) matches a different word of `big`. */
-const within = (small: string[], big: string[]): boolean => {
-  const free = [...big];
-  return small.length >= 2 && small.every((w) => {
-    const i = free.findIndex((o) => sameWord(w, o));
-    if (i >= 0) free.splice(i, 1);
-    return i >= 0;
-  });
-};
-
-/**
- * Same person's name however it is cased, accented, punctuated or ordered («PEREZ ana maría» = «Ana María Pérez»),
- * when one side lacks a middle name or abbreviates it («SARA MEDINA CORDERO» = «Medina Cordero Sara Daniela»,
- * «Sara D. Medina» = «Sara Daniela Medina»), or with a typo («LISETH» = «LIZETH»): the document already matches, so
- * a name this close is the same third party. Measured 2026-11-22 on 60 real third parties: 12 of 13 «distinct»
- * names were that. This only feeds an informative notice; it never blocks an emission.
- */
-const sameName = (a: string, b: string): boolean => {
-  const [x, y] = [nameWords(a), nameWords(b)];
-  if ([...x].sort().join(" ") === [...y].sort().join(" ")) return true;
-  return within(x, y) || within(y, x);
-};
 
 export function customerDifferences(typed: TypedCustomer, siigo: Extract<SiigoCustomerRead, { kind: "one" }>): CustomerDifference[] {
   const out: CustomerDifference[] = [];

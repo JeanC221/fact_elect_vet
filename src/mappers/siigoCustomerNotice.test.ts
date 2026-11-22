@@ -77,6 +77,26 @@ describe("customerDifferences", () => {
     expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toHaveLength(1);
   });
 
+  // Medición 2026-11-22 (435 terceros reales): paréntesis de Provet y apellidos partidos/pegados.
+  it.each([
+    ["texto entre paréntesis en Provet", "DIANA PRADO LEAL (TIENDA DE MASCOTAS)", "DIANA CAROLINA PRADO LEAL"],
+    ["apodo entre paréntesis", "LAURA SOTO RIOS (LALA)", "LAURA PATRICIA SOTO RIOS"],
+    ["apellido partido en Provet y pegado en Siigo", "CAMILA TORRES SAN JUAN", "CAMILA ANDREA TORRES SANJUAN"],
+    ["partícula pegada en Siigo", "LINA PEREZ DE ALBA", "LINA MARIA PEREZ DEALBA"],
+    ["partícula partida en Siigo", "LINA MARIA PEREZ DEALBA", "LINA PEREZ DE ALBA"],
+    ["De La Cruz sigue valiendo sin las partículas", "ANA MARIA DE LA CRUZ", "ANA MARIA CRUZ"],
+  ])("%s → sin diferencias", (_t, typed, siigoName) => {
+    expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toEqual([]);
+  });
+
+  it.each([
+    ["otra persona con el mismo documento", "MIGUEL ROA MARIN", "SARAY DAYANA FUENTES PAEZ"],
+    ["persona vs empresa", "REFRIWORK INGENIERIA SAS", "ROBERSON BRUNO CEDENO"],
+    ["un apellido igual no basta", "LUIS ANDRES TEJADA", "LUIS ANGEL TEJERA MOLINA"],
+  ])("sigue marcando (documento equivocado probable): %s", (_t, typed, siigoName) => {
+    expect(customerDifferences({ name: typed, email: "" }, { kind: "one", name: siigoName, emails: [] })).toHaveLength(1);
+  });
+
   it("una inicial que no corresponde a ninguna palabra sigue marcando", () => {
     expect(customerDifferences({ name: "Sara X. Medina", email: "" }, { kind: "one", name: "Sara Daniela Medina", emails: [] })).toHaveLength(1);
   });
