@@ -1,0 +1,174 @@
+/**
+ * medir-correo-tercero.ts — medición M1 de SOLO LECTURA (rediseño del cajón «Facturar», opción B):
+ * cuando el tercero YA existe en Siigo, ¿a qué correo envía Siigo la factura? Siigo ignora el bloque `customer`
+ * del cuerpo para un tercero existente (EVIDENCIA §1.14), así que el correo que manda la app podría no ser el
+ * que usa Siigo. Indicio sin medir: el error `customer_settings` («el tercero no tiene contactos creados»).
+ *
+ * Preguntas:
+ *   (1) ¿Qué trae el bloque `mail` de `GET /v1/invoices/{id}` (claves y valores de `status`)?
+ *   (2) ¿`mail.observations` nombra el correo de destino? ¿Coincide con el que mandó la app o con el de Siigo?
+ *   (3) ¿En cuántas facturas el correo que mandó la app difiere del contacto guardado en Siigo?
+ *   (4) ¿Cuántos terceros de esas facturas no tienen correo en Siigo?
+ *
+ * Fuentes: tabla `invoices` (Postgres, solo SELECT) y Siigo producción (solo GET más `POST /auth`).
+ * En serie, sin reintentos, pausa de 1 s; un 429 detiene la medición. NO escribe en Siigo, Provet ni la base.
+ * PRIVACIDAD: imprime recuentos, nombres de campos y valores de `mail.status`; nunca correos, nombres ni
+ * documentos. Con --detalle añade el número de factura (FV) de los casos en que los correos difieren, para
+ * revisar el destinatario a mano en Siigo Nube (M2). La salida va a /medicion-*.txt, fuera de git.
+ *
+ *   export DATABASE_URL=...  SUPABASE_DB_CA_CERT="$(cat prod-ca-2021.crt)"   # más SIIGO_* de .env.local
+ *   npx tsx --env-file=.env.local scripts/medir-correo-tercero.ts [--n=40] [--detalle] > medicion-correo-tercero.txt
+ */
+
+import { Pool } from "pg";
+import { siigoApiBaseUrl } from "../src/services/siigoConfig";
+import { overridingDatabaseUrlParams, overridingParamsMessage } from "../src/mappers/databaseUrl";
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const env = (n: string): string => {
+  const v = process.env[n];
+  if (!v) throw new Error(`Falta la variable de entorno ${n}.`);
+  return v;
+};
+const PAUSE_MS = 1_000;
+/** A third party whose `metadata.created` is this close to the invoice's was created BY that invoice's body. */
+const CREATED_BY_INVOICE_MS = 10 * 60_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const norm = (e: string) => e.trim().toLowerCase();
+const EMAIL_RE = /[^\s<>"',;:()]+@[^\s<>"',;:()]+\.[^\s<>"',;:()]+/g;
+
+/** Same rule as `scripts/usuarios.ts` `sslFor` (not imported: that module runs its own `main` on import). */
+function sslFor(databaseUrl: string, ca: string | undefined): false | { rejectUnauthorized: true; ca: string } {
+  const overriding = overridingDatabaseUrlParams(databaseUrl);
+  if (overriding.length > 0) throw new Error(overridingParamsMessage(overriding, "el script"));
+  const url = new URL(databaseUrl);
+  if (ca) return { rejectUnauthorized: true, ca };
+  if (LOCAL_HOSTS.has(url.hostname)) return false;
+  throw new Error("Falta SUPABASE_DB_CA_CERT: la conexión a un host remoto se verifica siempre.");
+}
+
+async function http(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: unknown) {
+  if (method !== "GET" && path !== "/auth") throw new Error(`Bloqueado: ${method} ${path} no es de solo lectura.`);
+  const res = await fetch(`${siigoApiBaseUrl()}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  let json: unknown = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* sin JSON */
+  }
+  return { status: res.status, json, retryAfter: res.headers.get("retry-after") };
+}
+
+interface HistoryRow { invoice_id: string; invoice_number: string | null; emitted_at: Date | null; email: string | null }
+
+const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+const table = (title: string, m: Map<string, number>) => {
+  console.log(`\n| ${title} | Facturas |\n| :--- | ---: |`);
+  for (const [k, v] of [...m].sort()) console.log(`| ${k} | ${v} |`);
+};
+
+async function main(): Promise<void> {
+  const n = Math.min(Number(process.argv.find((a) => a.startsWith("--n="))?.slice(4)) || 40, 200);
+  const detail = process.argv.includes("--detalle");
+
+  const dbUrl = env("DATABASE_URL");
+  const pool = new Pool({ connectionString: dbUrl, ssl: sslFor(dbUrl, process.env.SUPABASE_DB_CA_CERT), max: 1, connectionTimeoutMillis: 10_000, application_name: "scripts/medir-correo-tercero.ts" });
+  let rows: HistoryRow[];
+  try {
+    const r = await pool.query<HistoryRow>(
+      `SELECT invoice_id, invoice_number, emitted_at, form_snapshot->>'email' AS email
+         FROM invoices
+        WHERE (document_kind IS NULL OR document_kind = 'invoice') AND stamp_requested IS TRUE
+        ORDER BY emitted_at DESC NULLS LAST
+        LIMIT $1`,
+      [n],
+    );
+    rows = r.rows;
+  } finally {
+    await pool.end();
+  }
+
+  const partnerId = env("SIIGO_PARTNER_ID");
+  const auth = await http("POST", "/auth", { "Partner-Id": partnerId }, { username: env("SIIGO_USERNAME"), access_key: env("SIIGO_ACCESS_KEY") });
+  const token = isRec(auth.json) && typeof auth.json.access_token === "string" ? auth.json.access_token : null;
+  if (auth.status !== 200 || !token) throw new Error(`POST /auth respondió HTTP ${auth.status}.`);
+  const h = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
+
+  const mailKeys = new Set<string>();
+  const mailStatus = new Map<string, number>();
+  const relation = new Map<string, number>(); // app email vs Siigo contacts
+  const observed = new Map<string, number>(); // what mail.observations names
+  const cross = new Map<string, number>();
+  const toReview: string[] = [];
+  let read = 0;
+  let stoppedBy: string | null = null;
+
+  for (const row of rows) {
+    if (read > 0) await sleep(PAUSE_MS);
+    const inv = await http("GET", `/v1/invoices/${encodeURIComponent(row.invoice_id)}`, h);
+    if (inv.status === 429) { stoppedBy = `429 en GET factura (Retry-After: ${inv.retryAfter ?? "ausente"})`; break; }
+    if (inv.status !== 200 || !isRec(inv.json)) { count(relation, `factura no legible (HTTP ${inv.status})`); continue; }
+    const invoice = inv.json;
+    const mail = isRec(invoice.mail) ? invoice.mail : null;
+    Object.keys(mail ?? {}).forEach((k) => mailKeys.add(k));
+    count(mailStatus, mail ? String(mail.status ?? "(sin status)") : "(sin bloque mail)");
+
+    const customer = isRec(invoice.customer) ? invoice.customer : null;
+    const identification = customer && typeof customer.identification === "string" ? customer.identification : null;
+    if (!identification) { count(relation, "factura sin customer.identification"); continue; }
+    await sleep(PAUSE_MS);
+    const cus = await http("GET", `/v1/customers?identification=${encodeURIComponent(identification)}&branch_office=0`, h);
+    if (cus.status === 429) { stoppedBy = `429 en GET tercero (Retry-After: ${cus.retryAfter ?? "ausente"})`; break; }
+    const results = isRec(cus.json) && Array.isArray(cus.json.results) ? cus.json.results.filter(isRec) : null;
+    read++;
+    if (cus.status !== 200 || !results) { count(relation, `tercero no legible (HTTP ${cus.status})`); continue; }
+    if (results.length !== 1) { count(relation, `tercero con ${results.length} coincidencias`); continue; }
+    const third = results[0];
+    const siigoEmails = (Array.isArray(third.contacts) ? third.contacts.filter(isRec) : [])
+      .map((c) => (typeof c.email === "string" ? norm(c.email) : "")).filter(Boolean);
+
+    // A third party created by this very invoice has the body's email by construction: it says nothing about (2).
+    const created = isRec(third.metadata) && typeof third.metadata.created === "string" ? Date.parse(third.metadata.created) : NaN;
+    const invCreated = isRec(invoice.metadata) && typeof invoice.metadata.created === "string" ? Date.parse(invoice.metadata.created) : NaN;
+    const origin = Number.isNaN(created) || Number.isNaN(invCreated) ? "origen desconocido"
+      : Math.abs(invCreated - created) <= CREATED_BY_INVOICE_MS ? "creado por esta factura" : "ya existía";
+
+    const appEmail = row.email ? norm(row.email) : "";
+    const rel = !appEmail ? "app sin correo (snapshot vacío)"
+      : siigoEmails.length === 0 ? "Siigo sin correo"
+      : siigoEmails.includes(appEmail) ? "igual" : "distinto";
+    count(relation, `${origin} · ${rel}`);
+
+    const obsText = mail && typeof mail.observations === "string" ? mail.observations : "";
+    const obsEmails = (obsText.match(EMAIL_RE) ?? []).map(norm);
+    const obs = obsEmails.length === 0 ? (obsText ? "observations sin correo" : "observations vacío")
+      : obsEmails.includes(appEmail) && !siigoEmails.includes(appEmail) ? "nombra el correo de la APP"
+      : obsEmails.some((e) => siigoEmails.includes(e)) ? (obsEmails.includes(appEmail) ? "nombra un correo de ambos" : "nombra el correo de SIIGO")
+      : "nombra otro correo";
+    count(observed, obs);
+    count(cross, `${origin} · ${rel} → ${obs}`);
+    if (detail && rel === "distinto" && origin === "ya existía") toReview.push(row.invoice_number ?? "(sin número)");
+  }
+
+  console.log("# M1 — correo del tercero en facturas emitidas (solo lectura, en serie, sin reintentos)");
+  console.log(`Fecha: ${new Date().toISOString()} · filas del historial: ${rows.length} (pedidas ${n}) · facturas leídas en Siigo: ${read}`);
+  console.log(`Detenida por: ${stoppedBy ?? "—"}`);
+  console.log(`Claves del bloque mail: ${[...mailKeys].sort().join(", ") || "(ninguna)"}`);
+  table("mail.status", mailStatus);
+  table("Origen del tercero · correo de la app frente al de Siigo", relation);
+  table("Qué nombra mail.observations", observed);
+  table("Cruce (origen · relación → observations)", cross);
+  if (detail) console.log(`\nFacturas para revisar el destinatario en Siigo Nube (M2): ${toReview.join(", ") || "ninguna"}`);
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : String(e));
+  process.exit(1);
+});
