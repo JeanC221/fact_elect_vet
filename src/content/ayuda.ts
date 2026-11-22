@@ -127,7 +127,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise al área que corresponde.",
       "Ve **Sin producto en Siigo**: avise al área que corresponde. Recepción no puede arreglarlo.",
     ],
-    terminos: ["cuadra"],
+    terminos: ["cuadra", "nombre-distinto"],
   },
   {
     id: "historial",
@@ -372,6 +372,8 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "cufe", termino: "CUFE", globo: "El código que la DIAN da a cada factura.", estado: "aprobado", fiscal: true },
   { id: "nota-credito", termino: "Nota crédito", globo: "Documento que descuenta o cancela una factura. Una factura no se borra: se anula con una nota crédito.", estado: "aprobado", fiscal: true },
   { id: "vencida", termino: "Vencida", globo: "Ya pasó el plazo de 3 días hábiles para emitir la nota crédito. Es una alerta interna de la clínica.", estado: "aprobado", fiscal: true },
+  // Detalle en `docs/ayuda/TEXTOS.md` («Cliente existente · nombre distinto»). Oculto hasta el «sí» de Jean.
+  { id: "nombre-distinto", termino: "Cliente existente · nombre distinto", globo: "El documento ya existe en Siigo con otro nombre. La factura sale a nombre del tercero de Siigo, no del de Provet.", estado: "porRevisar", fiscal: true },
   { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
   { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
   { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },

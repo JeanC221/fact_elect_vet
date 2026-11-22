@@ -326,3 +326,37 @@ pantalla `usuarios` los cita en `terminos`.
 - **Quitar bloqueo:** «Tras 5 claves malas la cuenta se bloquea 15 minutos y se libera sola. Este botón la libera ya; si nadie entra desde ese computador, espere los 15 minutos.»
 - **Editar nombre:** «Cambia solo el nombre que se ve en pantalla, no el correo. La persona lo ve nuevo al volver a entrar.» (H-9: la barra usa la cookie `vet_name`, que solo se escribe al iniciar sesión.)
 - **Ocultar desactivadas:** «Esconde las cuentas desactivadas para ver solo al personal activo. Desmárquela para verlas y reactivarlas.»
+
+---
+
+# POR REVISAR · «Cliente existente · nombre distinto» (Plan CF) — pedido por Jean, 2026-11-22
+
+Glosario en `src/content/ayuda.ts` (`nombre-distinto`, `estado: "porRevisar"`: no se muestra al personal hasta el «sí» de
+Jean); la pantalla `facturar` lo cita en `terminos`. ⚑ Texto fiscal.
+
+**Globo (máx. 2 frases):** «El documento ya existe en Siigo con otro nombre. La factura sale a nombre del tercero de Siigo, no del de Provet.»
+
+**Detalle para explicarle al personal** (guía; no sale en pantalla)
+
+*Qué significa.* El documento del cliente ya existe en Siigo Nube, pero con otro nombre que el de la ficha de Provet.
+No es un error de digitación (eso sería «LISETH» contra «LIZETH»): cambian los nombres propios, así que puede ser otra persona.
+
+*Qué pasa si emito.*
+1. El botón se habilita al completar los campos que pide el panel. Eso no confirma que los datos estén bien.
+2. Siigo ignora lo que se escribe en el panel cuando el documento ya existe: factura a su propio tercero.
+3. La factura sale a nombre del de Siigo, aunque en Provet el cliente sea otro.
+4. La dirección que se escribe no cambia la factura de un cliente que ya existe.
+5. Una factura aceptada por la DIAN no se edita: si sale al nombre equivocado, se anula con una nota crédito y se emite otra.
+
+*Qué hacer antes de emitir.*
+1. Confirmar el documento con el cliente: pedir la cédula y compararla con las dos fichas.
+2. Si es la misma persona: se puede emitir. Para corregir el nombre de Siigo, se hace en Siigo Nube.
+3. Si es otra persona: no emitir. Corregir el documento con el lápiz ✎ del panel o en la ficha de Provet.
+4. Si no se puede confirmar: avisar a administración antes de emitir.
+
+*Dónde se corrige cada dato.* Nombre en Provet: en Provet (el panel nunca escribe en Provet). Nombre en Siigo: en Siigo Nube.
+Documento equivocado: en Provet, o con el lápiz ✎ solo para esta factura.
+
+*Cuándo sale el aviso.* Sale cuando el nombre es de verdad distinto (posible documento equivocado). No sale cuando solo cambia un
+segundo nombre, una tilde, el orden, un apodo entre paréntesis o un error de una o dos letras. En la medición con datos reales
+(2026-11-22) salió en 11 de 423 clientes que ya existen en Siigo (2,6 %).
