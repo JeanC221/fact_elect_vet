@@ -1,6 +1,6 @@
 import type { Consultation, Client, Patient } from "@/schemas/provet";
 import { formatColombiaDate, roundTo } from "@/schemas/provet";
-import { customerHasContact, mailSendFor, type SiigoInvoicePayload, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
+import { customerHasContact, mailSendFor, type SiigoFullInvoicePayload, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { resolveInvoicePayment } from "@/mappers/paymentMode";
 export { PaymentTypeRequiresDueDateError } from "@/mappers/paymentMode";
@@ -374,7 +374,7 @@ export function provetToSiigoInvoice(
   client: Client,
   patient: Patient,
   options: ProvetToSiigoOptions = DEFAULT_OPTIONS,
-): SiigoInvoicePayload {
+): SiigoFullInvoicePayload {
   void patient; // reserved for future audit/logging
   const { mapping, siigoProducts, mode, documentTypeId, sellerId, fallbackItemCode, siigoPaymentTypes = [] } = options;
   if (documentTypeId === undefined) throw new MissingEmissionSettingError("documentTypeId");

@@ -2337,7 +2337,35 @@ Plan `docs/PLAN_CLIENTE_EXISTENTE_SOLO_DOCUMENTO.md` (cliente existente: la fact
 - **Gates:** no aplican (solo documentación; ningún archivo de `src/` tocado). `wc -l`: sin cambios en `src/`.
 - **Siguiente:** `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
 
+#### CE2 ✅ (2026-11-22)
+- **Qué:** variante «solo referencia» del cliente en el cuerpo de `POST /v1/invoices`, detrás de la bandera `CUSTOMER_ID_ONLY_ENABLED` (apagada salvo el texto exacto `true`).
+  - `src/schemas/customerRef.ts` (nuevo, 104): `siigoCustomerRefSchema` estricto `{ id_type, identification, check_digit?, branch_office: 0, contacts: [{ email }] }` (exactamente un correo; sin correo no hay variante). Las reglas de identificación de 9.5 (`siigoIdentificationShape`, `refineIdentification`) se movieron aquí desde `siigo.ts` y las usan las dos ramas. `invoiceCustomerSchema` elige la rama por la presencia de `person_type`/`name`/`address`/`fiscal_responsibilities`. No es `z.union`, para que los errores de la rama completa conserven su ruta (`customer.address`, …). `isCustomerRef`.
+  - `siigo.ts`: `payload.customer` = completo o referencia. La unión vive en el esquema del payload, no en `invoiceRequestSchema`, porque `siigoApi.ts` vuelve a validar con él antes del POST. `invoiceRequest.ts` no cambia. Tipo nuevo `SiigoFullInvoicePayload`, lo que arma el mapper. `provetToSiigo.ts`, `consultationQueue.ts` y `src/mocks/siigo.ts` solo cambian el nombre del tipo (Δ 0).
+  - `src/services/idOnlyFlag.ts` (nuevo, 24): `customerIdOnlyEnabled()` y el 400 `customer_id_only_disabled`.
+  - `invoices/route.ts`: con la bandera apagada, una referencia es 400 antes de leer nada (0 claim, 0 Provet, 0 POST). `auditEvent.ts`: el código cuenta como `blocked` (Δ 0).
+  - `GET /api/emission-mode` devuelve `customerIdOnly` (el 503 no la lleva). README y `.env.example` documentan la variable.
+- **Evidence gate (plan §4):**
+  1. Documentado: sí, Siigo exige solo `identification` (H1).
+  2. Nativo: sí, el mismo `POST /v1/invoices`; el correo sale del `GET /v1/customers` del cajón.
+  3. Posible en los datos: 423/435 clientes existen en Siigo. Sin medir que esta cuenta acepte el cuerpo reducido: lo mide CE8.
+  4. Radio: con la bandera apagada (default) no cambia nada. Encendida, un rechazo de Siigo es 4xx sin crear nada y se apaga la bandera; el tercero facturado es el mismo de hoy (H2).
+- **Tests (RED confirmado):**
+  - `customerRef.test.ts` (12).
+  - `idOnlyFlag.test.ts` (9).
+  - `invoices/route.test.ts` CE2 (9): bandera apagada en 5 valores ⇒ 400 sin claim ni POST, auditoría `blocked`; completo intacto; encendida ⇒ 200 con la referencia tal cual; cuerpo a medias o sin correo ⇒ `invalid_payload`.
+  - `emission-mode/route.test.ts` (+6; 3 aserciones ampliadas con `customerIdOnly: false`).
+  - Golden de contado y `QuickEditDrawer.payload.test.ts.snap` sin editar y verdes.
+- **`/code-review high`:** 3 nits.
+  - Corregidos: texto neutro para ventas de mostrador; despacho por los campos de la rama completa, para que un cuerpo sin `person_type` nombre ese campo.
+  - Queda para CE3/CE4: consumidor final siempre con el cuerpo completo; lo decide el cliente.
+- **Gates:** `tsc` ✔, `vitest` 334 archivos / 7274 ✔ (236 skipped), `next build` ✔.
+- **`wc -l`:** `siigo.ts` 458 → 423, `route.ts` 1139 → 1145 (solo la comprobación), `emission-mode/route.ts` 148 → 151 (`src/app` fuera de la regla de 150), `provetToSiigo.ts` 466 → 466, `consultationQueue.ts` 599 → 599, `auditEvent.ts` 829 → 829. `emissionEligibility.ts` (150) y `errorTranslator.ts` (654) no se tocaron.
+- **Siguiente:** `/clear` y `/subtarea CE3` (**Opus**, `/code-review high`) o CE6 (Sonnet).
+
 ## Last Update
+### Plan CE (cliente existente, solo documento): CE2 ✅ (2026-11-22)
+- El servidor acepta el cliente «solo referencia» (documento + el correo de Siigo) solo con `CUSTOMER_ID_ONLY_ENABLED=true`; apagada (default) responde 400 antes de leer nada. `GET /api/emission-mode` expone `customerIdOnly`. El cuerpo completo no cambia (golden verde sin editar). Gates: `tsc` ✔, `vitest` 7274 ✔, `next build` ✔. Detalle en `### Resolved — Plan CE`. Siguiente: `/subtarea CE3` (**Opus**) o CE6 (Sonnet).
+
 ### Plan CE (cliente existente, solo documento): CE1 ✅ (2026-11-22)
 - Auditoría sin código (plan §0.1): ningún lector del cuerpo necesita nombre/dirección/ciudad/responsabilidad; el historial guarda el formulario (con `name` y `email` de Siigo en la variante). Solo documentación. Detalle en `### Resolved — Plan CE`. Siguiente: `/clear` y `/subtarea CE2` (**Opus**, `/code-review high`).
 

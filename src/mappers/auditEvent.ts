@@ -212,7 +212,7 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   unmapped_item: { status: 400, outcome: "blocked" },
   item_taxes_mismatch: { status: 400, outcome: "blocked" },
   // Task 10.14 — `stamp.send` ≠ the stored emission mode; the stored mode unreadable/corrupt.
-  emission_mode_mismatch: { status: 400, outcome: "blocked" },
+  emission_mode_mismatch: { status: 400, outcome: "blocked" }, customer_id_only_disabled: { status: 400, outcome: "blocked" }, // + Plan CE · CE2 (switch off)
   // E.2 — the direct button's own refusals, before anything is read: `netConfirmed` from it; the server switch off.
   [DIRECT_NOT_ELIGIBLE_CODE]: { status: 400, outcome: "blocked" },
   [DIRECT_EMISSION_DISABLED_CODE]: { status: 409, outcome: "blocked" },

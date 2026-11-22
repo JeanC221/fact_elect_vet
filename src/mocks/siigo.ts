@@ -1,5 +1,5 @@
 import type {
-  SiigoInvoicePayload,
+  SiigoFullInvoicePayload,
   SiigoInvoiceResponse,
   SiigoPaymentType,
   SiigoProduct,
@@ -47,7 +47,7 @@ export const mockSiigoPaymentTypes: SiigoPaymentType[] = [
   { id: 8466, name: "Transferencia Bancaria", type: "transfer", active: true },
 ];
 
-export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
+export const mockSiigoInvoicePayloads: SiigoFullInvoicePayload[] = [
   {
     document: { id: 2372 },
     date: "2026-08-15",
