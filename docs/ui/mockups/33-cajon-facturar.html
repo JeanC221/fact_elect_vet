@@ -1,0 +1,257 @@
+<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cajón Facturar · opción B</title>
+<style>
+/* Layout: columna de lectura a la izquierda (flujo, origen de datos, qué pasa al emitir) y el cajón de 440px fijo a la derecha; una columna en móvil.
+   El cajón usa la paleta real de producción (app solo-claro) con tokens fijos en ambos temas. */
+:root{
+  --bg:#F4F6F8; --fg:#1A202C; --muted:#5A6A85; --line:#E2E8F0; --panel:#FFFFFF; --accent:#0052CC; --chip:#E8F0FC;
+  --p-grey:#F4F6F8; --p-white:#FFFFFF; --p-blue:#0052CC; --p-ink:#1A202C; --p-muted:#5A6A85;
+  --p-grid:#E2E8F0; --p-row:#B8C2D0; --p-input:#8090A6; --p-head:#E9EEF5;
+  --ok-t:#0F5132; --ok-b:#D1E7DD; --ok-br:#BADACC;
+  --wa-t:#664D03; --wa-b:#FFF3CD; --wa-br:#FFECB5;
+  --er-t:#842029; --er-b:#F8D7DA; --er-br:#F5C2C7; --er-line:#B42318;
+  --in-t:#0B3D91; --in-b:#E8F0FC; --in-br:#B3CCF2;
+  --font:"Segoe UI",system-ui,-apple-system,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#11161F;--fg:#E6EAF0;--muted:#9AA8BE;--line:#2A3342;--panel:#18202B;--accent:#5B9BFF;--chip:#1E2C44;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161F;--fg:#E6EAF0;--muted:#9AA8BE;--line:#2A3342;--panel:#18202B;--accent:#5B9BFF;--chip:#1E2C44;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.5;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+h1{font-size:24px;margin:0;text-wrap:balance}
+h2{font-size:17px;margin:0;text-wrap:balance}
+p{margin:0}
+.lead{color:var(--muted);max-width:75ch}
+.tag{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.sec{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tbl-wrap{overflow-x:auto}
+table.t{border-collapse:collapse;width:100%;min-width:560px;font-size:13px}
+table.t th,table.t td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.src{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:0 6px;background:var(--chip);color:var(--accent)}
+code{font-size:12px;background:var(--chip);padding:1px 4px;border-radius:4px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.fstep{border:1px solid var(--line);border-radius:6px;padding:9px 10px;background:var(--bg);display:flex;flex-direction:column;gap:2px;min-width:0}
+.fstep b{font-size:13px}.fstep span{font-size:12px;color:var(--muted)}
+.fsrc{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+.switch{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.switch button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:5px 10px;cursor:pointer}
+.switch button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:20px;align-items:start}
+.notes{display:flex;flex-direction:column;gap:12px;min-width:0}
+.notes ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:900px){.stage{grid-template-columns:1fr}}
+
+/* ===== Cajón (producción, fijo) ===== */
+.dr{width:100%;max-width:440px;background:var(--p-white);color:var(--p-ink);border:1px solid var(--p-row);border-radius:6px;display:flex;flex-direction:column;font-size:13px;overflow:hidden;box-shadow:0 1px 2px rgba(26,32,44,.08);color-scheme:light;position:sticky;top:12px}
+.dr-h{display:flex;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--p-grid)}
+.dr-h .t{font-size:15px;font-weight:700}.dr-h .s{font-size:12px;color:var(--p-muted)}
+.x{width:26px;height:26px;border:1px solid var(--p-grid);border-radius:4px;display:grid;place-items:center;color:var(--p-muted);flex:none}
+.dr-b{padding:12px 14px;display:flex;flex-direction:column;gap:13px}
+.st{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--p-muted);display:flex;justify-content:space-between;align-items:center}
+.st a{color:var(--p-blue);text-transform:none;letter-spacing:0;font-weight:600;font-size:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.full{grid-column:1/-1}
+.f{display:flex;flex-direction:column;gap:3px;min-width:0}
+.f label{font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:6px}
+.f label small{font-weight:600;font-size:10.5px;color:var(--p-muted)}
+.in{height:32px;border:1px solid var(--p-input);border-radius:4px;padding:0 8px;display:flex;align-items:center;background:var(--p-white);color:var(--p-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.in.err{border-color:var(--er-line);box-shadow:inset 0 0 0 1px var(--er-line)}
+.in.warn{border-color:#B45309}
+.in.sel::after{content:"▾";margin-left:auto;color:var(--p-muted);padding-left:6px}
+.in.empty{color:var(--p-muted)}
+.hint{font-size:11px;color:var(--p-muted)}
+.hint.er{color:var(--er-t);font-weight:600}
+.hint.wa{color:var(--wa-t);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;border:1px solid;white-space:nowrap}
+.pill.ok{color:var(--ok-t);background:var(--ok-b);border-color:var(--ok-br)}
+.pill.wa{color:var(--wa-t);background:var(--wa-b);border-color:var(--wa-br)}
+.pill.er{color:var(--er-t);background:var(--er-b);border-color:var(--er-br)}
+.pill.in{color:var(--in-t);background:var(--in-b);border-color:var(--in-br)}
+.pill.gr{color:var(--p-muted);background:var(--p-grey);border-color:var(--p-grid)}
+.box{border:1px solid var(--p-grid);border-radius:4px;padding:9px 10px;display:flex;flex-direction:column;gap:8px;background:var(--p-white)}
+.box.wa{border-color:var(--wa-br);background:#FFFBEB}
+.box.in{border-color:var(--in-br);background:#F7FAFF}
+.box.er{border-color:var(--er-br);background:#FFF7F8}
+.box.gr{background:var(--p-grey)}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:3px 8px;font-size:12.5px;margin:0}
+.kv dt{color:var(--p-muted)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.lnk{color:var(--p-blue);font-weight:600;font-size:12px}
+.btn2{border:1px solid var(--p-input);border-radius:4px;padding:3px 9px;font-size:12px;background:var(--p-white);color:var(--p-ink);white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--p-input);border-radius:4px;overflow:hidden;align-self:flex-start}
+.seg span{padding:4px 10px;font-size:12px}.seg span+span{border-left:1px solid var(--p-grid)}
+.seg .on{background:var(--p-blue);color:#fff}
+.chk{display:flex;flex-wrap:wrap;gap:4px}
+.note{font-size:11.5px;color:var(--p-muted);border-top:1px dashed var(--p-grid);padding-top:6px}
+table.cmp{width:100%;border-collapse:collapse;font-size:12px}
+table.cmp th{background:var(--p-head);text-align:left;font-size:11px;padding:4px 6px}
+table.cmp td{padding:5px 6px;border-bottom:1px solid var(--p-grid);vertical-align:top;overflow-wrap:anywhere}
+table.cmp td.use{font-weight:700}
+table.cmp tr.d td{background:#FFF8DC}
+.collapse{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--p-grid);border-radius:4px;padding:7px 10px;background:var(--p-grey);font-variant-numeric:tabular-nums;width:100%;font:inherit;font-size:13px;color:var(--p-ink);cursor:pointer;text-align:left}
+table.it{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+table.it th{background:var(--p-head);text-align:left;font-size:11px;padding:5px 8px}
+table.it td{padding:5px 8px;border-bottom:1px solid var(--p-grid)}
+table.it .n{text-align:right;white-space:nowrap}
+.tot{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-variant-numeric:tabular-nums;border-top:1px solid var(--p-grid);padding-top:8px}
+.tot .k2{color:var(--p-muted)}.tot .v{text-align:right}
+.tot .big{font-size:16px;font-weight:700}
+.dr-f{border-top:1px solid var(--p-grid);background:var(--p-grey);padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.cta{height:38px;border-radius:4px;background:var(--p-blue);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
+.cta.off{background:#A9B6C9}
+.why{font-size:12px;color:var(--er-t);font-weight:600}
+.foot{display:flex;justify-content:space-between;font-size:11px;color:var(--p-muted);align-items:center}
+.mode{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--ok-t)}
+.mode::before{content:"";width:7px;height:7px;border-radius:50%;background:#198754;box-shadow:0 0 0 3px #D1E7DD}
+.pay{display:flex;flex-direction:column;gap:5px}
+.ld{display:flex;align-items:baseline;gap:6px;font-size:13px}
+.ld .lk{color:var(--p-muted)}
+.ld .dots{flex:1;border-bottom:1px dotted var(--p-row);transform:translateY(-3px);min-width:16px}
+.ld .v{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+@media (max-width:480px){.grid2{grid-template-columns:1fr}}
+</style>
+
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <span class="tag">fact_elect_vet · cajón «Facturar factura» · opción B</span>
+    <h1>Resumen y confirmar</h1>
+    <p class="lead">El cajón se lee como una prefactura. Si el cliente ya existe en Siigo, recepción no escribe nada y emite con un clic. Si es nuevo, el cajón arma el cliente con los datos de Provet y pide solo lo que falta o está mal. Nada vuelve a Provet.</p>
+  </header>
+
+  <section class="sec">
+    <h2>Cliente nuevo: de Provet a Siigo</h2>
+    <div class="flow">
+      <div class="fstep"><span class="fsrc">Provet</span><b>1. Recepción crea el cliente</b><span>Como hoy, en la ficha de Provet</span></div>
+      <div class="fstep"><span class="fsrc">App</span><b>2. Lee la ficha</b><span>Nombre, documento, correo, calle y ciudad</span></div>
+      <div class="fstep"><span class="fsrc">Siigo</span><b>3. Busca el documento</b><span>Al abrir el cajón</span></div>
+      <div class="fstep"><span class="fsrc">App</span><b>4. Valida y completa</b><span>Marca lo que falta; la responsabilidad fiscal sale de Ajustes</span></div>
+      <div class="fstep"><span class="fsrc">Siigo</span><b>5. Crea y factura</b><span>Un solo envío: el cliente se crea con la factura</span></div>
+    </div>
+    <div class="tbl-wrap"><table class="t">
+      <thead><tr><th>Campo del cliente en Siigo</th><th>De dónde sale</th><th>Si falta o está mal</th></tr></thead>
+      <tbody>
+        <tr><td>Persona / Empresa</td><td><span class="src">Cajón</span> Persona por defecto</td><td>Se cambia en el selector</td></tr>
+        <tr><td>Tipo y número de documento</td><td><span class="src">Provet</span></td><td>Error en rojo; se corrige en el cajón</td></tr>
+        <tr><td>Nombres y apellidos (o razón social)</td><td><span class="src">Provet</span> partido en dos</td><td>Aviso si quedó todo en un campo</td></tr>
+        <tr><td>Correo</td><td><span class="src">Provet</span></td><td>Error en rojo. La app lo exige porque por ahí llega la factura (Siigo no lo exige)</td></tr>
+        <tr><td>Dirección</td><td><span class="src">Provet</span> calle</td><td>Error en rojo si viene vacía</td></tr>
+        <tr><td>Ciudad</td><td><span class="src">Provet</span> si coincide exacto; si no, la de <span class="src">Ajustes</span></td><td>Aviso ámbar si se usó la predeterminada</td></tr>
+        <tr><td>Responsabilidad fiscal</td><td><span class="src">Ajustes → Mapeo</span> (R-99-PN)</td><td>Visible y editable; Provet no la tiene</td></tr>
+        <tr><td><s>Teléfono</s></td><td colspan="2">Eliminado: no es obligatorio en Siigo</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <div class="switch" role="group" aria-label="Estado del cliente">
+    <button type="button" data-s="same">Existe en Siigo</button>
+    <button type="button" data-s="diff">Existe con otros datos</button>
+    <button type="button" data-s="nomail">Existe sin correo en Siigo</button>
+    <button type="button" data-s="newok">Nuevo · datos completos</button>
+    <button type="button" data-s="newerr">Nuevo · datos con errores</button>
+    <button type="button" data-s="unk">Sin confirmar</button>
+    <button type="button" data-s="dup">2 terceros en Siigo</button>
+    <button type="button" data-s="chg">Documento cambiado (✎)</button>
+    <button type="button" data-s="final">Consumidor final</button>
+  </div>
+  <div class="switch" role="group" aria-label="Forma de pago de la clínica" style="margin-top:-12px">
+    <button type="button" data-p="credito">Pago: Crédito</button>
+    <button type="button" data-p="contado">Pago: Contado</button>
+  </div>
+
+  <div class="stage">
+    <div class="notes">
+      <section class="sec" id="notes"></section>
+      <section class="sec">
+        <h2>Igual en todos los estados</h2>
+        <ul>
+          <li><b>Pago</b> en lectura, tipo libro contable. En crédito muestra <b>Recibo pendiente</b>: el abono se registra a mano en Siigo después de emitir. En contado no aparece.</li>
+          <li><b>Ítems plegados</b>; el botón despliega la tabla.</li>
+          <li><b>Un solo precio</b>: Total factura. El valor pagado aparece solo si no coincide con el total.</li>
+          <li>Si el botón está apagado, la razón va escrita debajo y lleva al campo.</li>
+        </ul>
+      </section>
+    </div>
+    <div id="drawer"></div>
+  </div>
+</div>
+
+<script>
+const P={name:"ASUNCION MARIELA CARABALLO TORNE",first:"ASUNCION MARIELA",last:"CARABALLO TORNE",email:"dayanara0990@hotmail.com",doc:"22426101"};
+const ITEMS=[["CONSULTA MEDICINA GENERAL",1,85000],["HEMOGRAMA COMPLETO",1,68000],["ECOGRAFÍA ABDOMINAL",1,150000],["SUERO RINGER LACTATO 500ML",1,15000],["FORTIFLORA CANINO",2,10000],["JERINGA 1ML, 3ML, 5ML, 10ML",1,1800]];
+const $m=n=>"$ "+n.toLocaleString("es-CO");
+let state="newerr", open=false, payMode="credito";
+const ld=(k,v)=>`<div class="ld"><span class="lk">${k}</span><span class="dots"></span><span class="v">${v}</span></div>`;
+const payBlock=()=>payMode==="credito"
+ ? `<div class="pay">${ld("Forma","Crédito")}<div class="row"><span class="pill wa">Recibo pendiente</span><span class="hint">Después de emitir, registre el abono en Siigo</span></div></div>`
+ : `<div class="pay">${ld("Forma","Contado")}</div>`;
+
+const seg=t=>`<div class="seg">${["Persona","Empresa","Consumidor final"].map(x=>`<span class="${x===t?"on":""}">${x}</span>`).join("")}</div>`;
+const ro=(rows)=>`<dl class="kv">${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join("")}</dl>`;
+const fld=(label,val,{src,cls="",hint="",hcls="",full=false}={})=>`<div class="f ${full?"full":""}"><label>${label}${src?`<small>${src}</small>`:""}</label><div class="in ${cls}">${val||"&nbsp;"}</div>${hint?`<span class="hint ${hcls}">${hint}</span>`:""}</div>`;
+const fiscal=(err)=>`${fld("Dirección",err?"":"CRA 43 # 70-12",{src:"Provet",cls:err?"err":"",hint:err?"Provet no tiene dirección. Escríbala aquí":"",hcls:"er",full:true})}
+ ${fld("Ciudad","Barranquilla, Atlántico",{src:err?"Ajustes":"Provet",cls:(err?"sel warn":"sel"),hint:err?"«B/quilla» en Provet no coincide: se usó la de Ajustes":"",hcls:"wa"})}
+ ${fld("Resp. fiscal","R-99-PN · No responsable",{src:"Ajustes",cls:"sel"})}`;
+
+const V={
+ same:{badge:'<span class="pill ok">✓ Cliente existente</span>',box:"",body:()=>ro([["Nombre",`<b>${P.name}</b>`],["Documento","CC "+P.doc+' <span class="lnk" title="Facturar a otro documento">✎</span>'],["Correo",P.email]]),
+   cta:"Emitir factura · "+$m(329800),
+   notes:["Caso común. Recepción revisa y pulsa Emitir.","Nada editable en el cliente: Siigo usaría sus datos de todas formas.","«Cambiar cliente» solo para facturar a otra persona (otro documento)."]},
+ nomail:{badge:'<span class="pill wa">Cliente existente · sin correo en Siigo</span>',box:"wa",body:()=>ro([["Nombre",`<b>${P.name}</b>`],["Documento","CC "+P.doc+' <span class="lnk" title="Facturar a otro documento">✎</span>'],["Correo",'<span class="hint wa">Sin correo en Siigo</span>']])+`<div class="hint">Agréguele un contacto con correo en Siigo Nube y pulse Reintentar. Siigo no usa el correo de Provet para un cliente que ya existe.</div><div class="row"><span></span><span class="btn2">Reintentar</span></div>`,
+   cta:"Emitir factura · "+$m(329800),
+   notes:["Medido: 5 de 40 facturas recientes (≈ 1 de cada 8) son de clientes sin correo en Siigo.","No bloquea: solo avisa. Siigo podría rechazar la factura (error customer_settings), y entonces no se crea nada.","Se arregla en Siigo Nube, no en el cajón: el correo de Provet no llega a un cliente existente.","Reintentar vuelve a consultar Siigo; si ya tiene correo, pasa a «Cliente existente»."]},
+ diff:{badge:'<span class="pill wa">Cliente existente · nombre distinto</span>',box:"wa",body:()=>ro([["Documento","CC "+P.doc+' <span class="lnk" title="Facturar a otro documento">✎</span>']])+`<table class="cmp"><thead><tr><th></th><th>Provet</th><th>Sale en la factura</th></tr></thead><tbody><tr class="d"><td>Nombre</td><td>${P.name}</td><td class="use">MARIELA CARABALLOS</td></tr><tr><td>Correo</td><td>${P.email}</td><td class="use">${P.email}</td></tr></tbody></table><div class="row"><span class="hint">Para cambiarlo, corríjalo en Siigo y recargue.</span></div>`,
+   cta:"Emitir factura · "+$m(329800),
+   notes:["No bloquea: el tercero de Siigo es válido, solo distinto.","Solo se resaltan las filas que difieren.","Reemplaza el aviso amarillo de 4 líneas de hoy."]},
+ newok:{badge:'<span class="pill in">Cliente nuevo</span>',box:"in",body:()=>`<div class="chk"><span class="pill ok">✓ Documento</span><span class="pill ok">✓ Correo</span><span class="pill ok">✓ Dirección</span><span class="pill ok">✓ Ciudad</span></div><div class="grid2">${fld("Nombres","ANDRÉS FELIPE",{src:"Provet"})}${fld("Apellidos","MOLINA RUIZ",{src:"Provet"})}${fld("Tipo","Cédula",{src:"Provet",cls:"sel"})}${fld("Número","1045789632",{src:"Provet"})}${fld("Correo","amolina@gmail.com",{src:"Provet",full:true})}${fiscal(false)}</div><div class="note">Estos datos crean el cliente en Siigo. Provet no cambia.</div>`,
+   cta:"Crear cliente y emitir · "+$m(329800),
+   notes:["Todo viene de Provet; solo la responsabilidad fiscal sale de Ajustes.","Los campos ya están validados al abrir: recepción revisa y emite.","El botón dice que también crea el cliente."]},
+ newerr:{badge:'<span class="pill in">Cliente nuevo</span>',box:"in",body:()=>`<div class="chk"><span class="pill ok">✓ Documento</span><span class="pill er">✕ Correo</span><span class="pill er">✕ Dirección</span><span class="pill wa">! Ciudad</span></div><div class="grid2">${fld("Nombres","ANDRÉS FELIPE MOLINA RUIZ",{src:"Provet",cls:"warn",hint:"¿Incluye los apellidos?",hcls:"wa"})}${fld("Apellidos","",{src:"Provet",cls:"err empty",hint:"Obligatorio",hcls:"er"})}${fld("Tipo","Cédula",{src:"Provet",cls:"sel"})}${fld("Número","1045789632",{src:"Provet"})}${fld("Correo","amolina@gmail",{src:"Provet",cls:"err",hint:"Le falta el dominio (.com, .co…)",hcls:"er",full:true})}${fiscal(true)}</div><div class="note">Estos datos crean el cliente en Siigo. Provet no cambia.</div>`,
+   cta:"Crear cliente y emitir · "+$m(329800),off:true,why:"Falta: apellidos, correo, dirección →",
+   notes:["Los errores se muestran <b>al abrir</b>, sin esperar a que toquen el campo.","Rojo bloquea (apellidos, correo, dirección). Ámbar avisa (nombre largo, ciudad de Ajustes).","Así se dan cuenta: los chips de arriba resumen y la línea bajo el botón lleva al primer campo malo.","Lo corregido aquí solo va a Siigo. Si quieren Provet al día, lo corrigen allá aparte."]},
+ unk:{badge:'<span class="pill gr">Sin confirmar en Siigo</span>',box:"gr",body:()=>`<div class="row"><span class="hint">No se pudo consultar Siigo. Si el cliente ya existe, Siigo usará sus datos.</span><span class="btn2">Reintentar</span></div><div class="grid2">${fld("Nombres",P.first,{src:"Provet"})}${fld("Apellidos",P.last,{src:"Provet"})}${fld("Número",P.doc,{src:"Provet"})}${fld("Correo",P.email,{src:"Provet"})}${fiscal(false)}</div>`,
+   cta:"Emitir factura · "+$m(329800),
+   notes:["No bloquea: Siigo decide al recibir la factura.","Pide los datos como si fuera nuevo, por si no existe.","Reintentar consulta otra vez sin cerrar el cajón."]},
+ dup:{badge:'<span class="pill er">2 terceros con este documento</span>',box:"er",body:()=>ro([["Documento","CC "+P.doc]])+`<div class="row"><span class="hint er">No se sabe a cuál de los dos se factura. Deje uno solo en Siigo y recargue.</span></div>`,
+   cta:"Emitir factura · "+$m(329800),off:true,why:"Bloqueada: documento duplicado en Siigo",
+   notes:["Único estado del cliente que bloquea.","Antes de construirlo: medir qué hace Siigo con un documento duplicado."]},
+ chg:{badge:'<span class="pill ok">✓ Cliente existente</span>',box:"",body:()=>`<div class="grid2">${fld("Tipo","NIT",{cls:"sel"})}${fld("Número","900123456-8",{hint:"NIT a emitir: 900123456-<b>8</b>"})}</div>`+ro([["Razón social","<b>INVERSIONES CARABALLO SAS</b>"],["Correo","contabilidad@invcaraballo.co"]])+`<div class="row"><span class="pill wa">Distinto de Provet (CC ${P.doc})</span><span class="lnk">Volver al de Provet</span></div>`,
+   cta:"Emitir factura · "+$m(329800),
+   notes:["Al pulsar ✎ el documento se vuelve editable (tipo y número).","Al terminar de escribir, la app consulta Siigo y el bloque se rehace: existente, nuevo o duplicado, igual que con el de Provet.","La insignia ámbar deja claro que esta factura no va al cliente de Provet.","«Volver al de Provet» deshace el cambio.","Provet no cambia. El historial guarda el documento con que se emitió."]},
+ final:{badge:'<span class="pill gr">Consumidor final</span>',box:"gr",body:()=>ro([["Tercero","<b>Consumidor final</b>"],["Documento","222222222222"]])+`<span class="lnk">Facturar a nombre del cliente de Provet</span>`,
+   cta:"Emitir factura · "+$m(329800),
+   notes:["Elegido en el selector; ya no es un botón aparte.","Sin campos del cliente."]}
+};
+
+function drawer(){const v=V[state];
+ const tipo=state==="final"?"Consumidor final":"Persona";
+ const items=open?`<table class="it"><thead><tr><th>Ítem</th><th class="n">Cant.</th><th class="n">Valor</th></tr></thead><tbody>${ITEMS.map(i=>`<tr><td>${i[0]}</td><td class="n">${i[1]}</td><td class="n">${$m(i[2])}</td></tr>`).join("")}</tbody></table>`:"";
+ return `<div class="dr"><div class="dr-h"><div><div class="t">Facturar 11260011757</div><div class="s">ROSE · 21 nov 2026 · Consulta</div></div><div class="x">✕</div></div>
+ <div class="dr-b">
+  <div class="st">Se factura a</div>
+  ${seg(tipo)}
+  <div class="box ${v.box}">${v.badge}${v.body()}</div>
+  <div class="st">Pago <a>Editar</a></div>
+  ${payBlock()}
+  <div class="st">Detalle</div>
+  <button type="button" class="collapse" id="tog" aria-expanded="${open}"><span><b>6 ítems</b></span><span>${open?"ocultar ▾":"ver detalle ▸"}</span></button>${items}
+  <div class="tot"><span class="k2">Total factura</span><span class="v big">${$m(329800)}</span></div>
+ </div>
+ <div class="dr-f"><div class="cta ${v.off?"off":""}">${v.cta.split(" · ")[0]}</div>${v.why?`<div class="why">${v.why}</div>`:""}<div class="foot"><span class="mode">Producción</span></div></div></div>`;}
+
+function render(){
+ document.getElementById("drawer").innerHTML=drawer();
+ const v=V[state];
+ document.getElementById("notes").innerHTML=`<span class="k">Este estado</span><h2>${document.querySelector(`[data-s="${state}"]`).textContent}</h2><ul>${v.notes.map(n=>`<li>${n}</li>`).join("")}</ul>`;
+ document.querySelectorAll(".switch button[data-s]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.s===state)));
+ document.querySelectorAll(".switch button[data-p]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.p===payMode)));
+ document.getElementById("tog").addEventListener("click",()=>{open=!open;render();});
+}
+document.querySelectorAll(".switch button[data-s]").forEach(b=>b.addEventListener("click",()=>{state=b.dataset.s;render();}));
+document.querySelectorAll(".switch button[data-p]").forEach(b=>b.addEventListener("click",()=>{payMode=b.dataset.p;render();}));
+render();
+</script>
+
+</html>
