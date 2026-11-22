@@ -2289,7 +2289,19 @@ Plan `docs/PLAN_CAJON_FACTURAR.md` (rediseño del cajón «Facturar factura», o
 - **Evidence gate:** no aplica (no es guard).
 - **Siguiente:** CF5 (Sonnet, `frontend-stack`), luego CF7 (Opus).
 
+#### CF5 ✅ (2026-11-22)
+- **Qué:** 5 componentes de presentación nuevos en `src/components/`, sin montar aún en el cajón (eso es CF7): `DrawerCustomerBlock` (insignia, solo lectura, tabla Provet ↔ «Sale en la factura», ✎, «Volver al de Provet», Reintentar), `DrawerCustomerFields` (campos de `view.visibleFields` con origen, chips ✓/✕, avisos ámbar, ids `qe-*`), `DrawerPaymentLedger` (libro `Forma ··· Crédito|Contado`, «Recibo pendiente», selector solo si falta el medio, «Pagado» solo si no cuadra), `DrawerItemsFold` (plegado, cuenta ítems) y `DrawerTotal` («Total factura», un solo precio; exporta `drawerMoney`).
+- **Tests (RED confirmado, módulos inexistentes):** `DrawerCustomerBlock.test.ts` (12, los 8 estados de §2 + consultando + opción A + edición del documento sin ids duplicados) y `DrawerPaymentParts.test.ts` (8).
+- **Gates:** `tsc` ✔ · `vitest` 329 archivos / 7184 pasan (16 omitidos) · `next build` ✔.
+- **`wc -l`:** `DrawerCustomerBlock` 94 · `DrawerCustomerFields` 82 · `DrawerPaymentLedger` 81 · `DrawerItemsFold` 31 · `DrawerTotal` 14 (todos < 150).
+- **Decisiones para CF7:** (1) el ledger de contado muestra también «Medio ··· Efectivo» cuando hay medio (dato que sale en la factura; el mockup solo muestra «Contado»); quitar si Jean lo prefiere. (2) `DrawerCustomerFields` trae su propio NIT-DV (`nit-dv`, `nit-ambiguous`) y el cajón aún tiene el suyo: CF7 borra el viejo. (3) `DrawerPaymentLedger` recibe `mode` ausente como contado. (4) Los errores a mostrar los decide el padre (`errors`): CF7 pasa todos al abrir si el cliente es nuevo (H10). (5) El selector Persona / Empresa / Consumidor final y el estado `editingDocument` viven en CF7.
+- **Evidence gate:** no aplica (no es guard; ningún estado bloquea).
+- **Siguiente:** CF7 (Opus, `/code-review high`); CF8 después.
+
 ## Last Update
+### Plan CF (cajón Facturar): CF5 ✅ (2026-11-22)
+- 5 componentes de presentación del cajón (`DrawerCustomerBlock`, `DrawerCustomerFields`, `DrawerPaymentLedger`, `DrawerItemsFold`, `DrawerTotal`), aún sin montar; 20 tests. Gates: `tsc` ✔, `vitest` 7184 ✔ (329 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF7` (**Opus**, `/code-review high`).
+
 ### Plan CF (cajón Facturar): CF6 ✅ (2026-11-22)
 - Avisos del cajón extraídos a `DrawerAlerts.tsx` y `DrawerDataAlerts.tsx`; `QuickEditDrawer.tsx` 590 → 423; tests del cajón sin editar. Gates: `tsc` ✔, `vitest` 7164 ✔ (327 archivos), `next build` ✔. Detalle en `### Resolved — Plan CF`. Siguiente: `/clear` y `/subtarea CF5` (Sonnet).
 
