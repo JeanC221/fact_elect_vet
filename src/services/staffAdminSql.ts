@@ -14,6 +14,11 @@ export const INSERT_STAFF_USER_SQL = `INSERT INTO staff_users (email, display_na
 VALUES ($1, $2, $3, $4)
 RETURNING id`;
 
+/** The web panel: the admin typed the password, so it is definitive (literal `false`, never input). */
+export const INSERT_STAFF_USER_CHOSEN_SQL = `INSERT INTO staff_users (email, display_name, role, password_hash, must_change_password)
+VALUES ($1, $2, $3, $4, false)
+RETURNING id`;
+
 /** `mustChange = false` only for a password the admin chose (a literal, never input). The new hash already invalidates the `sv` (§13.2-C); the epoch, in case 8.6 stops including the hash. */
 export const resetStaffPasswordSql = (by: StaffTargetColumn, mustChange = true) => `UPDATE staff_users
 SET password_hash = $2, must_change_password = ${mustChange}, session_epoch = session_epoch + 1

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 
 /**
- * U2 — `PATCH /api/settings/users/[id]` (reset, deactivate, reactivate,
+ * U2 — `PATCH /api/settings/users/[id]` (setPassword, deactivate, reactivate,
  * revoke). Service mocked (guards pinned by `staffAdmin.test.ts` and the
  * `.pg`); this pins the HTTP contract and that this instance's session cache
  * forgets the person after every change.
@@ -58,7 +58,7 @@ const serviceCalls = () =>
   svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length + svc.del.mock.calls.length + prof.rename.mock.calls.length + prof.unlock.mock.calls.length;
 
 describe("PATCH /api/settings/users/[id] — access", () => {
-  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename", "setPassword", "delete"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
+  it.each(["deactivate", "reactivate", "revoke", "unlock", "rename", "setPassword", "delete"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
     const body = action === "rename" ? { action, displayName: "Ana" } : action === "setPassword" ? { action, password: CHOSEN } : { action };
     const anon = anonymousRequest(`/api/settings/users/${ID}`, { method: "PATCH", body });
     expect((await PATCH(anon, ctx(ID))).status).toBe(401);
@@ -67,9 +67,10 @@ describe("PATCH /api/settings/users/[id] — access", () => {
   });
 
   it.each([
-    ["a non-uuid id", { action: "reset" }, "nope"],
+    ["a non-uuid id", { action: "revoke" }, "nope"],
     ["an unknown action", { action: "purge" }, ID],
-    ["an extra key", { action: "reset", role: "admin" }, ID],
+    ["an extra key", { action: "revoke", role: "admin" }, ID],
+    ["the removed «reset» action", { action: "reset" }, ID],
     ["invalid JSON", "{", ID],
     ["setPassword without a password", { action: "setPassword" }, ID],
     ["setPassword with 9 characters", { action: "setPassword", password: "corta1234" }, ID],
@@ -87,16 +88,10 @@ describe("PATCH /api/settings/users/[id] — access", () => {
 });
 
 describe("PATCH /api/settings/users/[id] — actions", () => {
-  it("reset: the password comes once, no-store; the actor is the session's admin; cache forgotten", async () => {
-    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: PASSWORD });
-    const res = await patch(adminCookie, { action: "reset" }, ID.toUpperCase());
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ id: ID, active: true, temporaryPassword: PASSWORD, lockoutCleared: true });
-    const [, actor, target] = svc.reset.mock.calls[0];
-    expect(actor).toEqual(ADMIN_ACTOR);
-    expect(target).toEqual({ id: ID });
-    expect(cache.invalidated).toEqual([ID]);
+  it("the old «reset» (random temporary password) is refused: 400, nothing called", async () => {
+    const res = await patch(adminCookie, { action: "reset" });
+    expect(res.status).toBe(400);
+    expect(serviceCalls()).toBe(0);
   });
 
   it.each([
@@ -134,16 +129,16 @@ describe("PATCH /api/settings/users/[id] — actions", () => {
     expect((await patch(adminCookie, { action: "revoke" })).status).toBe(404);
   });
 
-  it("reset of an unknown id ⇒ 404, no password in the body", async () => {
+  it("setPassword of an unknown id ⇒ 404, no password in the body", async () => {
     svc.reset.mockResolvedValue({ ok: false, reason: "not_found" });
-    const res = await patch(adminCookie, { action: "reset" });
+    const res = await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(res.status).toBe(404);
-    expect(await res.text()).not.toContain("temporaryPassword");
+    expect(await res.text()).not.toContain(CHOSEN);
   });
 
   it("a database failure ⇒ 503 in Spanish, the log without the password", async () => {
     svc.reset.mockRejectedValue(new Error(`x ${PASSWORD}`));
-    const res = await patch(adminCookie, { action: "reset" });
+    const res = await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(res.status).toBe(503);
     expect((await res.json()).error.message).toMatch(/Recargue/);
     // The COMMIT may have landed: the cache forgets the person anyway.
@@ -190,28 +185,29 @@ describe("PATCH /api/settings/users/[id] — UP2: unlock, rename, reset clears t
     expect((await res.json()).error.message).toMatch(/nombre/i);
   });
 
-  it("reset also clears the email lockout (the actor is the admin)", async () => {
-    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: PASSWORD });
-    await patch(adminCookie, { action: "reset" });
+  it("setPassword also clears the email lockout (the actor is the admin)", async () => {
+    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: CHOSEN });
+    await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(prof.unlock.mock.calls[0].slice(1)).toEqual([ADMIN_ACTOR, { id: ID }]);
   });
 
   it.each([
     ["throws", () => prof.unlock.mockRejectedValue(Object.assign(new Error(`boom ${PASSWORD}`), { code: "55P03" }))],
     ["answers not_found", () => prof.unlock.mockResolvedValue({ ok: false, reason: "not_found" })],
-  ])("reset: clearing the lockout %s ⇒ still 200 with the password, lockoutCleared false, code logged", async (_l, arrange) => {
-    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: PASSWORD });
+  ])("setPassword: clearing the lockout %s ⇒ still 200, lockoutCleared false, code logged, no password echoed or logged", async (_l, arrange) => {
+    svc.reset.mockResolvedValue({ ok: true, id: ID, active: true, password: CHOSEN });
     arrange();
-    const res = await patch(adminCookie, { action: "reset" });
+    const res = await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ id: ID, active: true, temporaryPassword: PASSWORD, lockoutCleared: false });
+    expect(await res.json()).toEqual({ id: ID, active: true, lockoutCleared: false });
     expect(cache.invalidated).toEqual([ID]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(PASSWORD);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(CHOSEN);
   });
 
-  it("a failing reset never tries to clear the lockout", async () => {
+  it("a failing setPassword never tries to clear the lockout", async () => {
     svc.reset.mockResolvedValue({ ok: false, reason: "not_found" });
-    await patch(adminCookie, { action: "reset" });
+    await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(prof.unlock).not.toHaveBeenCalled();
   });
 

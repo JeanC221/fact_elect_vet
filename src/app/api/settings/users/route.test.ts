@@ -37,7 +37,7 @@ beforeEach(async () => {
 
 const post = (cookie: string, body: unknown) =>
   requestWithCookie(URL, cookie, { method: "POST", headers: { "Content-Type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
-const VALID = { email: " Nueva@Clinica.co", displayName: "Nueva Persona", role: "employee" };
+const VALID = { email: " Nueva@Clinica.co", displayName: "Nueva Persona", role: "employee", password: PASSWORD };
 
 describe("GET /api/settings/users", () => {
   it("no session ⇒ 401; employee ⇒ 403; the service is never reached", async () => {
@@ -89,30 +89,33 @@ describe("POST /api/settings/users", () => {
     expect(svc.create).not.toHaveBeenCalled();
   });
 
-  it("creates with the session's admin as the actor; the password comes once, no-store", async () => {
+  it("creates with the session's admin as the actor; the typed password is definitive and never echoed", async () => {
     svc.create.mockResolvedValue({ ok: true, id: NEW_ID, password: PASSWORD });
     const res = await POST(post(adminCookie, VALID));
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({
-      user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" },
-      temporaryPassword: PASSWORD,
-    });
-    const [, actor, input, deps] = svc.create.mock.calls[0];
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" } });
+    expect(text).not.toContain(PASSWORD);
+    expect(text).not.toContain("temporaryPassword");
+    const [, actor, input, deps, opts] = svc.create.mock.calls[0];
     expect(actor).toEqual({ kind: "admin", userId: FIXTURE_STAFF_IDS.admin });
     expect(input).toEqual({ email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" });
     expect(typeof deps.hash).toBe("function");
-    expect(typeof deps.newPassword).toBe("function");
+    expect(deps.newPassword()).toBe(PASSWORD);
+    expect(opts).toEqual({ mustChange: false });
   });
 
   it.each([
     ["invalid JSON", "{"],
     ["bad email", { ...VALID, email: "x" }],
     ["extra key", { ...VALID, active: false }],
+    ["missing password", { email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" }],
+    ["short password", { ...VALID, password: "corta1234" }],
   ])("%s ⇒ 400 in Spanish, nothing created", async (_l, body) => {
     const res = await POST(post(adminCookie, body));
     expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toMatch(/correo|nombre|rol/i);
+    expect((await res.json()).error.message).toMatch(/correo|nombre|rol|contraseña/i);
     expect(svc.create).not.toHaveBeenCalled();
   });
 

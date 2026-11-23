@@ -274,11 +274,11 @@ No hay login compartido: cada persona entra con su cuenta. La primera se crea co
 ### Cuentas
 
 Las cuentas viven en `staff_users` (`docs/sql/SQL_T8_identidad.sql`). Un admin las gestiona desde la app, en
-**Ajustes → Usuarios** (`/settings/users`): crear, restablecer contraseña, desactivar, reactivar, cerrar sesiones,
+**Ajustes → Usuarios** (`/settings/users`): crear (con la contraseña que escribe la administración), **Escribir contraseña…**, desactivar, reactivar, cerrar sesiones,
 **Quitar bloqueo** (libera el freno de login de **ese correo**, nunca el de la IP de la clínica; auditado) y **Editar
 nombre** (solo el nombre de pantalla; el correo no se cambia). «Ocultar desactivadas» viene marcada. **No se borran
 usuarios**: sus facturas y la auditoría apuntan a la cuenta, así que desactivar es el único «eliminar». La contraseña
-temporal se muestra una sola vez; **Restablecer contraseña** también limpia el bloqueo de ese correo. Roles: `admin` (Administración), `employee` (Recepción; `recepcion` es un
+que escribe la administración (al crear o con **Escribir contraseña…**) es la definitiva: no hay clave temporal ni cambio forzado en la web, y **Escribir contraseña…** también limpia el bloqueo de ese correo. Roles: `admin` (Administración), `employee` (Recepción; `recepcion` es un
 alias).
 
 **`scripts/usuarios.ts` es el respaldo de emergencia**: úselo solo si ningún admin puede entrar a la app (la primera
@@ -294,7 +294,7 @@ npx tsx scripts/usuarios.ts cerrar-sesiones --email ana@clinica.co
 npx tsx scripts/usuarios.ts listar
 ```
 
-- `crear` y `resetear` imprimen una contraseña temporal una sola vez. La persona la cambia en su primer login (10–128
+- Solo el script: `crear` y `resetear` imprimen una contraseña temporal una sola vez. La persona la cambia en su primer login (10–128
   caracteres); hasta entonces, toda página la lleva a `/settings/password`.
 - Al cerrar T8 (2026-10-13) había **un solo `admin`**. Conviene un segundo para no depender de una persona
   (**Ajustes → Usuarios** lo muestra).

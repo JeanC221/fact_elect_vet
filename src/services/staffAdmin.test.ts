@@ -85,6 +85,17 @@ describe("audit row with the session's admin", () => {
     expect(JSON.stringify(result)).not.toContain("scrypt.");
   });
 
+  it("create with mustChange:false (the web: the admin typed the password) inserts it definitive; the default keeps the script's forced change", async () => {
+    const f = fakeDb((sql) => (/^INSERT INTO staff_users/.test(sql) ? [{ id: EMP }] : []));
+    const input = { email: "ana@x.co", displayName: "Ana", role: "employee" as const };
+    await createStaffUser(f.db, actor, input, deps, { mustChange: false });
+    await createStaffUser(f.db, actor, input, deps);
+    const inserts = f.queries.filter((q) => /^INSERT INTO staff_users/.test(q.sql)).map((q) => q.sql);
+    expect(inserts[0]).toMatch(/must_change_password/);
+    expect(inserts[0]).toMatch(/false/);
+    expect(inserts[1]).not.toMatch(/must_change_password/);
+  });
+
   it("create: refuses input that is not normalized or has invisible characters, before hashing or connecting", async () => {
     const f = fakeDb(() => [{ id: EMP }]);
     for (const input of [

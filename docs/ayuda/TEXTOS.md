@@ -114,11 +114,11 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 **Cómo se usa**
 1. Escriba su correo y contraseña.
-2. La primera vez, cree una contraseña nueva de mínimo 10 caracteres.
+2. Puede cambiar su contraseña cuando quiera (mínimo 10 caracteres).
 3. Al terminar, pulse **Cerrar sesión**.
 
 **Si algo sale mal**
-- No recuerda la contraseña: pida una temporal al área que corresponde. No existe «olvidé mi contraseña».
+- No recuerda la contraseña: pida una nueva a Administración. No existe «olvidé mi contraseña».
 - Dice **Entrada en pausa por seguridad**: espere el tiempo indicado. No siga probando.
 - La sesión dura 8 horas. Si termina, pulse **Iniciar sesión**. Las facturas ya emitidas no se pierden.
 

@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PanelCard, PanelFailureAlert } from "@/components/ui/AdminPanel";
-import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
 import { UserPasswordDialog } from "@/components/UserPasswordDialog";
 import { UserRenameDialog } from "@/components/UserRenameDialog";
@@ -24,7 +23,7 @@ import { hiddenCount, rosterSummary, visibleUsers, type RowAction, type StaffUse
 export function UsersPanel({ selfId }: { selfId: string }) {
   const s = useStaffUsers();
   const [creating, setCreating] = useState(false);
-  // UX2 (U-01): «Desactivar», «Restablecer contraseña» and «Cerrar sesiones» cut someone off: each asks first.
+  // UX2 (U-01): «Desactivar», «Eliminar» and «Cerrar sesiones» cut someone off: each asks first.
   const [confirming, setConfirming] = useState<{ action: ConfirmedAction; user: StaffUserRow } | null>(null);
   const [acting, setActing] = useState(false);
   const [renaming, setRenaming] = useState<StaffUserRow | null>(null);
@@ -39,7 +38,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
   }
 
   function onAction(action: RowAction["id"], user: StaffUserRow) {
-    if (action === "deactivate" || action === "reset" || action === "revoke" || action === "delete") setConfirming({ action, user });
+    if (action === "deactivate" || action === "revoke" || action === "delete") setConfirming({ action, user });
     else if (action === "rename") setRenaming(user);
     else if (action === "setPassword") setChoosing(user);
     else void s.act(user, action);
@@ -110,7 +109,6 @@ export function UsersPanel({ selfId }: { selfId: string }) {
         onConfirm={() => confirming && void confirmed(confirming)}
         onCancel={() => setConfirming(null)}
       />
-      {s.temp && <TemporaryPasswordDialog name={s.temp.name} password={s.temp.password} onClose={s.clearTemp} />}
     </PanelCard>
   );
 }

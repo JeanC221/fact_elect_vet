@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  DEACTIVATE_STAFF_USER_SQL, INSERT_STAFF_AUDIT_BY_ADMIN_SQL, INSERT_STAFF_AUDIT_SQL, INSERT_STAFF_USER_SQL,
+  DEACTIVATE_STAFF_USER_SQL, INSERT_STAFF_AUDIT_BY_ADMIN_SQL, INSERT_STAFF_AUDIT_SQL, INSERT_STAFF_USER_CHOSEN_SQL, INSERT_STAFF_USER_SQL,
   LIST_STAFF_USERS_SQL, LOCK_ACTIVE_ADMINS_SQL, REACTIVATE_STAFF_USER_SQL, TX_SETUP_SQL,
   lockStaffUserSql, resetStaffPasswordSql, revokeStaffSessionsSql, type StaffTargetColumn,
 } from "@/services/staffAdminSql";
@@ -12,8 +12,8 @@ import {
  * U1 — staff administration (`docs/PLAN_USUARIOS_PANEL.md`), extracted from
  * `scripts/usuarios.ts`: one transaction per change, with its `staff.*` audit
  * row. Used by the script (actor `system`, users by email) and the web panel
- * (actor = the session's admin, users by id). Prints nothing: the temporary
- * password is returned once and the caller decides where it goes.
+ * (actor = the session's admin, users by id). Prints nothing: the password is
+ * returned once and the caller decides where it goes.
  */
 
 interface QueryResultLike { rows: Record<string, unknown>[]; rowCount: number | null }
@@ -50,9 +50,9 @@ export async function audit(c: DbClient, actor: StaffActor, event: StaffAuditEve
 
 export type CreateStaffUserResult = { ok: true; id: string; password: string } | { ok: false; reason: "duplicate_email" };
 
-/** `input` must already be normalized: re-checked here (the table's CHECK does not refuse invisible characters). */
+/** `input` must be normalized (re-checked: the CHECK misses invisible characters). `mustChange: false` ⇒ the admin's typed password, definitive. */
 export async function createStaffUser(
-  db: Db, actor: StaffActor, input: { email: string; displayName: string; role: StaffRole }, deps: PasswordDeps,
+  db: Db, actor: StaffActor, input: { email: string; displayName: string; role: StaffRole }, deps: PasswordDeps, opts: { mustChange?: boolean } = {},
 ): Promise<CreateStaffUserResult> {
   if (parseEmail(input.email) !== input.email || parseDisplayName(input.displayName) !== input.displayName) {
     throw new Error("Correo o nombre inválido: valide con parseEmail/parseDisplayName antes de crear.");
@@ -61,7 +61,7 @@ export async function createStaffUser(
   const hash = await deps.hash(password);
   try {
     const id = await transaction(db, async (c) => {
-      const res = await c.query(INSERT_STAFF_USER_SQL, [input.email, input.displayName, input.role, hash]);
+      const res = await c.query(opts.mustChange === false ? INSERT_STAFF_USER_CHOSEN_SQL : INSERT_STAFF_USER_SQL, [input.email, input.displayName, input.role, hash]);
       const newId = String(res.rows[0].id);
       await audit(c, actor, "staff.user_created", newId, input.role);
       return newId;

@@ -47,7 +47,7 @@ function noticeFor(res: LoginActionResult & { error: string }): Notice {
       icon: "clock",
       title: "Entrada en pausa por seguridad",
       text: res.error,
-      hint: "Si no recuerda la contraseña, pídale a Administración una temporal en vez de seguir probando.",
+      hint: "Si no recuerda la contraseña, pídale a Administración una contraseña nueva en vez de seguir probando.",
     };
   }
   return {
