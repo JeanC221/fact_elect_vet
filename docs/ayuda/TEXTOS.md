@@ -267,7 +267,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 ---
 
-# UX3 · «Facturar» según la emisión directa (Plan UX, C-01 y Y-03) — 2026-11-23, pendiente del «sí» de Jean
+# UX3 · «Facturar» según la emisión directa (Plan UX, C-01 y Y-03) — 2026-11-23, aprobado por Jean el 2026-11-23
 
 Reemplaza los textos del bloque «Facturar directo» de arriba en `src/content/ayuda.ts`. Motivo: con la emisión directa apagada
 (lo normal en este servidor) la fila dice **Facturar** y abre el panel; nunca aparece **Sí, emitir $…**. El botón no cambia (P-UX1, default).
