@@ -130,6 +130,7 @@ export function describeAuditContext(e: AuditEventWire): string {
  */
 export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
   "invoice.emit": "Factura emitida",
+  "invoice.vat_check": "Revisión del IVA (Siigo contra Provet)",
   "annulment.emit": "Factura anulada",
   "partial_credit_note.emit": "Nota crédito parcial emitida",
   "claim.admin_release": "Consulta desbloqueada",
