@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { listAuditEvents, AUDIT_LIST_MAX_LIMIT } from "@/services/auditLog";
 import { requireAdmin } from "@/services/routeGuard";
+import { canSeeVatCheck, VAT_CHECK_EVENT } from "@/services/vatCheckViewer";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const { events, nextCursor } = await listAuditEvents({
       since: q.since,
       eventPrefix: q.event,
+      // `invoice.vat_check` is read by one account only (`VAT_CHECK_VIEWER_ID`); every other admin never receives it.
+      excludeEventPrefix: canSeeVatCheck(guard.payload.sub) ? undefined : VAT_CHECK_EVENT,
       consultationId: q.consultationId,
       beforeId: q.before,
       limit: q.limit ?? DEFAULT_LIMIT,
