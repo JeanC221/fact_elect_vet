@@ -1027,7 +1027,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
               }
             : {
                 code: "config_corrupt",
-                message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar. No se envió la factura a Siigo.",
+                message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes → Credenciales antes de facturar. No se envió la factura a Siigo.",
               },
         },
         { status: 503 },

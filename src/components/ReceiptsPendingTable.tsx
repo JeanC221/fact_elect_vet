@@ -6,6 +6,7 @@ import { RECEIPT_DONE_BUTTON, receiptConfirmQuestion } from "@/mappers/creditMod
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { formatReceiptIssued, receiptPaymentMethod } from "@/mappers/receiptsPending";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 
 /**
@@ -18,7 +19,7 @@ const NOTE = "mt-0.5 max-w-[190px] truncate text-xs font-normal text-muted";
 
 function ReceiptActions({ r, onConfirm }: { r: InvoiceHistoryRow; onConfirm?: (invoiceId: string) => Promise<boolean> }) {
   const [step, setStep] = useState<"idle" | "asking" | "saving">("idle");
-  const number = r.invoiceNumber ?? r.invoiceId;
+  const number = siigoDocLabel(r.invoiceNumber);
   const confirm = async () => {
     setStep("saving");
     if (!(await onConfirm?.(r.invoiceId))) setStep("asking");
@@ -58,7 +59,7 @@ export function ReceiptsPendingTable({ rows, onConfirm, busy = false }: { rows: 
           return (
             <tr key={r.invoiceId} className="h-11 border-b border-grid-line hover:bg-cool-grey">
               <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
-                {r.invoiceNumber ?? r.invoiceId}
+                {siigoDocLabel(r.invoiceNumber)}
                 <div className={NOTE}>Factura · a crédito</div>
               </td>
               <td className={TD}>

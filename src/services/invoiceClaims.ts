@@ -259,7 +259,7 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
     case "pending":
       return "Esta consulta tiene una emisión en curso; espere a que termine antes de anular.";
     case "unknown":
-      return "El resultado de la última emisión de esta consulta es incierto; revise el panel de Emisiones Bloqueadas antes de anular.";
+      return "El resultado de la última emisión de esta consulta es incierto; revise el panel de Emisiones bloqueadas (Ajustes → Herramientas) antes de anular.";
     case "emitted":
     default:
       return "No se pudo iniciar la anulación para esta consulta.";

@@ -156,7 +156,8 @@ describe("translateSiigoError", () => {
   it("10.19 — SiigoConfigError (conflicting base URLs) is translated, not defaulted", () => {
     const r = translateSiigoError(new SiigoConfigError("siigo_base_url_conflict", "raw"));
     expect(r).toMatchObject({ code: "siigo_base_url_conflict", retryable: false });
-    expect(r.message).toContain("SIIGO_API_BASE_URL");
+    expect(r.message).not.toMatch(/SIIGO_/);
+    expect(r.message).toContain("soporte técnico");
   });
 
   it("maps service_unavailable to warning/save_draft/retryable", () => {
@@ -167,7 +168,8 @@ describe("translateSiigoError", () => {
   it("maps auth_failed to error/none/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("auth_failed", "Credenciales inválidas"));
     expect(r).toMatchObject({ code: "auth_failed", severity: "error", quickAction: "none", retryable: false });
-    expect(r.message).toContain("autenticación");
+    expect(r.message).toContain("llaves del servidor");
+    expect(r.message).not.toContain("Configuración");
     expect(r.detail).toBe("Credenciales inválidas");
   });
 
@@ -187,7 +189,8 @@ describe("translateSiigoError", () => {
     const r = translateSiigoError(err);
     expect(r).toMatchObject({ code: "unmapped_payment", severity: "error", quickAction: "edit_payments", retryable: false });
     expect(r.message).toContain("Davivienda");
-    expect(r.message).toContain("Mapeo");
+    expect(r.message).toContain("Ajustes → Catálogo");
+    expect(r.message).not.toContain("Mapeo de");
   });
 
   it("falls back to default for null/undefined", () => {

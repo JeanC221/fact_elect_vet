@@ -63,4 +63,5 @@
 | UX2 | ✅ 2026-11-23 (`/code-review high` hecho; «Restablecer contraseña» sin renombrar, queda para UX7/UX8) |
 | UX3 | ✅ 2026-11-23, `90fb4ec` (`/code-review high` hecho; textos aprobados por Jean el 2026-11-23) |
 | UX4 | ✅ 2026-11-23 (ver commit en `git log`) |
-| UX5 … UX8, UX10, UX11 | ⏳ pendientes |
+| UX5 | ✅ 2026-11-23 (ver commit en `git log`) |
+| UX6 … UX8, UX10, UX11 | ⏳ pendientes |

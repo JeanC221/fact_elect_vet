@@ -27,7 +27,7 @@ type PayloadItem = { code: string; description: string; taxes?: readonly { id: n
 
 // Ajustes → Mapeo and its PUT are admin-only (`proxy.ts`): say who can fix it.
 const RESAVE =
-  "Un administrador debe abrir Ajustes → Mapeo de catálogos, pulsar «Sincronizar» y luego «Guardar». No se envió nada a Siigo.";
+  "Un administrador debe abrir Ajustes → Catálogo, pulsar «Sincronizar» y luego «Guardar». No se envió nada a Siigo.";
 
 /** Distinct, sorted ids as a comparable key. */
 const setKey = (ids: number[]): string => [...new Set(ids)].sort((a, b) => a - b).join(",");
@@ -108,7 +108,7 @@ export function checkPayloadItems(items: readonly PayloadItem[], mapping: ItemMa
       code: "unmapped_item",
       message:
         `Líneas con un código de Siigo que no está en el mapeo guardado: ${unmapped.map(lineLabel).join(", ")}. ` +
-        `Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta o la cola de notas crédito. No se envió nada a Siigo.`,
+        `Mapee el ítem en Ajustes → Catálogo y recargue la consulta o la cola de notas crédito. No se envió nada a Siigo.`,
     };
   }
   if (unknownTaxes.length > 0) {

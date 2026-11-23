@@ -482,7 +482,7 @@ function CreditNoteClaimsSection({ reloadToken, authAlreadyShown }: { reloadToke
                 <PanelMeta>
                   {formatCOP(c.amountCents / 100)} sobre la factura {c.siigoInvoiceId} · bloqueada {formatClaimAge(c.claimedAt)}
                 </PanelMeta>
-                <div className="text-[13px] text-muted">{p.hint}</div>
+                {p.hint && <div className="text-[13px] text-muted">{p.hint}</div>}
                 {c.lastError && <RawMessage label="Mensaje de Siigo (textual)">{c.lastError}</RawMessage>}
                 {p.releasable && !isConfirming && (
                   <div>

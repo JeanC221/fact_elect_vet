@@ -60,15 +60,16 @@ describe("buildCreditNoteQueue — states", () => {
     expect(only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "pending", lastError: null }] })).state).toBe("in_progress");
     const u = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "unknown", lastError: "timeout Siigo" }] }));
     expect(u.state).toBe("unknown");
-    expect(u.message).toMatch(/timeout Siigo/);
-    // M-28: recepción no ve el panel; se le manda a administración.
-    expect(u.message).toMatch(/avise al área que corresponde \(Ajustes → Emisiones bloqueadas\)/);
-    expect(u.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
+    // UX5 (N-03): el error crudo de Siigo no llega a recepción.
+    expect(u.message).not.toMatch(/timeout Siigo/);
+    // M-28: recepción no ve el panel; se le manda a administración, con la ruta real (G-04).
+    expect(u.message).toMatch(/avise a Administración \(Ajustes → Herramientas → Emisiones bloqueadas\)/);
+    expect(u.message).not.toMatch(/Emisiones Bloqueadas|área que corresponde/);
   });
 
   it("M-28 — in_progress also points to administración, not to a panel recepción cannot open", () => {
     const m = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "pending", lastError: null }] })).message;
-    expect(m).toMatch(/avise al área que corresponde \(Ajustes → Emisiones bloqueadas\)/);
+    expect(m).toMatch(/avise a Administración \(Ajustes → Herramientas → Emisiones bloqueadas\)/);
     expect(m).not.toMatch(/revise el panel/);
   });
 
@@ -85,8 +86,9 @@ describe("buildCreditNoteQueue — states", () => {
   it("task 4.10 — an `unknown` pinned to a Siigo document says it exists and is not to be released", () => {
     const item = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "unknown", lastError: "Siigo no confirmó…", siigoCreditNoteId: "NC-S-1" }] }));
     expect(item.state).toBe("unknown");
-    expect(item.message).toMatch(/^Siigo no confirmó….*No se desbloquea desde Emisiones Bloqueadas: el documento existe en Siigo\.$/);
-    expect(item.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
+    // UX5 (G-05, N-03): sin el id de Siigo ni el error crudo; «Emisiones bloqueadas» siempre en minúscula.
+    expect(item.message).toMatch(/No se desbloquea desde Emisiones bloqueadas: el documento existe en Siigo\./);
+    expect(item.message).not.toMatch(/NC-S-1|Siigo no confirmó…|Emisiones Bloqueadas/);
   });
 
     it("precondition: no invoice emitted by the app yet → needs_invoice ('facture primero la consulta'), not an error", () => {
@@ -197,6 +199,12 @@ describe("buildCreditNoteQueue — states", () => {
 
   it("invoice annulled by C-10 → excluded (the whole invoice is already reversed)", () => {
     expect(buildCreditNoteQueue(input({ invoiceClaims: [{ consultationId: KEY, status: "annulled", invoiceId: "NC-X" }] }))).toEqual([]);
+  });
+
+  it.each([["pending", "en emisión"], ["unknown", "sin confirmar"], ["annulling", "en anulación"]])("UX5 (N-03): invoice claim '%s' reads «%s», not the enum", (status, words) => {
+    const m = only(input({ invoiceClaims: [{ consultationId: KEY, status, invoiceId: null }] })).message;
+    expect(m).toContain(`está ${words}.`);
+    expect(m).not.toContain(`«${status}»`);
   });
 
   it.each(["pending", "unknown", "annulling"])("invoice claim '%s' → invoice_blocked", (status) => {

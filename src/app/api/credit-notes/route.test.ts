@@ -508,7 +508,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(res.status).toBe(502);
         expect(json.error.code).toBe("annulment_created_unreadable");
         expect(json.error.message).toMatch(/SÍ existe/);
-        expect(json.error.message).toContain("NC-CREATED");
+        // UX5 (G-05): el id de Siigo no llega a la pantalla.
+        expect(json.error.message).not.toContain("NC-CREATED");
         const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
         expect(releaseCall).toBeUndefined();
         expect(annulCalls()).toEqual([]);

@@ -156,7 +156,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   missing_city: {
     message:
-      "No se pudo determinar la ciudad del cliente y no hay una ciudad por defecto. Pida a un administrador que configure la ciudad por defecto en Ajustes → Mapeo de Catálogo, o elija la ciudad del cliente.",
+      "No se pudo determinar la ciudad del cliente y no hay una ciudad por defecto. Pida a un administrador que configure la ciudad por defecto en Ajustes → Catálogo, o elija la ciudad del cliente.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -247,7 +247,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     // The server reconciles this against Siigo first: the document is confirmed absent and a retry failed too.
     message:
       "Siigo falló de forma inesperada y, tras verificar, la factura no llegó a generarse. " +
-      "Intente nuevamente en unos minutos; si persiste, contacte a soporteapi@siigo.com.",
+      "Intente nuevamente en unos minutos; si persiste, avise a soporte técnico.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -310,7 +310,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   credit_note_time_budget_exhausted: {
     // Task 1.6. Partial credit note parked in `unknown`: never retry blindly.
     message:
-      "Se agotó el tiempo antes de que Siigo confirmara la nota crédito. Quedó bloqueada: verifíquela en Siigo Nube y resuélvala en Emisiones Bloqueadas antes de reintentar.",
+      "Se agotó el tiempo antes de que Siigo confirmara la nota crédito. Quedó bloqueada: verifíquela en Siigo Nube y resuélvala en Ajustes → Herramientas → Emisiones bloqueadas antes de reintentar.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -368,7 +368,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   missing_credit_note_document_type: {
     // Task 12.4. Server-side twin of MissingCreditNoteSettingError (same remedy).
     message:
-      "Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de anular.",
+      "Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Pida a un administrador que abra Ajustes → Catálogo y sincronice/seleccione el valor antes de anular.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -384,7 +384,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   unmapped_item: {
     // 10.10/10.12. Server-side twin of UnmappedItemError; the detail names the lines.
     message:
-      "Hay líneas cuyo código de Siigo no está en el mapeo guardado. Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta. No se envió nada a Siigo.",
+      "Hay líneas cuyo código de Siigo no está en el mapeo guardado. Mapee el ítem en Ajustes → Catálogo y recargue la consulta. No se envió nada a Siigo.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -400,7 +400,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   invalid_partner_id: {
     // 10.5. SIIGO_PARTNER_ID is not a valid Partner-Id header (3–100 alphanumerics).
     message:
-      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise al área que corresponde para corregir SIIGO_PARTNER_ID. No se envió nada a Siigo.",
+      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise a soporte técnico. No se envió nada a Siigo.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -416,7 +416,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   siigo_base_url_conflict: {
     // 10.2. SIIGO_API_BASE_URL and SIIGO_BASE_URL differ: refused before any request.
     message:
-      "La configuración de la URL de Siigo es contradictoria (SIIGO_API_BASE_URL y SIIGO_BASE_URL difieren). Avise al área que corresponde. No se envió nada a Siigo.",
+      "La configuración de la URL de Siigo es contradictoria (dos direcciones distintas). Avise a soporte técnico. No se envió nada a Siigo.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -445,7 +445,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   auth_failed: {
     message:
-      "La autenticación con Siigo falló. Verifique las credenciales en Configuración e intente nuevamente.",
+      "Siigo no aceptó las llaves del servidor. Avise a soporte técnico; no se envió nada.",
     severity: "error",
     quickAction: "none",
     retryable: false,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 import { DRAFT_GIVE_UP_MS, REJECTED_GIVE_UP_MS } from "@/mappers/dianStatus";
 import { formatDianCheckedAgo, invoiceHistoryEntrySchema, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import type { AuditEventWire } from "@/mappers/auditAdmin";
@@ -43,7 +44,7 @@ export function parseHistoryBody(raw: unknown): InvoiceHistoryEntry[] | null {
 
 const KIND_LABEL = { invoice: "Factura", credit_note: "Nota crédito", partial_credit_note: "Nota crédito parcial" } as const;
 const docLabel = (e: InvoiceHistoryEntry) =>
-  `${e.documentKind ? KIND_LABEL[e.documentKind] : "Documento"} ${e.invoiceNumber ?? e.invoiceId} · consulta #${e.consultationId}`;
+  `${e.documentKind ? KIND_LABEL[e.documentKind] : "Documento"} ${siigoDocLabel(e.invoiceNumber)} · consulta #${e.consultationId}`;
 const ageMs = (e: InvoiceHistoryEntry, now: Date) => now.getTime() - e.emittedAt.getTime();
 const waitsOnDian = (e: InvoiceHistoryEntry) => e.status === "Draft" && e.stampRequested === true;
 
@@ -69,12 +70,18 @@ const STATE_TEXT: Record<string, string> = {
   Accepted: "aceptada por la DIAN, pero el bloqueo sigue abierto",
   Rejected: "rechazada por la DIAN",
   Draft: "en espera de la DIAN",
+  Annulled: "anulada",
 };
 
 function rowState(e: InvoiceHistoryEntry | undefined, now: Date): { text: string; outOfLease: boolean } {
   if (!e) return { text: "documento no encontrado en el historial", outOfLease: true };
   const late = e.status === "Draft" && ageMs(e, now) >= DRAFT_GIVE_UP_MS;
-  return { text: late ? "sin respuesta de la DIAN en 72 h" : STATE_TEXT[e.status] ?? `estado en historial: ${e.status}`, outOfLease: !leased(e, now) };
+  return { text: late ? "sin respuesta de la DIAN en 72 h" : STATE_TEXT[e.status] ?? `estado en el historial: ${e.status}`, outOfLease: !leased(e, now) };
+}
+
+/** UX5 (G-05) — the visible number of a Siigo document by its internal id; never the id itself. */
+function numberOf(history: InvoiceHistoryEntry[], id: string | null | undefined): string {
+  return siigoDocLabel(id ? history.find((e) => e.invoiceId === id)?.invoiceNumber : undefined);
 }
 
 /** 11.9a/11.9b — claims a credit note without DIAN acceptance keeps closed (not releasable from the app). `history` newest first. */
@@ -92,7 +99,7 @@ function blockedCreditNotes(
     const s = rowState(nc, now);
     out.push({
       key: `a:${c.consultationId}`,
-      text: `Anulación de la factura ${c.invoiceId ?? "?"} (consulta #${c.consultationId}) · nota crédito ${nc?.invoiceId ?? "?"}: ${s.text}`,
+      text: `Anulación de la factura ${numberOf(history, c.invoiceId)} (consulta #${c.consultationId}) · nota crédito ${siigoDocLabel(nc?.invoiceNumber)}: ${s.text}`,
       outOfLease: s.outOfLease,
     });
   }
@@ -102,7 +109,7 @@ function blockedCreditNotes(
     const s = rowState(history.find((e) => e.invoiceId === c.siigoCreditNoteId), now);
     out.push({
       key: `p:${c.provetCreditNoteId}`,
-      text: `Nota crédito parcial ${c.siigoCreditNoteId} de la factura ${c.siigoInvoiceId} (devolución #${c.provetCreditNoteId} de Provet): ${s.text}`,
+      text: `Nota crédito parcial ${numberOf(history, c.siigoCreditNoteId)} de la factura ${numberOf(history, c.siigoInvoiceId)} (devolución #${c.provetCreditNoteId} de Provet): ${s.text}`,
       outOfLease: s.outOfLease,
     });
   }

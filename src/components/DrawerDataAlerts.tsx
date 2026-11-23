@@ -42,7 +42,7 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
   const groups = groupUnmapped(unmappedItems);
   const unmappedTitle = unmappedItems.length === 1 ? `«${unmappedItems[0].name}» no tiene producto en Siigo` : `${unmappedItems.length} ítems no tienen producto en Siigo: ${unmappedGroupsText(groups)}`;
   const unmappedCodes = unmappedGroupsDetail(groups);
-  const catalogLink = <Link href="/settings/mapping" className="font-semibold underline">Ajustes → Mapeo de Catálogo</Link>;
+  const catalogLink = <Link href="/settings/mapping" className="font-semibold underline">Ajustes → Catálogo</Link>;
 
   return (
     <>

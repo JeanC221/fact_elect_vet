@@ -89,7 +89,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         error: {
           code: "config_corrupt",
           message:
-            "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar.",
+            "La configuración de emisión almacenada no es válida. Revísela en Ajustes → Credenciales antes de facturar.",
         },
       },
       { status: 503 },

@@ -114,7 +114,7 @@ export class CreditNotePreconditionError extends Error {
           ? `La factura de Siigo indicada no es la que la app emitió para la factura ${consultationId}. Recargue antes de emitir la nota crédito.`
           : invoiceClaimStatus === "annulling" || invoiceClaimStatus === "annulled"
             ? `La factura ${consultationId} está anulada o en anulación (botón Anular). No se emite una nota crédito parcial sobre ella.`
-            : `La factura ${consultationId} no está confirmada como emitida (estado: ${invoiceClaimStatus}). Resuélvalo en el panel de Emisiones Bloqueadas antes de emitir la nota crédito.`,
+            : `La factura ${consultationId} no está confirmada como emitida (estado: ${invoiceClaimStatus}). Resuélvalo en el panel de Emisiones bloqueadas (Ajustes → Herramientas) antes de emitir la nota crédito.`,
     );
     this.name = "CreditNotePreconditionError";
   }
@@ -138,7 +138,7 @@ export function creditNoteClaimConflictMessage(claim: CreditNoteClaim | null, pr
     case "unknown":
       // Task 4.10 — Siigo returned the document without a DIAN `Accepted`: it exists.
       if (claim.siigoCreditNoteId && claim.lastError) return `${claim.lastError} No se emitió una segunda.`;
-      return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo resultado incierto. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones Bloqueadas antes de reintentar.`;
+      return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo resultado incierto. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones bloqueadas antes de reintentar.`;
     default:
       return `La nota crédito de Provet #${provetCreditNoteId} ya se está emitiendo desde otro dispositivo. Espere a que termine.`;
   }

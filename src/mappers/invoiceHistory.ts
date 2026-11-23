@@ -445,7 +445,7 @@ export function applyAnnulmentToHistory(
  * one thing the user must not do is emit it again.
  */
 export function historyNotPersistedMessage(documentLabel: string): string {
-  return `${documentLabel} emitida. No se pudo registrar en el historial: NO la vuelva a emitir; un administrador debe usar «Reparar historial» en Ajustes.`;
+  return `${documentLabel} emitida. No se pudo registrar en el historial: NO la vuelva a emitir; un administrador debe usar «Reparar historial» en Ajustes → Herramientas.`;
 }
 
 /** Pure O(n) join of persisted entries with consultation rows via a Map lookup. */

@@ -100,9 +100,9 @@ export function reasonOptionsForPartial(): { code: number; label: string; disabl
 }
 
 export class OriginalInvoiceNotInHistoryError extends Error {
-  constructor(invoiceId: string) {
+  constructor(readonly invoiceId: string) {
     super(
-      `No se encontró la factura ${invoiceId} en el historial local, y de ella sale el medio de pago de la nota crédito. ` +
+      "No se encontró la factura original en el historial local, y de ella sale el medio de pago de la nota crédito. " +
         "Recargue la página; si persiste, revise el historial de facturas.",
     );
     this.name = "OriginalInvoiceNotInHistoryError";

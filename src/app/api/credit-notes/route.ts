@@ -154,7 +154,7 @@ class AnnulmentCreatedUnreadableError extends Error {
   constructor(readonly postError: SiigoResponseUnreadableError) {
     super(
       "Siigo confirmó la creación de la nota crédito (HTTP 2xx), pero su respuesta no se pudo leer y la verificación aún no la lista: " +
-        `la nota crédito SÍ existe en Siigo${postError.documentId ? ` (id ${postError.documentId})` : ""}. ` +
+        `la nota crédito SÍ existe en Siigo. ` +
         "La anulación quedó bloqueada: NO la reemita; verifíquela en Siigo Nube antes de liberarla.",
     );
     this.name = "AnnulmentCreatedUnreadableError";

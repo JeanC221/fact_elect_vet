@@ -32,10 +32,8 @@ import {
 } from "@/mappers/invoiceHistory";
 import type { HistoryPageSize, HistorySortColumn } from "@/mappers/invoiceHistoryPage";
 import { HISTORY_NO_DATA_SUBTITLE, historyHasNoData } from "@/mappers/uxEstados";
-import {
-  formatCOP,
-  type ConsultationQueueRow,
-} from "@/mappers/consultationQueue";
+import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 
 const COLUMNS = 10;
 const TH = TH_CLASS;
@@ -392,7 +390,7 @@ export function InvoiceHistory({
               return (
                 <li key={r.invoiceId} className="flex flex-col gap-1.5 border-b border-grid-line px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="font-semibold text-slate-text">{r.invoiceNumber ?? r.invoiceId} <span className="font-normal text-muted">· {documentKindLabel(r.documentKind)}</span></span>
+                    <span className="font-semibold text-slate-text">{siigoDocLabel(r.invoiceNumber)} <span className="font-normal text-muted">· {documentKindLabel(r.documentKind)}</span></span>
                     <span className="whitespace-nowrap font-medium tabular-nums text-slate-text">{historyTotalText(r)}</span>
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
@@ -447,7 +445,7 @@ export function InvoiceHistory({
                 return [
                   <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
-                      {r.invoiceNumber ?? r.invoiceId}
+                      {siigoDocLabel(r.invoiceNumber)}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
                       <div className={XL_NOTE}>{formatHistoryDate(r.emittedAt)}</div>
                       {r.emittedByName && <div className={XL_NOTE}><StaffName name={r.emittedByName} size="sm" prefix="Emitió:" /></div>}
@@ -482,7 +480,7 @@ export function InvoiceHistory({
                           </>
                         );
                         return receiptButtons
-                          ? <ReceiptRowActions invoiceNumber={r.invoiceNumber ?? r.invoiceId} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
+                          ? <ReceiptRowActions invoiceNumber={siigoDocLabel(r.invoiceNumber)} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
                           : <div className="flex items-center justify-end gap-1">{buttons}</div>;
                       })()}
                       {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}

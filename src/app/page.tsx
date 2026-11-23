@@ -69,6 +69,7 @@ import { partitionQueueRows } from "@/mappers/queueStateWire";
 import { rowEmitReadiness, type EmitReadiness } from "@/mappers/quickEmitReadiness";
 import { IDLE, stepDirectConfirm, type DirectConfirmAction, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { QueueDirect, RowFocus } from "@/components/QueueRowActions";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 
 type Tab = "queue" | "history" | "creditNotes";
 
@@ -478,11 +479,11 @@ export default function HomePage() {
       );
       const creditNoteStatus = (server?.entry ?? local.creditNoteEntry).status;
       void reloadHistory();
-      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${siigoDocLabel((server?.entry ?? local.creditNoteEntry).invoiceNumber)}`);
       setAnnulTarget(null);
       // M-24: el número visible (NC-1-322 / FV-1-2061), no el GUID de Siigo; sin número conocido, el id.
-      const creditNoteLabel = (server?.entry ?? local.creditNoteEntry).invoiceNumber ?? response.id;
-      const invoiceLabel = history.find((e) => e.invoiceId === annulTarget.invoiceId)?.invoiceNumber ?? annulTarget.invoiceId;
+      const creditNoteLabel = (server?.entry ?? local.creditNoteEntry).invoiceNumber ?? siigoDocLabel(null);
+      const invoiceLabel = history.find((e) => e.invoiceId === annulTarget.invoiceId)?.invoiceNumber ?? siigoDocLabel(null);
       showToast(annulmentToastMessage(creditNoteLabel, invoiceLabel, creditNoteStatus), annulmentToastTone(creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) {
@@ -530,9 +531,9 @@ export default function HomePage() {
       }
       const server = parseHistoryResult(data);
       void reloadHistory();
-      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${data.id}`);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${siigoDocLabel(server?.entry?.invoiceNumber)}`);
       setCnTarget(null);
-      showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`, "ok");
+      showToast(`Nota crédito ${siigoDocLabel(server?.entry?.invoiceNumber)} emitida para la devolución #${cnTarget.provetCreditNoteId}`, "ok");
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);

@@ -138,6 +138,8 @@ describe("interpretReleaseResponse", () => {
   it("reports success on 200", () => {
     const out = interpretReleaseResponse(200, { released: true, consultationId: "CON-1" }, "CON-1");
     expect(out.kind).toBe("released");
+    // UX5 (T-02): el identificador va con el nombre del documento, no «Consulta CON-1» crudo.
+    expect(out.kind === "released" && out.message).toMatch(/^Consulta #CON-1 desbloqueada/);
     expect(out.message).toContain("CON-1");
   });
 
@@ -499,5 +501,11 @@ describe("M.3 — release availability and wording", () => {
     const cn = inFlightMessage(2, 6, "credit_note");
     expect(cn).toContain("Siigo Nube");
     expect(cn).not.toContain("revisión automática");
+  });
+});
+
+describe("UX5 (T-02) — no development note on screen", () => {
+  it("the annulled credit-note claim has no «Reservado…» line", () => {
+    expect(JSON.stringify(creditNoteClaimPresentation("annulled"))).not.toContain("Reservado");
   });
 });

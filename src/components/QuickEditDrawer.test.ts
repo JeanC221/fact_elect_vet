@@ -181,7 +181,7 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(rec).not.toContain("Sin producto en Siigo</span>"); // CP3: the detail stays closed, the badge shows only once opened (DrawerPaymentParts.test)
     expect(rec).not.toContain("/settings/mapping");
     const adm = render(items, true);
-    expect(adm).toContain("Ajustes → Mapeo de Catálogo");
+    expect(adm).toContain("Ajustes → Catálogo");
     expect(adm).toContain('href="/settings/mapping"');
   });
 

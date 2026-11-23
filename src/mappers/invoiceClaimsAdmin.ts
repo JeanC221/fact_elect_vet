@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { historyRepairNeedsReview } from "@/mappers/historyRepairOutcome";
-import { documentRefText } from "@/mappers/documentNumberView";
+import { documentRefText, documentRefTitle } from "@/mappers/documentNumberView";
 
 /**
  * Pure layer behind the admin "Emisiones bloqueadas" panel.
@@ -359,8 +359,8 @@ export function interpretReleaseResponse(
       kind: "released",
       consultationId,
       message: restored
-        ? `La anulación de la consulta ${consultationId} no llegó a Siigo: la consulta sigue facturada. Puede anularla de nuevo.`
-        : `Consulta ${consultationId} desbloqueada. Ya puede facturarse de nuevo.`,
+        ? `La anulación de la ${documentRefText(consultationId)} no llegó a Siigo: sigue facturada. Puede anularla de nuevo.`
+        : `${documentRefTitle(consultationId)} desbloqueada. Ya puede facturarse de nuevo.`,
     };
   }
   if (status === 409) {
@@ -449,7 +449,7 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
     label: "Nota crédito anulada",
     tone: "neutral",
     releasable: false,
-    hint: "Reservado; ningún flujo lo produce hoy.",
+    hint: "",
   },
 };
 
