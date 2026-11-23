@@ -115,7 +115,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         rejected={rejected} held={held} outcomeUnknown={outcomeUnknown} quickFix={quickFix} onFix={fixField} lock={lock} rowStatus={rowStatus}
         providerChanged={providerChanged} onProviderReviewed={() => f.setReviewedSignature(currentSignature)} gate={gate} isRetryingMode={isRetryingMode} onRetryMode={onRetryMode}
         missingFallback={!pending && detail.items.length === 0 && !fallbackItemCode} unmappedItems={unmappedItems} missingSiigoSettings={!documentTypeId || !sellerId} documentTypeId={documentTypeId} sellerId={sellerId}
-        itemsTotal={itemsTotal} netConfirmed={values.netConfirmed} onClose={onClose}
+        itemsTotal={itemsTotal} netConfirmed={values.netConfirmed} onClose={onClose} paymentMode={paymentMode}
         // Without the auto-fill, checking the box does nothing visible: «Valor pagado» still defaults to Provet's raw header and `balanced` compares it against the items (C-3(a)). Unchecking never overwrites a retyped value.
         onNetConfirmed={(checked) => f.update({ netConfirmed: checked, ...(checked ? { paidAmount: itemsTotal } : {}) })}
       />

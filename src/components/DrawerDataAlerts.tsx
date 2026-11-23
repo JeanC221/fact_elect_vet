@@ -4,6 +4,8 @@ import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { formatCOP, type QuickEditDetail } from "@/mappers/consultationQueue";
 import type { UnmappedItem } from "@/mappers/provetToSiigo";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
+import { partialCreditNoteAlertText } from "@/mappers/partialCreditNoteAlert";
 import { groupUnmapped, unmappedGroupsDetail, unmappedGroupsText } from "@/mappers/unmappedSummary";
 import { Alert } from "./ui/Alert";
 
@@ -22,6 +24,8 @@ export interface DrawerDataAlertsProps {
   itemsTotal: number;
   netConfirmed: boolean;
   onNetConfirmed: (checked: boolean) => void;
+  /** Ajustes → forma de pago de la factura: decide quién emite la nota crédito parcial (texto del aviso). */
+  paymentMode?: InvoicePaymentMode;
 }
 
 /** CF6: configuration and Provet-data notices (unmapped items, Siigo settings, totals, credit notes). Presentation only. */
@@ -78,7 +82,7 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
       {/* C-18. Own message, independent of totalMismatch: for a real partial credit note items/total AGREE, so totalMismatch is null. */}
       {hasCreditNote && !totalMismatch && !fullyReversed && (
         <Alert tone="err" icon={WARN_ICON} title="Esta consulta tiene una nota crédito parcial en Provet">
-          Se emite la factura ordinaria (arriba) por su valor completo; la nota crédito se emite después, aparte, desde «Notas crédito pendientes». Confirme abajo antes de emitir.
+          {partialCreditNoteAlertText(p.paymentMode)}
         </Alert>
       )}
       {/* C-15/C-18. Human confirmation only; the server re-verifies a real credit note backs it (hasRealCreditNote). */}
