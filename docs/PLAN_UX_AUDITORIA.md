@@ -52,6 +52,8 @@
 | P-UX4 | G-11: la barra superior y el menú lateral repiten secciones en `/settings/*` | No tocar hasta que Jean decida; se anota |
 | P-UX5 | F-11: ¿implementar Ctrl/Cmd+Enter para emitir? | Quitarlo de `UI_UX_DESIGN_SPEC.md` (emitir por teclado sin confirmar es riesgoso) |
 
+**2026-11-23, Jean:** «sí» para las tareas que quedan (UX7, UX8, UX10, UX11): rigen los defaults de esta tabla (P-UX3: lista del informe §3.1; P-UX4: no tocar el menú doble; P-UX5: quitar Ctrl/Cmd+Enter de `UI_UX_DESIGN_SPEC.md`). Los textos de `ayuda.ts` y del glosario siguen entrando como `porRevisar` y se muestran en el informe; el texto exacto de UX8 se confirma con Jean al llegar.
+
 ## 4. Estado de ejecución
 
 | Tarea | Estado |
