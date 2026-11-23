@@ -7,7 +7,7 @@ import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 
 function item(id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem {
   return {
-    provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
+    provetCreditNoteId: id, creditNoteNumber: `1124${id.padStart(7, "0")}`, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "Lista para emitir.", siigoInvoiceId: `inv-${id}`, totalCents: 3_500_000,
     lines: [], suggestedReason: 1, detectedAt: "2026-10-12T10:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...extra,
   };
 }
@@ -31,7 +31,7 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   it("lista como tabla con las columnas de la cola y el valor con signo", () => {
     const m = html({ data: data([item("7731")]), context: () => ({ client: "Carlos Gómez Ficticio", patient: "Luna", invoiceNumber: "FE-1-2160" }) });
     for (const h of ["Devolución en Provet", "Factura original", "Cliente · paciente", "Valor", "Plazo", "Estado"]) expect(m).toContain(h);
-    expect(m).toContain("Devolución #7731");
+    expect(m).toContain("Devolución 11240007731");
     expect(m).toContain("− $ 35.000");
     expect(m).toContain("Carlos Gómez Ficticio · Luna");
     expect(m).toContain("#47731");
@@ -103,10 +103,10 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     const marked = item("7741", { state: "outside_app", siigoInvoiceId: null, outsideMarked: true, alert: "overdue" });
     const m = html({ data: data([item("1"), marked]), onUnmarkOutside: () => {} });
     const table = m.slice(m.indexOf("<tbody"), m.indexOf("</tbody>"));
-    expect(table).toContain("Devolución #1");
-    expect(table).not.toContain("Devolución #7741");
+    expect(table).toContain("Devolución 11240000001");
+    expect(table).not.toContain("Devolución 11240007741");
     expect(m).toContain("Marcadas como hechas en Siigo (1)");
-    expect(m).toContain("Devolución #7741");
+    expect(m).toContain("Devolución 11240007741");
     expect(m).toContain("Deshacer");
   });
 
@@ -167,5 +167,17 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   it("creditNoteAmount", () => {
     expect(creditNoteAmount(null)).toBeNull();
     expect(creditNoteAmount(1_850_000)).toBe("− $ 18.500");
+  });
+});
+
+describe("número de la devolución: el que se ve en «Devoluciones» de Provet", () => {
+  it("la fila muestra el número de Provet, no el id interno", () => {
+    const m = html({ data: data([item("7731")]) });
+    expect(m).toContain("Devolución 11240007731");
+    expect(m).not.toContain("Devolución #7731");
+  });
+  it("sin número: «Devolución sin número (Provet #id)», sin hacerse pasar por número", () => {
+    const m = html({ data: data([item("7731", { creditNoteNumber: null })]) });
+    expect(m).toContain("Devolución sin número (Provet #7731)");
   });
 });

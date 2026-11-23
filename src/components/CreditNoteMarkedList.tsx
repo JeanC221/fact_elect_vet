@@ -1,6 +1,7 @@
 "use client";
 
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
+import { creditNoteLabel } from "@/mappers/creditNoteLabel";
 import { creditNoteAmount } from "@/mappers/creditNoteQueueSummary";
 import { creditNoteOriginView } from "@/mappers/creditNoteOriginView";
 import type { CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
@@ -28,7 +29,7 @@ export function CreditNoteMarkedList({ items, ctx, onUnmark, busyId }: Props) {
           const clientPatient = [c.client, c.patient].filter(Boolean).join(" · ");
           return (
             <li key={item.provetCreditNoteId} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1.5">
-              <span className="font-semibold text-slate-text">Devolución #{item.provetCreditNoteId}</span>
+              <span className="font-semibold text-slate-text">{creditNoteLabel(item)}</span>
               <span className="text-muted">{creditNoteOriginView(item).number}</span>
               {clientPatient && <span className="min-w-0 text-slate-text">{clientPatient}</span>}
               <span className="tabular-nums text-slate-text">{creditNoteAmount(item.totalCents) ?? "—"}</span>

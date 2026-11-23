@@ -2561,7 +2561,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **`wc -l`:** `CreditNoteQueuePanel.tsx` 146 → 136.
 - **Costo conocido:** ya no se ve «a la vista» cuántas están vencidas o listas sin abrir el menú «Estado». Es lo pedido.
 
+#### CP12 ✅ el número de la devolución es el de Provet (2026-11-23)
+- **Qué:** la pestaña «Notas crédito» mostraba «Devolución #7731» con `provetCreditNoteId`, el id interno de la URL de Provet, que el personal no ve. Medición en producción (`scripts/medir-numero-devolucion.ts`, solo lectura; `EVIDENCIA_APIS.md` §2.16): las 212 notas crédito traen `invoice_number` de 11 dígitos, sin prefijo, y `id` nunca coincide. Ahora el ítem de la cola lleva `creditNoteNumber` (`invoice_number` de la nota, con `invoice_prefix-` si hubiera; `null` sin número, nunca cae al id) y se muestra «Devolución 11240000134» en la fila, la lista de marcadas, el diálogo «Ya la hice en Siigo» y el cajón de nota crédito parcial (`creditNoteLabel`, mapper puro nuevo). Sin número: «Devolución sin número (Provet #id)». `provetCreditNoteId` sigue siendo la clave técnica de claims, marcas y emisión: nada de eso cambia.
+- **Sin cambio (anotado):** `InvoiceClaimsPanel` (Ajustes → Herramientas) todavía rotula con el id interno (`Devolución #id de Provet`): sus datos salen de la tabla de claims, que solo guarda el id.
+- **Falta confirmar a ojo (Jean):** que ese número coincide con el de la pantalla «Devoluciones» de Provet. Los datos lo dicen (única columna con forma de número de documento), no se vio en pantalla.
+- **Tests:** `creditNoteLabel.test.ts` (2), `creditNoteQueue.test.ts` (+3: número de la nota, prefijo, borrador), `CreditNoteQueuePanel.test.ts` (+2), RED confirmado (módulo inexistente y 3 fallos). Se actualizan los tests que fijaban «Devolución #id».
+- **Refresco:** sin dato nuevo de servidor más allá del campo en la misma respuesta de la cola (al abrir, tras escribir, «Actualizar»).
+- **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
+
 ## Last Update
+
+### Plan CP: CP12 ✅ el número de la devolución es el de Provet (2026-11-23)
+- La pestaña «Notas crédito» muestra el `invoice_number` de la nota (medido: 11 dígitos en las 212), no el id interno de la URL. Jean: confirme a ojo que coincide con «Devoluciones» en Provet. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP` y `EVIDENCIA_APIS.md` §2.16.
 
 ### Plan CP: CP11 ✅ pestaña «Notas crédito» sin aviso azul ni chips (2026-11-23)
 - Se quitan el aviso azul y los chips de conteo del encabezado; el resumen queda en los menús «Estado» y «Pago» con el conteo de cada opción. Gates: `tsc` ✔, `vitest` 7366 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.

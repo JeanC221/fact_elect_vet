@@ -4,6 +4,7 @@ import { useId } from "react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { inputClasses } from "@/components/ui/Field";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
+import { creditNoteLabel } from "@/mappers/creditNoteLabel";
 import { creditNoteAmount } from "@/mappers/creditNoteQueueSummary";
 import { outsideMarkDialogCopy } from "@/mappers/creditNoteOutsideMark";
 
@@ -32,7 +33,7 @@ export function CreditNoteOutsideDialog({ item, clientPatient, siigoNumber, onSi
       open={item !== null}
       tone="primary"
       title="Marcar como hecha en Siigo"
-      subtitle={item ? `Devolución #${item.provetCreditNoteId}${amount ? ` · ${amount}` : ""}` : undefined}
+      subtitle={item ? `${creditNoteLabel(item)}${amount ? ` · ${amount}` : ""}` : undefined}
       summary={clientPatient ? <span className="font-semibold">{clientPatient}</span> : undefined}
       consequence={copy?.consequence}
       error={error}

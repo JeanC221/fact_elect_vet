@@ -125,6 +125,7 @@ describe("partialCreditNoteErrorView (M-26)", () => {
 
 const item: CreditNoteQueueItem = {
   provetCreditNoteId: "7731",
+  creditNoteNumber: "11240007731",
   consultationId: "48211",
   documentKey: "10000048211",
   originKind: "consultation",
@@ -154,7 +155,7 @@ describe("CreditNoteModal · V8.6 tipo de factura", () => {
 describe("PartialCreditNoteDrawer (H-13, M-29)", () => {
   it("resumen con la factura por su número, motivo con el texto DIAN y botón rojo con el valor", () => {
     const html = drawer({ original: { ...row, total: 142500 } });
-    for (const t of ["Nota crédito parcial para FE-1-2181", "Devolución #7731 registrada en Provet", "Lo que se devuelve", "Total de la nota crédito", "Motivo", "código 1", "Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.", "Esto no se puede deshacer."]) {
+    for (const t of ["Nota crédito parcial para FE-1-2181", "Devolución 11240007731 registrada en Provet", "Lo que se devuelve", "Total de la nota crédito", "Motivo", "código 1", "Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.", "Esto no se puede deshacer."]) {
       expect(html).toContain(t);
     }
     expect(html).not.toContain(row.invoiceId);

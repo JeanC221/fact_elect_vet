@@ -6,7 +6,7 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { CreditNoteFilters } from "@/mappers/creditNoteQueueFilter";
 
 const item = (id: string, extra: Partial<CreditNoteQueueItem> = {}): CreditNoteQueueItem => ({
-  provetCreditNoteId: id, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "", siigoInvoiceId: `inv-${id}`, totalCents: 1_000_000,
+  provetCreditNoteId: id, creditNoteNumber: `1124${id}`, consultationId: `4${id}`, documentKey: null, originKind: "consultation", state: "ready", message: "", siigoInvoiceId: `inv-${id}`, totalCents: 1_000_000,
   lines: [], suggestedReason: 1, detectedAt: "2026-11-12T10:00:00Z", businessDaysPending: 1, alert: "pending", invoicePaymentMode: "contado", ...extra,
 });
 const ROWS = [item("7001"), item("7002", { invoicePaymentMode: "credito" }), item("7003", { state: "needs_invoice", siigoInvoiceId: null, invoicePaymentMode: null })];
@@ -31,9 +31,9 @@ describe("pestaña «Notas crédito»: columna «Pago» y filtros", () => {
   });
   it("con filtro: solo las filas que coinciden, «Mostrando 1 de 3» y «Quitar filtros»", () => {
     const m = html(f([], ["credito"]));
-    expect(m).toContain("Devolución #7002");
-    expect(m).not.toContain("Devolución #7001");
-    expect(m).not.toContain("Devolución #7003");
+    expect(m).toContain("Devolución 11247002");
+    expect(m).not.toContain("Devolución 11247001");
+    expect(m).not.toContain("Devolución 11247003");
     expect(m).toContain("Mostrando 1 de 3");
     expect(m).toContain("Quitar filtros");
   });

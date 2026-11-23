@@ -5,7 +5,7 @@ import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 
 const item = (id: string): CreditNoteQueueItem => ({
-  provetCreditNoteId: id, consultationId: "17150", documentKey: "11260011579", originKind: "consultation", state: "outside_app", message: "x", siigoInvoiceId: null,
+  provetCreditNoteId: id, creditNoteNumber: "11240001234", consultationId: "17150", documentKey: "11260011579", originKind: "consultation", state: "outside_app", message: "x", siigoInvoiceId: null,
   totalCents: 7_280_000, lines: [], suggestedReason: null, detectedAt: "2026-11-16T15:00:00Z", businessDaysPending: 4, alert: "overdue", outsideMarked: true, invoicePaymentMode: null,
 });
 const html = (props: Record<string, unknown> = {}) =>
@@ -17,7 +17,7 @@ describe("CreditNoteMarkedList", () => {
   });
   it("título con el conteo, devolución, factura, cliente, valor y «Deshacer» por fila", () => {
     const m = html();
-    for (const t of ["Marcadas como hechas en Siigo (1)", "Devolución #29394", "11260011579", "MARIA · KIARA", "− $ 72.800", "Deshacer"]) expect(m).toContain(t);
+    for (const t of ["Marcadas como hechas en Siigo (1)", "Devolución 11240001234", "11260011579", "MARIA · KIARA", "− $ 72.800", "Deshacer"]) expect(m).toContain(t);
     expect(m).toContain("<details");
   });
   it("mientras una se deshace, su botón queda apagado", () => {

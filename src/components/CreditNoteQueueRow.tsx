@@ -3,6 +3,7 @@
 import { AlertTriangle, CheckCircle2, Clock, Info, OctagonAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
+import { creditNoteLabel } from "@/mappers/creditNoteLabel";
 import { alertLabel, creditNoteStatePresentation } from "@/mappers/creditNoteQueueView";
 import { creditNoteAmount, creditNoteDueLabel } from "@/mappers/creditNoteQueueSummary";
 import { creditNoteRowPolicy, type CreditNoteRowPolicy } from "@/mappers/creditNoteRowPolicy";
@@ -65,7 +66,7 @@ export function CreditNoteQueueRow({ item, threshold, now, ctx, onEmit, onGoToIn
   const pay = paymentColumn(item);
   return (
     <tr className={`border-b border-grid-line ${late ? "bg-status-rejected-bg/40 hover:bg-status-rejected-bg/60" : "hover:bg-cool-grey"}`}>
-      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text ${late ? "shadow-[inset_3px_0_0_theme(colors.danger.DEFAULT)]" : ""}`}>Devolución #{item.provetCreditNoteId}
+      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text ${late ? "shadow-[inset_3px_0_0_theme(colors.danger.DEFAULT)]" : ""}`}>{creditNoteLabel(item)}
         <span className="mt-0.5 block max-w-[230px] whitespace-normal text-xs font-normal text-muted lg:hidden">
           <CreditNoteOriginCell item={item} siigoNumber={ctx.invoiceNumber} />{clientPatient && <> · {clientPatient}</>}
         </span>
