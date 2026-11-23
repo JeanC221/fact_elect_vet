@@ -129,7 +129,7 @@ async function main(): Promise<void> {
     const oid = idOf(n.credit_note_original_invoice);
     const orig = oid ? originals.get(oid) : undefined;
     out.push(
-      `| ${txt(n.invoice_date).slice(0, 10) || "—"} | ${idOf(n.url) ?? txt(n.id) || "—"} | ${txt(n.invoice_number) || "—"} | ${txt(n.invoice_prefix) || "—"} | ${txt(n.reference_number) || "—"} | ${txt(n.status) || "—"} | ${oid ?? "—"} | ${orig ? txt(orig.invoice_number) || "—" : oid ? "(no leída)" : "—"} |`,
+      `| ${txt(n.invoice_date).slice(0, 10) || "—"} | ${(idOf(n.url) ?? txt(n.id)) || "—"} | ${txt(n.invoice_number) || "—"} | ${txt(n.invoice_prefix) || "—"} | ${txt(n.reference_number) || "—"} | ${txt(n.status) || "—"} | ${oid ?? "—"} | ${orig ? txt(orig.invoice_number) || "—" : oid ? "(no leída)" : "—"} |`,
     );
   }
   console.log(out.join("\n"));
