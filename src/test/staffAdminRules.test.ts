@@ -3,6 +3,7 @@ import { sanitizeAuditEvent } from "@/mappers/auditEvent";
 import {
   SYSTEM_ACTOR,
   deactivationVerdict,
+  deletionVerdict,
   parseDisplayName,
   parseEmail,
   staffAuditParams,
@@ -74,5 +75,31 @@ describe("parseEmail / parseDisplayName", () => {
     expect(parseEmail("ana‮@x.co")).toBeNull();
     expect(parseDisplayName(" Ana ")).toBe("Ana");
     expect(parseDisplayName("Ana​Pérez")).toBeNull();
+  });
+});
+
+describe("deletionVerdict — las cuentas de administración no se eliminan", () => {
+  it("cuenta que no existe", () => {
+    expect(deletionVerdict(null, asAdmin(A))).toBe("not_found");
+  });
+
+  it("recepción y mapeo se pueden eliminar, activas o desactivadas", () => {
+    for (const role of ["employee", "mapper"]) {
+      expect(deletionVerdict({ id: E, role }, asAdmin(A))).toBe("delete");
+    }
+  });
+
+  it("ninguna cuenta de administración, ni la de otra persona ni la propia", () => {
+    expect(deletionVerdict({ id: B, role: "admin" }, asAdmin(A))).toBe("admin");
+    expect(deletionVerdict({ id: A, role: "admin" }, asAdmin(A))).toBe("admin");
+  });
+
+  it("el actor no se elimina a sí mismo aunque su rol no sea admin (el id manda, sin mayúsculas)", () => {
+    expect(deletionVerdict({ id: E, role: "employee" }, asAdmin(E.toUpperCase()))).toBe("self");
+  });
+
+  it("un rol ilegible no se elimina: falla cerrado", () => {
+    expect(deletionVerdict({ id: E, role: "otro" }, asAdmin(A))).toBe("admin");
+    expect(deletionVerdict({ id: E, role: undefined }, asAdmin(A))).toBe("admin");
   });
 });

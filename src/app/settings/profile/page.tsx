@@ -52,7 +52,7 @@ export default async function ProfilePage() {
               <dt className="text-muted">Correo</dt>
               <dd className="break-all text-slate-text">{payload.email}</dd>
               <dt className="text-muted">Rol</dt>
-              <dd className="text-slate-text">{roleLabel(payload.admin === true ? "admin" : "employee")}</dd>
+              <dd className="text-slate-text">{roleLabel(payload.role)}</dd>
             </dl>
 
             <Alert tone="info" icon={<Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={`Su sesión vence ${formatSessionExpiry(payload.exp)}`}>

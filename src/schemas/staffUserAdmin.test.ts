@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createStaffUserBodySchema, staffUserActionBodySchema, staffUserIdSchema } from "@/schemas/staffUserAdmin";
 
 describe("U2 — createStaffUserBodySchema", () => {
+  it("acepta el rol de mapeo", () => {
+    expect(createStaffUserBodySchema.parse({ email: "m@clinica.co", displayName: "Mapeo Uno", role: "mapper" })).toMatchObject({ role: "mapper" });
+  });
+
   it("normalizes email and name like the script", () => {
     expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "employee" })).toEqual({
       email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee",
@@ -30,7 +34,7 @@ describe("U2 — staffUserIdSchema / staffUserActionBodySchema", () => {
     for (const action of ["reset", "deactivate", "reactivate", "revoke"]) {
       expect(staffUserActionBodySchema.safeParse({ action }).success).toBe(true);
     }
-    expect(staffUserActionBodySchema.safeParse({ action: "delete" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "purge" }).success).toBe(false);
     expect(staffUserActionBodySchema.safeParse({ action: "reset", role: "admin" }).success).toBe(false);
   });
 });
@@ -57,6 +61,13 @@ describe("UP2 — unlock / rename", () => {
   });
 });
 
+
+describe("delete (eliminar una cuenta)", () => {
+  it("es una acción sin carga: acepta {action: delete} y rechaza claves de más", () => {
+    expect(staffUserActionBodySchema.safeParse({ action: "delete" }).success).toBe(true);
+    expect(staffUserActionBodySchema.safeParse({ action: "delete", role: "admin" }).success).toBe(false);
+  });
+});
 
 describe("setPassword (the admin chooses the password)", () => {
   const ok = (password: string) => staffUserActionBodySchema.safeParse({ action: "setPassword", password });

@@ -26,4 +26,8 @@ describe("readSessionLabel (quién tiene la sesión abierta)", () => {
     expect(readSessionLabel("vet_name=Ana; vet_role=user")?.role).toBe("Recepción");
     expect(readSessionLabel("vet_name=Ana%20de%20Recepci%C3%B3n; vet_role=user")?.role).toBe("Recepción");
   });
+
+  it("el rol de recepción con catálogo se llama así", () => {
+    expect(readSessionLabel("vet_name=Luz; vet_role=mapper")).toEqual({ name: "Luz", role: "Recepción con catálogo" });
+  });
 });

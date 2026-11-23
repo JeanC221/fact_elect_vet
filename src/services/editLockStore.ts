@@ -111,7 +111,7 @@ export interface AcquireEditLockInput {
   takeover: boolean;
 }
 
-const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
+const ROLES: Record<CredentialRole, true> = { admin: true, employee: true, mapper: true };
 
 function isRole(value: unknown): value is CredentialRole {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(ROLES, value);

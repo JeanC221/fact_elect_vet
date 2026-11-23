@@ -1,5 +1,6 @@
 import { apiRequest } from "@/services/apiClient";
 import { parseUsersResponse, type StaffUserRow } from "@/mappers/staffUsersView";
+import type { StaffRole } from "@/mappers/staffAdminRules";
 import type { StaffUserAction } from "@/schemas/staffUserAdmin";
 
 /**
@@ -47,7 +48,7 @@ export async function listStaffUsersRequest(): Promise<ClientResult<StaffUserRow
   }
 }
 
-export async function createStaffUserRequest(body: { email: string; displayName: string; role: "admin" | "employee" }): Promise<ClientResult<{ id: string; temporaryPassword: string }>> {
+export async function createStaffUserRequest(body: { email: string; displayName: string; role: StaffRole }): Promise<ClientResult<{ id: string; temporaryPassword: string }>> {
   try {
     const res = await apiRequest(BASE, { method: "POST", body });
     if (!res.ok) return fail(failureOf(res.status, res.data));

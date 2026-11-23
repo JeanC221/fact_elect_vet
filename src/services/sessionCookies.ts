@@ -23,6 +23,7 @@
  * What the TTL still buys: it bounds the window for a STOLEN COOKIE, which no
  * revocation notices unless someone acts. Keep it short.
  */
+import type { SessionRole } from "@/services/jwt";
 export const SESSION_COOKIE_NAME = "vet_session";
 export const ROLE_COOKIE_NAME = "vet_role";
 /** Nombre de la persona, solo para mostrarlo en la barra (legible por el navegador, como `vet_role`). */
@@ -57,10 +58,10 @@ export function clearSessionCookie() {
 }
 
 /** Client-readable role cookie descriptor (UI display only — non-HttpOnly). */
-export function createRoleCookie(isAdmin: boolean) {
+export function createRoleCookie(role: SessionRole) {
   return {
     name: ROLE_COOKIE_NAME,
-    value: isAdmin ? "admin" : "user",
+    value: role === "admin" ? "admin" : role === "mapper" ? "mapper" : "user",
     httpOnly: false,
     sameSite: "strict" as const,
     secure: process.env.NODE_ENV === "production",

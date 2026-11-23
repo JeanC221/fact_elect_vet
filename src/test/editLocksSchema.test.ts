@@ -23,8 +23,9 @@ const noComments = sql
  * Every value of `CredentialRole`. `Record<…>` makes tsc (gate 1) fail when a
  * role is added to the type and not here, or listed here and not in the type.
  */
-const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
-const ALL_ROLES = Object.keys(ROLES).sort();
+const ROLES: Record<CredentialRole, true> = { admin: true, employee: true, mapper: true };
+// `mapper` nunca toma un bloqueo de edición (no ve la cola): este CHECK queda con admin y employee.
+const ALL_ROLES = Object.keys(ROLES).filter((r) => r !== "mapper").sort();
 
 function quotedList(list: string): string[] {
   return [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();

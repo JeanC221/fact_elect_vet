@@ -61,6 +61,7 @@ describe("textos", () => {
   it("roles con los nombres de la clínica", () => {
     expect(roleLabel("admin")).toBe("Administración");
     expect(roleLabel("employee")).toBe("Recepción");
+    expect(roleLabel("mapper")).toBe("Recepción con catálogo");
   });
   it("resumen del equipo", () => {
     const rows = [user({ role: "admin" }), user({ role: "admin" }), user(), user(), user({ active: false })];
@@ -69,6 +70,7 @@ describe("textos", () => {
   });
   it("título del error nombra la acción y a la persona", () => {
     expect(actionErrorTitle("deactivate", "Laura Prueba")).toBe("No se puede desactivar a Laura Prueba");
+    expect(actionErrorTitle("delete", "Laura Prueba")).toBe("No se pudo eliminar la cuenta de Laura Prueba");
     expect(actionErrorTitle("setPassword", "Ana")).toBe("No se pudo cambiar la contraseña de Ana");
     expect(actionErrorTitle("reset", "Ana")).toBe("No se pudo restablecer la contraseña de Ana");
     expect(actionErrorTitle("reactivate", "Ana")).toBe("No se pudo reactivar a Ana");
@@ -103,7 +105,7 @@ describe("formatLastLogin (zona America/Bogota)", () => {
 
 describe("rowActions", () => {
   it("cuenta activa de otra persona: restablecer, desactivar y cerrar sesiones", () => {
-    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["setPassword", "reset", "deactivate", "revoke", "rename"]);
+    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["setPassword", "reset", "deactivate", "revoke", "rename", "delete"]);
     expect(rowActions(user(), ID_A).every((a) => a.disabledReason === undefined)).toBe(true);
   });
   it("la propia cuenta: «Desactivar» apagado con el motivo y sin «Restablecer»", () => {
@@ -111,8 +113,17 @@ describe("rowActions", () => {
     expect(acts.map((a) => a.id)).toEqual(["deactivate", "revoke", "rename"]);
     expect(acts[0].disabledReason).toBe("No puede desactivar su propia cuenta");
   });
-  it("cuenta desactivada: solo «Reactivar»", () => {
-    expect(rowActions(user({ active: false }), ID_A).map((a) => a.id)).toEqual(["reactivate"]);
+  it("cuenta desactivada: «Reactivar» y «Eliminar»", () => {
+    expect(rowActions(user({ active: false }), ID_A).map((a) => a.id)).toEqual(["reactivate", "delete"]);
+  });
+  it("«Eliminar» nunca en una cuenta de administración, activa o no (ni en la propia)", () => {
+    for (const active of [true, false]) {
+      expect(rowActions(user({ role: "admin", active }), ID_A).map((a) => a.id)).not.toContain("delete");
+    }
+    expect(rowActions(user({ id: ID_A, role: "admin" }), ID_A).map((a) => a.id)).not.toContain("delete");
+  });
+  it("«Eliminar» en una cuenta de recepción con catálogo", () => {
+    expect(rowActions(user({ role: "mapper" }), ID_A).map((a) => a.id)).toContain("delete");
   });
 });
 
@@ -129,11 +140,11 @@ describe("bloqueo y filtro (UP4)", () => {
     expect(formatLockedUntil(lock)).toBe("14:32");
   });
   it("«Quitar bloqueo» solo en filas bloqueadas y va primero", () => {
-    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "setPassword", "reset", "deactivate", "revoke", "rename"]);
+    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "setPassword", "reset", "deactivate", "revoke", "rename", "delete"]);
     expect(rowActions(user(), ID_A, now).map((a) => a.id)).not.toContain("unlock");
   });
   it("una cuenta desactivada no ofrece «Editar nombre» ni «Quitar bloqueo»", () => {
-    expect(rowActions(user({ active: false, lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["reactivate"]);
+    expect(rowActions(user({ active: false, lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["reactivate", "delete"]);
   });
   it("visibleUsers / hiddenCount", () => {
     const rows = [user(), user({ active: false }), user({ active: false })];

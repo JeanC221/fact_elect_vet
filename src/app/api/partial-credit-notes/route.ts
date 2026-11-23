@@ -220,7 +220,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       writeAuditEvent({
         event: "credit_note_claim.fence_miss",
         outcome: "uncertain",
-        actor_role: guard.payload.admin ? "admin" : "employee",
+        actor_role: guard.payload.role,
         actor_user_id: actorUserId,
         code: write,
         consultation_id: documentKey,

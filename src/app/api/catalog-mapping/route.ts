@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapping";
-import { requireAdmin, requireSession } from "@/services/routeGuard";
+import { requireMapping, requireSession } from "@/services/routeGuard";
+import { mappingChangesOutsideItems, mapperScopeMessage } from "@/mappers/catalogMappingScope";
 import { withAudit } from "@/services/withAudit";
 import { describeCatalogMappingChange } from "@/mappers/auditEvent";
 import { opaqueError } from "@/services/routeErrors";
@@ -80,6 +81,25 @@ async function refuseCreditSetting(id: number | null | undefined): Promise<NextR
   return null;
 }
 
+/**
+ * The `mapper` role may change `items` only. Reads the saved row and refuses (403) any other field the body would
+ * change. No saved row or an unreadable one ⇒ nothing is compared against «nothing»: 503 / 500, nothing written.
+ */
+async function refuseMapperScope(next: CatalogMapping): Promise<NextResponse | null> {
+  let current;
+  try {
+    current = await getPool().query<CatalogMappingRow>(`SELECT ${COLUMNS} FROM catalog_mapping WHERE id = 1`);
+  } catch (err) {
+    return opaqueError("catalog-mapping", err, 500, "default", "No se pudo guardar el mapeo: la base de datos no respondió. Recargue la página y reintente.");
+  }
+  if (current.rowCount === 0) {
+    return NextResponse.json({ error: { code: "storage_unavailable", message: "No se encontró el registro de mapeo. Avise a soporte técnico." } }, { status: 503 });
+  }
+  const changed = mappingChangesOutsideItems(next, rowToMapping(current.rows[0]));
+  if (changed.length === 0) return null;
+  return NextResponse.json({ error: { code: "mapping_scope_forbidden", message: mapperScopeMessage(changed) } }, { status: 403 });
+}
+
 function rowToMapping(row: CatalogMappingRow): CatalogMapping {
   return {
     items: row.items as CatalogMapping["items"],
@@ -143,11 +163,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 }
 
 async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
-  // A-1: admin-only. This is what actually changes documentTypeId/sellerId/
-  // catalog mapping; GET above stays session-only (read-only, no fiscal
-  // consequence). Policy mirrors proxy.ts's ADMIN_ONLY_RULES entry for
-  // this prefix — see the note there.
-  const guard = await requireAdmin(req);
+  // A-1: administration, or the `mapper` role narrowed to `items` below. This is what actually changes
+  // documentTypeId/sellerId/catalog mapping; GET above stays read-only for every role (no fiscal consequence).
+  // Reception never writes. Policy mirrors proxy.ts's ADMIN_ONLY_RULES entry and `mapperMayReach`.
+  const guard = await requireMapping(req);
   if (!guard.ok) return guard.response;
   let parsed;
   try {
@@ -161,6 +180,12 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "invalid_payload", message: `Mapeo inválido: ${detail}` } }, { status: 400 });
   }
   const next = parsed.data;
+  // Rol «mapper»: solo `items`. Lo guardado se lee aquí, antes de cualquier escritura; el `version = $6` del
+  // UPDATE sigue cerrando la carrera con otra persona que guarde entre esta lectura y la escritura.
+  if (guard.payload.role === "mapper") {
+    const refused = await refuseMapperScope(next);
+    if (refused) return refused;
+  }
   // P4/A2 T7 (plan §2.3): `credito` only with a validated credit form.
   if (next.invoicePaymentMode === "credito") {
     const refused = await refuseCreditSetting(next.creditPaymentTypeId);

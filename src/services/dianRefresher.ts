@@ -31,7 +31,7 @@ export const DIAN_WRITE_RESERVE_MS = 5_000;
 /** T8 (8.12): `actorUserId` = the person behind an `admin`/`manual` run (the audit actor); `null`/absent = `system` or the shared login. */
 type DianRefreshCaller =
   | { trigger: ReconcileTrigger; actorUserId?: string | null }
-  | { trigger: "manual"; actor: "admin" | "employee"; actorUserId?: string | null };
+  | { trigger: "manual"; actor: "admin" | "employee" | "mapper"; actorUserId?: string | null };
 
 export type DianRefreshOptions = DianRefreshCaller & {
   /** What the claims left of the pass's cap; ≤ 0 → nothing is leased and Siigo is not called. */

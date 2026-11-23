@@ -803,7 +803,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
    */
   describe("V3.3 — a dismissal and an emission race on the same invoice", () => {
     const dismiss = (key: string) =>
-      sessionRequest("/api/queue-dismissals", EMPLOYEE_SESSION, { method: "POST", body: { documentKey: key } }).then((req) => dismissRoute(req)).then(bodyOf);
+      sessionRequest("/api/queue-dismissals", ADMIN_SESSION, { method: "POST", body: { documentKey: key } }).then((req) => dismissRoute(req)).then(bodyOf);
     const activeDismissals = async (key: string) =>
       (await pool!.query("SELECT 1 FROM queue_dismissals WHERE document_key = $1 AND restored_at IS NULL", [key])).rowCount;
 
@@ -812,7 +812,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       expect((await dismiss(cid)).status).toBe(200);
       const res = await emit(cid, keyFor(cid, 0)).then(bodyOf);
       expect([res.status, res.json.error?.code]).toEqual([409, "queue_row_dismissed"]);
-      expect(res.json.error?.message).toContain("por Andrea");
+      expect(res.json.error?.message).toContain("por Jean");
       expect(siigo.posts).toHaveLength(0);
       expect(await claimCount(cid)).toBe(0);
     });

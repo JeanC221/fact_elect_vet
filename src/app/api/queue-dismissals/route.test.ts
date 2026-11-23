@@ -67,14 +67,28 @@ afterEach(async () => {
   await Promise.allSettled(audit.inflight.splice(0));
 });
 
-const post = (body: unknown, c: string | null = employee) => {
+const post = (body: unknown, c: string | null = admin) => {
   const init = { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) };
   return POST(c ? requestWithCookie(URL_BASE, c, init) : anonymousRequest(URL_BASE, init));
 };
-const del = (query: string, c: string | null = employee) => {
+const del = (query: string, c: string | null = admin) => {
   const url = `${URL_BASE}${query}`;
   return DELETE(c ? requestWithCookie(url, c, { method: "DELETE" }) : anonymousRequest(url, { method: "DELETE" }));
 };
+
+describe("solo administración descarta y restaura («Ya está en Siigo» / «Volver a la lista»)", () => {
+  it("un empleado recibe 403 en POST y en DELETE, sin tocar la base y sin auditar", async () => {
+    store.dismiss = { dismissed_at: AT, dismissed_name: "Recepción", fresh: true };
+    store.restore = { restored_at: AT };
+    const posted = await post({ documentKey: KEY }, employee);
+    const deleted = await del(`?documentKey=${KEY}`, employee);
+    expect(posted.status).toBe(403);
+    expect(deleted.status).toBe(403);
+    expect(await posted.json()).toEqual({ error: { code: "forbidden", message: expect.any(String) } });
+    await Promise.all(audit.inflight);
+    expect(store.calls).toEqual([]);
+  });
+});
 
 describe("POST /api/queue-dismissals («Ya está en Siigo»)", () => {
   it("sin sesión ⇒ 401, no toca la base y no audita", async () => {
@@ -98,21 +112,21 @@ describe("POST /api/queue-dismissals («Ya está en Siigo»)", () => {
     expect(store.calls).toEqual([]);
   });
 
-  it("cualquier sesión descarta con SU id; responde la clave, la fecha y quién; queda auditado", async () => {
+  it("el administrador descarta con SU id; responde la clave, la fecha y quién; queda auditado", async () => {
     store.dismiss = { dismissed_at: AT, dismissed_name: "Recepción", fresh: true };
     const res = await post({ documentKey: KEY });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ documentKey: KEY, dismissedAt: AT.toISOString(), dismissedBy: "Recepción", alreadyDismissed: false });
-    expect(store.calls).toEqual([["dismiss", KEY, FIXTURE_STAFF_IDS.employee]]);
+    expect(store.calls).toEqual([["dismiss", KEY, FIXTURE_STAFF_IDS.admin]]);
     await Promise.all(audit.inflight);
     expect(audit.events).toEqual([
-      expect.objectContaining({ event: "queue.dismiss", outcome: "ok", code: "dismissed", consultation_id: KEY, actor_user_id: FIXTURE_STAFF_IDS.employee }),
+      expect.objectContaining({ event: "queue.dismiss", outcome: "ok", code: "dismissed", consultation_id: KEY, actor_user_id: FIXTURE_STAFF_IDS.admin }),
     ]);
   });
 
   it("ya descartada por otro ⇒ 200 idempotente con la persona original", async () => {
     store.dismiss = { dismissed_at: AT, dismissed_name: "Andrea", fresh: false };
-    const res = await post({ documentKey: KEY }, admin);
+    const res = await post({ documentKey: KEY });
     expect(await res.json()).toMatchObject({ dismissedBy: "Andrea", alreadyDismissed: true });
     await Promise.all(audit.inflight);
     expect(audit.events).toEqual([expect.objectContaining({ event: "queue.dismiss", code: "already_dismissed", actor_user_id: FIXTURE_STAFF_IDS.admin })]);
@@ -160,10 +174,10 @@ describe("DELETE /api/queue-dismissals?documentKey=… («Volver a la lista»)",
     const res = await del(`?documentKey=${KEY}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ documentKey: KEY, restoredAt: AT.toISOString(), alreadyRestored: false });
-    expect(store.calls).toEqual([["restore", KEY, FIXTURE_STAFF_IDS.employee]]);
+    expect(store.calls).toEqual([["restore", KEY, FIXTURE_STAFF_IDS.admin]]);
     await Promise.all(audit.inflight);
     expect(audit.events).toEqual([
-      expect.objectContaining({ event: "queue.restore", outcome: "ok", code: "restored", consultation_id: KEY, actor_user_id: FIXTURE_STAFF_IDS.employee }),
+      expect.objectContaining({ event: "queue.restore", outcome: "ok", code: "restored", consultation_id: KEY, actor_user_id: FIXTURE_STAFF_IDS.admin }),
     ]);
   });
 

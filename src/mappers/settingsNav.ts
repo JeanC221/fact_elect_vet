@@ -25,12 +25,14 @@ export interface SettingsSection {
   group: SettingsGroupLabel;
   /** Shown only to the administrator. */
   admin: boolean;
+  /** An admin section the `mapper` role (reception + item mapping) is shown too. */
+  mapper?: true;
 }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "connections", label: "Conexiones", href: "/settings", group: "General", admin: false },
   { id: "credentials", label: "Credenciales", href: "/settings/credentials", group: "Administración", admin: true },
-  { id: "catalog", label: "Catálogo", href: "/settings/mapping", group: "Administración", admin: true },
+  { id: "catalog", label: "Catálogo", href: "/settings/mapping", group: "Administración", admin: true, mapper: true },
   { id: "users", label: "Usuarios", href: "/settings/users", group: "Administración", admin: true },
   { id: "tools", label: "Herramientas", href: "/settings/tools", group: "Administración", admin: true },
   { id: "profile", label: "Mi perfil", href: "/settings/profile", group: "Mi cuenta", admin: false },
@@ -40,6 +42,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 export const ADMIN_SECTION_IDS: readonly SettingsSectionId[] = SETTINGS_SECTIONS.filter((s) => s.admin).map((s) => s.id);
 
 export const RECEPTION_ADMIN_NOTE = "Credenciales, catálogo y usuarios: solo administración.";
+export const MAPPER_NOTE = "Credenciales y usuarios: solo administración.";
 
 export interface SettingsMenuGroup {
   label: SettingsGroupLabel;
@@ -56,14 +59,15 @@ export interface SettingsMenu {
 export function settingsMenuFor(session: { role: string | null | undefined; mcp: boolean }): SettingsMenu {
   if (session.mcp) return { visible: false, groups: [], note: null };
   const isAdmin = session.role === "admin";
+  const isMapper = session.role === "mapper";
   const groups: SettingsMenuGroup[] = [];
   for (const s of SETTINGS_SECTIONS) {
-    if (s.admin && !isAdmin) continue;
+    if (s.admin && !isAdmin && !(isMapper && s.mapper)) continue;
     const last = groups[groups.length - 1];
     if (last && last.label === s.group) last.items.push(s);
     else groups.push({ label: s.group, items: [s] });
   }
-  return { visible: true, groups, note: isAdmin ? null : RECEPTION_ADMIN_NOTE };
+  return { visible: true, groups, note: isAdmin ? null : isMapper ? MAPPER_NOTE : RECEPTION_ADMIN_NOTE };
 }
 
 /** Section a pathname belongs to (`/settings` exactly, or a segment prefix of the others); null elsewhere. */

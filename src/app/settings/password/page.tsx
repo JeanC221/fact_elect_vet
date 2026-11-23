@@ -73,10 +73,10 @@ export default async function PasswordPage() {
     // The old cookie no longer verifies (its `sv` carried the old hash):
     // reissue it so THIS session goes on. redirect() stays outside the try.
     (await cookies()).set(createSessionCookie(result.token));
-    (await cookies()).set(createRoleCookie(result.admin));
+    (await cookies()).set(createRoleCookie(result.role));
     (await cookies()).set(createNameCookie(result.displayName));
     const vercelId = (await headers()).get("x-vercel-id");
-    schedule(() => writeAuditEvent({ ...describePasswordChanged(result.admin, result.userId), vercel_id: vercelId }));
+    schedule(() => writeAuditEvent({ ...describePasswordChanged(result.role, result.userId), vercel_id: vercelId }));
     // L-10: señal para el aviso «Contraseña cambiada» en el Inicio.
     redirect("/?aviso=clave");
   }

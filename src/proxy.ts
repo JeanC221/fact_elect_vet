@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { verifySessionOptimistic } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { ACCESS_DENIED, PASSWORD_CHANGE_PATH, PASSWORD_CHANGE_REQUIRED, denialBody } from "@/mappers/routeAuthz";
+import { mapperExtraAccess } from "@/mappers/mapperRoutes";
 import { bearerToken } from "@/services/cronAuth";
 
 /**
@@ -86,6 +87,8 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // U2 — staff accounts: listing, creating, resetting, (de)activating. Every method.
   { prefix: "/api/settings/users" },
   { prefix: "/api/invoice-claims" },
+  // «Ya está en Siigo» / «Volver a la lista»: decide si una venta se puede emitir otra vez; todos los métodos.
+  { prefix: "/api/queue-dismissals" },
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
   // C-12 — syncing replaces the Siigo catalog every PC works with. Only `/sync`:
@@ -165,7 +168,8 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
     if (isApiRoute) return NextResponse.json(denialBody(PASSWORD_CHANGE_REQUIRED), { status: PASSWORD_CHANGE_REQUIRED.status });
     return NextResponse.redirect(new URL(PASSWORD_CHANGE_PATH, req.url));
   }
-  const needsAdmin = requiresAdmin(req.nextUrl.pathname, req.method);
+  // Rol «mapper» = recepción + catálogo: las dos rutas de `mapperExtraAccess` no le piden administración.
+  const needsAdmin = requiresAdmin(req.nextUrl.pathname, req.method) && !(valid.role === "mapper" && mapperExtraAccess(req.nextUrl.pathname, req.method));
   if (needsAdmin && !valid.admin) {
     if (isApiRoute) return NextResponse.json(denialBody(ACCESS_DENIED.forbidden), { status: ACCESS_DENIED.forbidden.status });
     return NextResponse.redirect(new URL("/", req.url));

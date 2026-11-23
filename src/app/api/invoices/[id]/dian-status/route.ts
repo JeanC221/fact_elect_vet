@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   let check;
   try {
     check = await checkDianDocument(
-      { documentId: parsedId.data, actor: guard.payload.admin ? "admin" : "employee", actorUserId: sessionUserId(guard.payload) },
+      { documentId: parsedId.data, actor: guard.payload.role, actorUserId: sessionUserId(guard.payload) },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );
   } catch (err) {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { resolveRouteAccess, denialBody, ACCESS_DENIED } from "./routeAuthz";
+import { mapperExtraAccess } from "./mapperRoutes";
 
 /**
  * Pure authorization decision layer.
@@ -17,8 +18,9 @@ import { resolveRouteAccess, denialBody, ACCESS_DENIED } from "./routeAuthz";
  * becomes a second, subtly different policy.
  */
 
-const EMPLOYEE = { admin: false, mcp: false };
-const ADMIN = { admin: true, mcp: false };
+const EMPLOYEE = { admin: false, mcp: false, role: "employee" } as const;
+const ADMIN = { admin: true, mcp: false, role: "admin" } as const;
+const MAPPER = { admin: false, mcp: false, role: "mapper" } as const;
 
 describe("resolveRouteAccess — session gate runs before the role gate", () => {
   it("denies an absent session with 401, not 403, even on an admin-only route", () => {
@@ -56,7 +58,7 @@ describe("resolveRouteAccess — role gate", () => {
   });
 
   it("treats a falsy admin flag as employee, never as admin", () => {
-    expect(resolveRouteAccess({ admin: false, mcp: false }, "admin")).toMatchObject({ ok: false, status: 403 });
+    expect(resolveRouteAccess({ admin: false, mcp: false, role: "employee" }, "admin")).toMatchObject({ ok: false, status: 403 });
   });
 });
 
@@ -102,9 +104,9 @@ describe("ACCESS_DENIED — the exact literals the UI error banners already matc
 
 describe("resolveRouteAccess — T8 (8.8): a pending password change", () => {
   it("refuses every requirement with 403 password_change_required, admin included", () => {
-    for (const requirement of ["session", "admin"] as const) {
-      for (const admin of [false, true]) {
-        expect(resolveRouteAccess({ admin, mcp: true }, requirement)).toEqual({
+    for (const requirement of ["session", "admin", "mapping"] as const) {
+      for (const role of ["employee", "admin", "mapper"] as const) {
+        expect(resolveRouteAccess({ admin: role === "admin", mcp: true, role }, requirement)).toEqual({
           ok: false,
           status: 403,
           code: "password_change_required",
@@ -116,5 +118,48 @@ describe("resolveRouteAccess — T8 (8.8): a pending password change", () => {
 
   it("an absent session is still 401 first", () => {
     expect(resolveRouteAccess(null, "session")).toMatchObject({ status: 401, code: "unauthorized" });
+  });
+});
+
+describe("resolveRouteAccess — rol «mapper» (recepción + mapear ítems)", () => {
+  it("pasa las rutas de sesión, como recepción, y la de mapeo; no pasa las de administración", () => {
+    expect(resolveRouteAccess(MAPPER, "session")).toEqual({ ok: true });
+    expect(resolveRouteAccess(MAPPER, "mapping")).toEqual({ ok: true });
+    expect(resolveRouteAccess(MAPPER, "admin")).toEqual({
+      ok: false,
+      status: 403,
+      code: "forbidden",
+      message: "Se requiere rol de administrador.",
+    });
+  });
+
+  it("la ruta de mapeo la pasa administración y no recepción", () => {
+    expect(resolveRouteAccess(ADMIN, "mapping")).toEqual({ ok: true });
+    expect(resolveRouteAccess(EMPLOYEE, "mapping")).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("sin sesión sigue siendo 401 en la ruta de mapeo", () => {
+    expect(resolveRouteAccess(null, "mapping")).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it("un token con un rol desconocido no pasa ninguna ruta (nunca se lee como recepción)", () => {
+    const odd = { admin: false, mcp: false, role: "otro" } as unknown as typeof EMPLOYEE;
+    for (const requirement of ["session", "admin", "mapping"] as const) {
+      expect(resolveRouteAccess(odd, requirement)).toMatchObject({ ok: false, status: 403 });
+    }
+  });
+});
+
+describe("mapperExtraAccess — lo único que el mapper alcanza además de recepción", () => {
+  it.each([["GET", "/settings/mapping"], ["POST", "/settings/mapping"], ["PUT", "/api/catalog-mapping"], ["PUT", "/api/catalog-mapping/"]])("%s %s ⇒ sí", (method, path) => {
+    expect(mapperExtraAccess(path, method)).toBe(true);
+  });
+
+  it.each([
+    ["GET", "/settings/credentials"], ["GET", "/settings/users"], ["GET", "/settings/tools"], ["POST", "/api/catalogs/sync"],
+    ["PUT", "/api/emission-mode"], ["POST", "/api/queue-dismissals"], ["GET", "/api/invoice-claims"], ["DELETE", "/api/catalog-mapping"],
+    ["POST", "/api/catalog-mapping"], ["GET", "/settings/mapping-otra"], ["PUT", "/api/catalog-mapping/otra"], ["GET", "/api/settings/users"],
+  ])("%s %s ⇒ no", (method, path) => {
+    expect(mapperExtraAccess(path, method)).toBe(false);
   });
 });

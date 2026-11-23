@@ -42,13 +42,14 @@ describe("session cookie", () => {
 });
 
 describe("role cookie (client-readable, UI display only)", () => {
-  it("createRoleCookie maps the admin flag to a value", () => {
-    expect(createRoleCookie(true).value).toBe("admin");
-    expect(createRoleCookie(false).value).toBe("user");
+  it("createRoleCookie maps the role to a value (the mapper is its own, never «user»)", () => {
+    expect(createRoleCookie("admin").value).toBe("admin");
+    expect(createRoleCookie("employee").value).toBe("user");
+    expect(createRoleCookie("mapper").value).toBe("mapper");
   });
 
   it("createRoleCookie is non-HttpOnly and uses the role name", () => {
-    const cookie = createRoleCookie(true);
+    const cookie = createRoleCookie("admin");
     expect(cookie.name).toBe(ROLE_COOKIE_NAME);
     expect(cookie.httpOnly).toBe(false);
     expect(cookie.sameSite).toBe("strict");
@@ -58,9 +59,9 @@ describe("role cookie (client-readable, UI display only)", () => {
 
   it("createRoleCookie secure flag toggles with NODE_ENV", () => {
     vi.stubEnv("NODE_ENV", "production");
-    expect(createRoleCookie(true).secure).toBe(true);
+    expect(createRoleCookie("admin").secure).toBe(true);
     vi.stubEnv("NODE_ENV", "development");
-    expect(createRoleCookie(false).secure).toBe(false);
+    expect(createRoleCookie("employee").secure).toBe(false);
     vi.unstubAllEnvs();
   });
 

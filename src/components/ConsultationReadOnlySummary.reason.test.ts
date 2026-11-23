@@ -11,7 +11,7 @@ const mk = (state: string, extra: Partial<ConsultationQueueRow> = {}, message: s
   finalizedAt: "2026-11-19T22:48:00Z", totalMismatch: null, fullyReversed: false, hasCreditNote: false,
   queueState: { state, reason: state === "FUERA_DE_CORTE" ? "before_billing_start" : null, message, ...(state === "DESCARTADA" ? { since: "2026-11-20T15:42:00Z" } : {}) }, ...extra,
 } as never);
-const html = (row: ConsultationQueueRow) => renderToStaticMarkup(createElement(ConsultationReadOnlySummary, { row, isAdmin: false, onClose: () => undefined }));
+const html = (row: ConsultationQueueRow, isAdmin = true) => renderToStaticMarkup(createElement(ConsultationReadOnlySummary, { row, isAdmin, onClose: () => undefined }));
 
 describe("ConsultationReadOnlySummary — motivo (V5.2b)", () => {
   it("Descartada: motivo, quién y cuándo, Finalizada y «Volver a la lista»", () => {

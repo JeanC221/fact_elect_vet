@@ -59,6 +59,7 @@ import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
   EMPLOYEE_SESSION,
+  MAPPER_SESSION,
   FIXTURE_STAFF_IDS,
   issueSessionCookie,
   requestWithCookie,
@@ -604,5 +605,98 @@ describe("/api/catalog-mapping — D3b «Facturar directo» switch", () => {
     const res = await put({ ...validMapping, directEmissionEnabled: "true" });
     expect(res.status).toBe(400);
     expect(queryMock).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Rol «mapper»: lee el mapeo y guarda SOLO los ítems. Cualquier otro campo que el cuerpo cambie se rechaza con 403
+ * antes del UPDATE; la versión vieja sigue siendo 409 como para administración.
+ */
+describe("/api/catalog-mapping — rol de mapeo", () => {
+  let mapperCookie: string;
+  beforeAll(async () => {
+    mapperCookie = await issueSessionCookie(MAPPER_SESSION);
+  });
+  const url = "http://localhost/api/catalog-mapping";
+  const asMapper = (init: RequestInit = {}) => requestWithCookie(url, mapperCookie, init);
+  const putAs = (cookie: string, body: unknown) =>
+    PUT(requestWithCookie(url, cookie, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  const saved = { ...validMapping, directEmissionEnabled: false };
+  const savedRow = (m: typeof saved) => ({ ...rowOf(m), direct_emission_enabled: m.directEmissionEnabled });
+  const updated = (m: typeof saved) => ({ ...savedRow(m), previous_invoice_payment_mode: "contado", previous_credit_payment_type_id: null, previous_direct_emission_enabled: false });
+  function database(update: () => unknown, current: () => unknown = () => ({ rowCount: 1, rows: [savedRow(saved)] })) {
+    queryMock.mockImplementation(async (sql: string) => {
+      if (/^\s*UPDATE catalog_mapping/.test(sql)) return update();
+      if (/FROM catalog_mapping WHERE id = 1/.test(sql)) return current();
+      throw new Error(`unexpected query: ${sql}`);
+    });
+  }
+  const updates = () => queryMock.mock.calls.filter(([sql]) => /^\s*UPDATE catalog_mapping/.test(sql as string));
+
+  it("GET: lo lee, igual que recepción", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [savedRow(saved)] });
+    const res = await GET(asMapper());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ items: validMapping.items, sellerId: 62 });
+    const asReception = await GET(asEmployee(url));
+    expect(asReception.status).toBe(200);
+  });
+
+  it("PUT solo con ítems nuevos ⇒ 200, se escribe y queda auditado como «mapper» con su id", async () => {
+    const items = [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-001" }, { provetCode: "NUEVO", siigoProductId: "PROD-9" }];
+    database(() => ({ rowCount: 1, rows: [updated({ ...saved, items, version: 2 })] }));
+    const res = await putAs(mapperCookie, { ...saved, items });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ version: 2, items });
+    expect(updates()).toHaveLength(1);
+    expect(updates()[0][1][0]).toBe(JSON.stringify(items));
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ event: "config.catalog_mapping", outcome: "ok", actor_role: "mapper", actor_user_id: FIXTURE_STAFF_IDS.mapper })]);
+  });
+
+  it.each([
+    ["el vendedor", { sellerId: 1 }, "vendedor"],
+    ["el comprobante de factura", { documentTypeId: 1 }, "comprobante de factura"],
+    ["las formas de pago", { payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 1 }] }, "formas de pago"],
+    ["el modo a crédito", { invoicePaymentMode: "credito", creditPaymentTypeId: 7001 }, "modo contado/crédito"],
+    ["«Facturar directo»", { directEmissionEnabled: true }, "«Facturar directo»"],
+  ])("PUT que cambia %s ⇒ 403 mapping_scope_forbidden, sin UPDATE y auditado como bloqueado", async (_what, change, label) => {
+    database(() => { throw new Error("no debe escribir"); });
+    const res = await putAs(mapperCookie, { ...saved, ...change });
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error.code).toBe("mapping_scope_forbidden");
+    expect(json.error.message).toContain(label);
+    expect(json.error.message).toMatch(/No se guardó nada/);
+    expect(updates()).toHaveLength(0);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 403, actor_role: "mapper" })]);
+  });
+
+  it("PUT con la fila guardada ausente ⇒ 503 y nada escrito (nunca se compara contra «nada»)", async () => {
+    database(() => { throw new Error("no debe escribir"); }, () => ({ rowCount: 0, rows: [] }));
+    const res = await putAs(mapperCookie, { ...saved, items: [] });
+    expect(res.status).toBe(503);
+    expect(updates()).toHaveLength(0);
+  });
+
+  it("PUT cuando la base no responde al leer lo guardado ⇒ 500 opaco y nada escrito", async () => {
+    database(() => { throw new Error("no debe escribir"); }, () => { throw new Error("boom"); });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const res = await putAs(mapperCookie, { ...saved, items: [] });
+    expect(res.status).toBe(500);
+    expect(updates()).toHaveLength(0);
+  });
+
+  it("PUT con versión vieja ⇒ 409 version_conflict, igual que para administración", async () => {
+    let call = 0;
+    database(() => ({ rowCount: 0, rows: [] }), () => (call++ === 0 ? { rowCount: 1, rows: [savedRow(saved)] } : { rowCount: 1, rows: [savedRow({ ...saved, version: 5 })] }));
+    const res = await putAs(mapperCookie, { ...saved, version: 1, items: [] });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("version_conflict");
+  });
+
+  it("recepción sigue sin poder guardar: 403 forbidden", async () => {
+    const res = await putAs(employeeCookie, saved);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden");
   });
 });

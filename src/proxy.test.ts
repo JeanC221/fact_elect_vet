@@ -8,8 +8,10 @@ import { SRC, reachableFrom } from "@/test/importGraph";
 import { staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
+  MAPPER_SESSION,
   anonymousRequest,
   sessionRequest,
+  type FixtureSession,
 } from "@/test/sessionRequest";
 
 /**
@@ -31,6 +33,7 @@ import {
 
 const EMPLOYEE = { email: "recepcion@clinica.co", admin: false };
 const ADMIN = { email: "admin@clinica.co", admin: true };
+const MAPPER = MAPPER_SESSION;
 
 beforeAll(() => {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -43,7 +46,7 @@ beforeAll(() => {
 async function request(
   path: string,
   method: string,
-  session: { email: string; admin: boolean } | null,
+  session: FixtureSession | null,
 ): Promise<Response> {
   const req = session
     ? await sessionRequest(path, session, { method })
@@ -119,6 +122,13 @@ describe("proxy — the method exception does not leak to the other admin-only r
       expect(res.status, `invoice-claims ${method} must stay admin-only`).toBe(403);
     }
     expect((await request("/api/invoice-claims", "GET", ADMIN)).status).toBe(200);
+  });
+
+  it("keeps /api/queue-dismissals admin-only on POST and DELETE — «Ya está en Siigo» and «Volver a la lista» are an administration decision", async () => {
+    for (const method of ["POST", "DELETE"]) {
+      expect((await request("/api/queue-dismissals", method, EMPLOYEE)).status, `queue-dismissals ${method} must stay admin-only`).toBe(403);
+      expect((await request("/api/queue-dismissals", method, ADMIN)).status).toBe(200);
+    }
   });
 
   it("keeps /api/credit-note-claims (C-19) admin-only on GET and DELETE — releasing a credit-note claim can re-open a second DIAN document", async () => {
@@ -408,5 +418,44 @@ describe("proxy — T8 (8.8): forced password change", () => {
     const res = await proxy(anonymousRequest("/settings/password"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});
+
+describe("proxy — rol «mapper»: recepción + mapear ítems, nada más de administración", () => {
+  it("entra a lo de recepción: cola, emitir, historial, notas, catálogos, ajustes y perfil", async () => {
+    for (const [method, path] of [
+      ["GET", "/"], ["GET", "/settings"], ["GET", "/settings/profile"], ["GET", "/ayuda"],
+      ["POST", "/api/invoices"], ["GET", "/api/consultations"], ["GET", "/api/queue-state"], ["GET", "/api/invoice-history"],
+      ["POST", "/api/credit-notes"], ["GET", "/api/catalogs"], ["GET", "/api/provet-catalog"], ["GET", "/api/catalog-mapping"], ["GET", "/api/emission-mode"],
+    ] as const) {
+      expect((await request(path, method, MAPPER)).status, `${method} ${path}`).toBe(200);
+    }
+  });
+
+  it("además entra a la página de Catálogo y guarda el mapeo (el servidor lo reduce a ítems)", async () => {
+    expect((await request("/settings/mapping", "GET", MAPPER)).status).toBe(200);
+    expect((await request("/api/catalog-mapping", "PUT", MAPPER)).status).toBe(200);
+  });
+
+  it.each([
+    ["PUT", "/api/emission-mode"], ["POST", "/api/catalogs/sync"], ["POST", "/api/queue-dismissals"], ["DELETE", "/api/queue-dismissals"],
+    ["GET", "/api/invoice-claims"], ["GET", "/api/settings/users"], ["GET", "/api/audit-events"], ["POST", "/api/credentials/health"],
+    ["PUT", "/api/settings/billing-start"], ["POST", "/api/catalog-mapping"], ["DELETE", "/api/catalog-mapping"],
+  ])("API %s %s ⇒ 403, igual que recepción", async (method, path) => {
+    const res = await request(path, method, MAPPER);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden");
+  });
+
+  it.each(["/settings/credentials", "/settings/users", "/settings/tools"])("la página %s lo manda a la cola, como a recepción", async (path) => {
+    const res = await request(path, "GET", MAPPER);
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/");
+  });
+
+  it("recepción sigue sin Catálogo: la página lo redirige y no guarda el mapeo", async () => {
+    expect((await request("/settings/mapping", "GET", EMPLOYEE)).status).toBe(307);
+    expect((await request("/api/catalog-mapping", "GET", EMPLOYEE)).status).toBe(200);
+    expect((await request("/api/catalog-mapping", "PUT", EMPLOYEE)).status).toBe(403);
   });
 });

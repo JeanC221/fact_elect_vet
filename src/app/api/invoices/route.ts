@@ -556,7 +556,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       writeAuditEvent({
         event: "claim.fence_miss",
         outcome: "uncertain",
-        actor_role: guard.payload.admin ? "admin" : "employee",
+        actor_role: guard.payload.role,
         actor_user_id: actorUserId,
         code: write,
         consultation_id: claimed.consultationId,
@@ -903,7 +903,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         writeAuditEvent({
           event: "invoice.external_match_confirmed",
           outcome: "ok",
-          actor_role: guard.payload.admin ? "admin" : "employee",
+          actor_role: guard.payload.role,
           actor_user_id: actorUserId,
           code: "confirmed",
           consultation_id: claimed.consultationId,

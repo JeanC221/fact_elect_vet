@@ -13,7 +13,7 @@ import {
  * cannot deactivate themselves».
  */
 
-export type StaffRole = "admin" | "employee";
+export type StaffRole = "admin" | "employee" | "mapper";
 
 /** Who made the change: the script (no session) or the admin of the web session. */
 export type StaffActor = { kind: "system" } | { kind: "admin"; userId: string };
@@ -25,6 +25,7 @@ export type StaffAuditEventName =
   | "staff.user_deactivated"
   | "staff.user_reactivated"
   | "staff.sessions_revoked"
+  | "staff.user_deleted"
   | "staff.lockout_cleared"
   | "staff.name_changed";
 
@@ -73,6 +74,21 @@ export function deactivationVerdict(
   if (target.role !== "admin") return "deactivate";
   const others = activeAdminIds.filter((id) => id.toLowerCase() !== targetId);
   return others.length === 0 ? "last_admin" : "deactivate";
+}
+
+export type DeletionVerdict = "not_found" | "self" | "admin" | "delete";
+
+/**
+ * May `target` be deleted? Administration accounts never are (deactivate them: the roster keeps them and the
+ * «último administrador» guard still holds); the actor never deletes their own account. An unreadable role is
+ * treated as administration: fail closed. A person with invoices, dismissals or receipts under their name is refused
+ * by the database itself (foreign keys), not here.
+ */
+export function deletionVerdict(target: { id: string; role: unknown } | null, actor: StaffActor): DeletionVerdict {
+  if (target === null) return "not_found";
+  if (target.role !== "employee" && target.role !== "mapper") return "admin";
+  if (actor.kind === "admin" && actor.userId.toLowerCase() === target.id.toLowerCase()) return "self";
+  return "delete";
 }
 
 /**

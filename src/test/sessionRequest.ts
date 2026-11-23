@@ -33,6 +33,12 @@ export const EMPLOYEE_SESSION = { email: "recepcion@clinica.co", admin: false };
 /** Clinic owner role: valid session, `admin: true`. */
 export const ADMIN_SESSION = { email: "admin@clinica.co", admin: true };
 
+/** Role that only maps items: valid session, `admin: false`, reaches nothing but the mapping routes. */
+export const MAPPER_SESSION = { email: "mapeo@clinica.co", admin: false, role: "mapper" } as const;
+
+/** A fixture session: `role` only for the `mapper`; without it, `admin` picks admin or employee. */
+export type FixtureSession = { email: string; admin: boolean; role?: "mapper" };
+
 /** Origin used for every fabricated request; mirrors `proxy.test.ts`. */
 const TEST_ORIGIN = "https://app.local";
 
@@ -47,10 +53,11 @@ const TEST_ORIGIN = "https://app.local";
 export const FIXTURE_STAFF_IDS = Object.freeze({
   admin: "a11ce000-0000-4000-8000-0000000000ad",
   employee: "e3910e00-0000-4000-8000-0000000000e1",
+  mapper: "3a99e000-0000-4000-8000-0000000000a3",
 });
 
 const FIXTURE_USERS: ReadonlyMap<string, StaffUser> = new Map(
-  ([[FIXTURE_STAFF_IDS.admin, ADMIN_SESSION.email, "admin"], [FIXTURE_STAFF_IDS.employee, EMPLOYEE_SESSION.email, "employee"]] as const).map(
+  ([[FIXTURE_STAFF_IDS.admin, ADMIN_SESSION.email, "admin"], [FIXTURE_STAFF_IDS.employee, EMPLOYEE_SESSION.email, "employee"], [FIXTURE_STAFF_IDS.mapper, MAPPER_SESSION.email, "mapper"]] as const).map(
     ([id, email, role]) => [id, Object.freeze(staffUserRowSchema.parse(staffRow({ id, email, role, display_name: `Fixture ${role}` })))],
   ),
 );
@@ -61,8 +68,8 @@ export function fixtureStaffUser(id: string): StaffUser | undefined {
 }
 
 /** Sign a person session token for the fixture person of the session's role. */
-async function signTestSession(session: { email: string; admin: boolean }): Promise<string> {
-  const user = fixtureStaffUser(FIXTURE_STAFF_IDS[session.admin ? "admin" : "employee"])!;
+async function signTestSession(session: FixtureSession): Promise<string> {
+  const user = fixtureStaffUser(FIXTURE_STAFF_IDS[session.role ?? (session.admin ? "admin" : "employee")])!;
   try {
     // The token's email is the caller's (display only; nothing authorizes on it).
     return await signStaffSessionToken({ ...user, email: session.email });
@@ -103,7 +110,7 @@ export function anonymousRequest(path: string, options: RequestInitOptions = {})
 /** A request carrying a genuinely signed session cookie for `session`. */
 export async function sessionRequest(
   path: string,
-  session: { email: string; admin: boolean },
+  session: FixtureSession,
   options: RequestInitOptions = {},
 ): Promise<NextRequest> {
   const token = await signTestSession(session);
@@ -117,10 +124,7 @@ export async function sessionRequest(
  * (`deleteRequest(query)`, `postRequest(body)`) are synchronous and rewriting
  * every one of them as async would change far more than D0 needs to.
  */
-export async function issueSessionCookie(session: {
-  email: string;
-  admin: boolean;
-}): Promise<string> {
+export async function issueSessionCookie(session: FixtureSession): Promise<string> {
   return `${SESSION_COOKIE_NAME}=${await signTestSession(session)}`;
 }
 

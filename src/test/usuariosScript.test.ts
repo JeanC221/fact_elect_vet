@@ -86,6 +86,8 @@ describe("parseCommand", () => {
     });
     expect(parseCommand(["crear", "--email=jean@x.co", "--nombre=Jean", "--rol=admin"])).toMatchObject({ role: "admin" });
     expect(parseCommand(["crear", "--email=a@x.co", "--nombre=A", "--rol=employee"])).toMatchObject({ role: "employee" });
+    expect(parseCommand(["crear", "--email=a@x.co", "--nombre=A", "--rol=mapeo"])).toMatchObject({ role: "mapper" });
+    expect(parseCommand(["crear", "--email=a@x.co", "--nombre=A", "--rol=mapper"])).toMatchObject({ role: "mapper" });
     for (const kind of ["resetear", "desactivar", "reactivar", "cerrar-sesiones"]) {
       expect(parseCommand([kind, "--email", "ana@clinica.co"])).toEqual({ kind, email: "ana@clinica.co" });
     }

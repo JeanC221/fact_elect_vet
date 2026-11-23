@@ -5,7 +5,7 @@ import type { StaffUserRow } from "@/mappers/staffUsersView";
  * still decides (guards in `staffAdmin.ts`). «Cerrar sesiones» bumps `session_epoch`, which ends EVERY session of the
  * person, the one on this screen included: on one's own row the text says so (never «sus otras sesiones»).
  */
-export type ConfirmedAction = "deactivate" | "reset" | "revoke";
+export type ConfirmedAction = "deactivate" | "reset" | "revoke" | "delete";
 
 export interface ConfirmCopy {
   title: string;
@@ -23,6 +23,13 @@ export function confirmFor(action: ConfirmedAction, user: StaffUserRow, selfId: 
         consequence: "No podrá entrar y se cierran sus sesiones abiertas. Sus facturas y la auditoría se conservan. Puede reactivarla cuando quiera.",
         confirmLabel: "Desactivar",
         busyLabel: "Desactivando…",
+      };
+    case "delete":
+      return {
+        title: `¿Eliminar la cuenta de ${name}?`,
+        consequence: "Es definitivo: la cuenta desaparece y no se puede recuperar. Si ya facturó, descartó o confirmó algo a su nombre no se podrá eliminar: Desactívela. Los eventos de auditoría de sus entradas quedan sin su nombre.",
+        confirmLabel: "Eliminar cuenta",
+        busyLabel: "Eliminando…",
       };
     case "reset":
       return {

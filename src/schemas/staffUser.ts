@@ -8,7 +8,7 @@ import type { SessionRole as CredentialRole } from "@/services/jwt";
  */
 
 /** `Record<…>` makes tsc fail when a role is added to `CredentialRole` and not here. */
-const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
+const ROLES: Record<CredentialRole, true> = { admin: true, employee: true, mapper: true };
 const ROLE_VALUES = Object.keys(ROLES) as [CredentialRole, ...CredentialRole[]];
 
 /**

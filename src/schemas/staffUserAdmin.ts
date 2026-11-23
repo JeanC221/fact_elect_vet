@@ -11,7 +11,7 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/mappers/auth";
  * mistake never reaches the service.
  */
 
-export const STAFF_ROLES = ["admin", "employee"] as const;
+export const STAFF_ROLES = ["admin", "employee", "mapper"] as const;
 
 export const createStaffUserBodySchema = z
   .object({
@@ -55,6 +55,7 @@ export const staffUserActionBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reactivate") }).strict(),
   z.object({ action: z.literal("revoke") }).strict(),
   z.object({ action: z.literal("unlock") }).strict(),
+  z.object({ action: z.literal("delete") }).strict(),
   z.object({ action: z.literal("rename"), displayName: displayNameField }).strict(),
   z.object({ action: z.literal("setPassword"), password: chosenPasswordSchema }).strict(),
 ]);

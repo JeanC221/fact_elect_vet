@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { sessionUserId } from "@/services/auth";
-import { requireSession } from "@/services/routeGuard";
+import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { dismissQueueRow, restoreQueueRow } from "@/services/queueDismissals";
 import { documentKeySchema } from "@/mappers/documentKey";
@@ -56,7 +56,8 @@ async function run(
   write: (key: string, userId: string) => Promise<DismissalOutcome>,
   what: string,
 ): Promise<NextResponse> {
-  const guard = await requireSession(req);
+  // Solo administración: descartar o devolver a la lista decide si la app puede emitir de nuevo esa venta ante la DIAN.
+  const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   const key = documentKeySchema.safeParse(await rawKey(req));
   if (!key.success) return NextResponse.json(INVALID_KEY, { status: 400 });

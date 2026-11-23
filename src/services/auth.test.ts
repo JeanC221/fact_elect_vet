@@ -144,6 +144,7 @@ describe("authenticate — staff_users (T8, 8.7)", () => {
     const result = await authenticate("  Ana@Clinica.CO ", PASSWORD);
     expect(result.userId).toBe(STAFF_ID);
     expect(result.admin).toBe(false);
+    expect(result.role).toBe("employee");
     const payload = await verifySession(result.token);
     expect(payload).toMatchObject({ sub: STAFF_ID, role: "employee", mcp: false, email: "ana@clinica.co" });
     expect(db.calls.filter((c) => !c.text.startsWith("SELECT"))).toHaveLength(0);
@@ -163,7 +164,15 @@ describe("authenticate — staff_users (T8, 8.7)", () => {
     person({ role: "admin" });
     const result = await authenticate("ana@clinica.co", PASSWORD);
     expect(result.admin).toBe(true);
+    expect(result.role).toBe("admin");
     expect((await verifySession(result.token))?.admin).toBe(true);
+  });
+
+  it("a mapper row ⇒ role mapper, admin=false, a session that verifies as mapper", async () => {
+    person({ role: "mapper" });
+    const result = await authenticate("ana@clinica.co", PASSWORD);
+    expect(result).toMatchObject({ admin: false, role: "mapper" });
+    expect(await verifySession(result.token)).toMatchObject({ role: "mapper", admin: false });
   });
 
   it("must_change_password travels in the token (8.8 enforces it)", async () => {

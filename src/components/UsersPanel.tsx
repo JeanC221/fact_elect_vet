@@ -39,7 +39,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
   }
 
   function onAction(action: RowAction["id"], user: StaffUserRow) {
-    if (action === "deactivate" || action === "reset" || action === "revoke") setConfirming({ action, user });
+    if (action === "deactivate" || action === "reset" || action === "revoke" || action === "delete") setConfirming({ action, user });
     else if (action === "rename") setRenaming(user);
     else if (action === "setPassword") setChoosing(user);
     else void s.act(user, action);

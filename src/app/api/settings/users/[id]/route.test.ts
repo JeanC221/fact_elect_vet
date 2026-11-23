@@ -6,10 +6,11 @@ import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
  * `.pg`); this pins the HTTP contract and that this instance's session cache
  * forgets the person after every change.
  */
-const svc = vi.hoisted(() => ({ reset: vi.fn(), setActive: vi.fn(), revoke: vi.fn() }));
+const svc = vi.hoisted(() => ({ reset: vi.fn(), setActive: vi.fn(), revoke: vi.fn(), del: vi.fn() }));
 vi.mock("@/services/staffAdmin", () => ({
   resetStaffPassword: svc.reset, setStaffActive: svc.setActive, revokeStaffSessions: svc.revoke,
 }));
+vi.mock("@/services/staffAdminDelete", () => ({ deleteStaffUser: svc.del }));
 const prof = vi.hoisted(() => ({ unlock: vi.fn(), rename: vi.fn() }));
 vi.mock("@/services/staffAdminProfile", () => ({ unlockStaffLogin: prof.unlock, renameStaffUser: prof.rename }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ connect: vi.fn() }) }));
@@ -54,10 +55,10 @@ const patch = (cookie: string, body: unknown, id = ID) =>
     ctx(id),
   );
 const serviceCalls = () =>
-  svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length + prof.rename.mock.calls.length + prof.unlock.mock.calls.length;
+  svc.reset.mock.calls.length + svc.setActive.mock.calls.length + svc.revoke.mock.calls.length + svc.del.mock.calls.length + prof.rename.mock.calls.length + prof.unlock.mock.calls.length;
 
 describe("PATCH /api/settings/users/[id] — access", () => {
-  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename", "setPassword"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
+  it.each(["reset", "deactivate", "reactivate", "revoke", "unlock", "rename", "setPassword", "delete"])("%s: no session ⇒ 401, employee ⇒ 403, nothing called", async (action) => {
     const body = action === "rename" ? { action, displayName: "Ana" } : action === "setPassword" ? { action, password: CHOSEN } : { action };
     const anon = anonymousRequest(`/api/settings/users/${ID}`, { method: "PATCH", body });
     expect((await PATCH(anon, ctx(ID))).status).toBe(401);
@@ -67,7 +68,7 @@ describe("PATCH /api/settings/users/[id] — access", () => {
 
   it.each([
     ["a non-uuid id", { action: "reset" }, "nope"],
-    ["an unknown action", { action: "delete" }, ID],
+    ["an unknown action", { action: "purge" }, ID],
     ["an extra key", { action: "reset", role: "admin" }, ID],
     ["invalid JSON", "{", ID],
     ["setPassword without a password", { action: "setPassword" }, ID],
@@ -245,5 +246,38 @@ describe("PATCH /api/settings/users/[id] — setPassword", () => {
     const res = await patch(adminCookie, { action: "setPassword", password: CHOSEN });
     expect(res.status).toBe(503);
     expect(JSON.stringify((console.error as unknown as { mock: { calls: unknown[] } }).mock.calls)).not.toContain(CHOSEN);
+  });
+});
+
+describe("PATCH /api/settings/users/[id] — eliminar una cuenta", () => {
+  it("done ⇒ 200 y esta instancia olvida a la persona; el servicio recibe al administrador y el id", async () => {
+    svc.del.mockResolvedValue("done");
+    const res = await patch(adminCookie, { action: "delete" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: ID, deleted: true });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(svc.del.mock.calls[0].slice(1)).toEqual([ADMIN_ACTOR, { id: ID }]);
+    expect(cache.invalidated).toEqual([ID]);
+  });
+
+  it.each([
+    ["not_found", 404, /no existe/],
+    ["self", 409, /propia cuenta/],
+    ["admin", 409, /administración no se eliminan/],
+    ["has_history", 409, /Desactívela/],
+  ])("%s ⇒ %i en español, con su motivo", async (verdict, status, message) => {
+    svc.del.mockResolvedValue(verdict);
+    const res = await patch(adminCookie, { action: "delete" });
+    expect(res.status).toBe(status);
+    const json = await res.json();
+    expect(json.error.code).toBe(verdict);
+    expect(json.error.message).toMatch(message);
+  });
+
+  it("la base falla ⇒ 503 en español y la caché olvida a la persona (el COMMIT pudo entrar)", async () => {
+    svc.del.mockRejectedValue(new Error("boom"));
+    const res = await patch(adminCookie, { action: "delete" });
+    expect(res.status).toBe(503);
+    expect(cache.invalidated).toEqual([ID]);
   });
 });

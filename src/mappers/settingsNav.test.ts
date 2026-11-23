@@ -113,3 +113,16 @@ describe("activeSection", () => {
     expect(hrefs(m)).toContain("/settings");
   });
 });
+
+describe("settingsMenuFor — rol de recepción con catálogo", () => {
+  it("ve lo de recepción y además Catálogo; nunca Credenciales, Usuarios ni Herramientas; con su nota", () => {
+    const m = settingsMenuFor({ role: "mapper", mcp: false });
+    const shown = m.groups.flatMap((g) => g.items.map((i) => i.id));
+    expect(shown).toEqual(["connections", "catalog", "profile", "password"]);
+    expect(m.note).toBe("Credenciales y usuarios: solo administración.");
+  });
+
+  it("con contraseña temporal no hay menú, como para cualquier rol", () => {
+    expect(settingsMenuFor({ role: "mapper", mcp: true }).visible).toBe(false);
+  });
+});

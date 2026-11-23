@@ -52,9 +52,12 @@ describe("Plan V · V3.4 — el ojo", () => {
   });
 
   it("el cajón del ojo de una descartada trae «Volver a la lista»; el de otra fila, no", () => {
-    const open = (row: ConsultationQueueRow, mobile = false) => render(createElement(ConsultationReadOnlySummary, { row, isAdmin: false, mobile, onClose: noop }));
+    const open = (row: ConsultationQueueRow, mobile = false, isAdmin = true) => render(createElement(ConsultationReadOnlySummary, { row, isAdmin, mobile, onClose: noop }));
     expect(open(mk("DESCARTADA"))).toContain("Volver a la lista");
     expect(open(mk("DESCARTADA"), true)).toContain("Volver a la lista");
+    // Solo administración: quien no es admin ve el motivo pero no el botón (ni en el celular).
+    expect(open(mk("DESCARTADA"), false, false)).not.toContain("Volver a la lista");
+    expect(open(mk("DESCARTADA"), true, false)).not.toContain("Volver a la lista");
     expect(open(mk("FACTURADO"))).not.toContain("Volver a la lista");
     expect(open(mk("FUERA_DE_CORTE"))).not.toContain("Volver a la lista");
   });

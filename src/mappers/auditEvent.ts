@@ -22,7 +22,7 @@ import { puestoShape } from "@/mappers/auditPuesto";
  */
 
 export const AUDIT_OUTCOMES = ["ok", "failed", "uncertain", "blocked"] as const;
-export const AUDIT_ACTOR_ROLES = ["admin", "employee", "anonymous", "system"] as const;
+export const AUDIT_ACTOR_ROLES = ["admin", "employee", "mapper", "anonymous", "system"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 export type AuditActorRole = (typeof AUDIT_ACTOR_ROLES)[number];
 
@@ -83,11 +83,11 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "config.emission_mode": z.object({ from: z.enum(["sandbox", "production"]).nullable(), to: z.enum(["sandbox", "production"]) }).partial().strict(),
   // F.1 — the billing cutoff before and after the save (`from` null = there was none).
   "config.billing_start": z.object({ from: isoInstant.nullable(), to: isoInstant }).partial().strict(),
-  "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
+  "auth.login": z.object({ role: z.enum(["admin", "employee", "mapper"]) }).partial().strict(),
   "auth.login_failed": z.object({ count: z.number().int().min(1) }).partial().strict(),
   // Task 8.4 — `scripts/usuarios.ts`: the new user's role. The other `staff.*` events carry no detail
   // (the affected user's id goes in `related_id`; never their email or name).
-  "staff.user_created": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
+  "staff.user_created": z.object({ role: z.enum(["admin", "employee", "mapper"]) }).partial().strict(),
   "claim.reconcile": z
     .object({ previousStatus: shortText, absentCount: count, trigger: z.enum(RECONCILE_TRIGGERS), persisted: bool })
     .partial()
@@ -641,6 +641,8 @@ export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   credit_payment_type_required: 400,
   credit_payment_type_invalid: 400,
   payment_catalog_unavailable: 503,
+  // Rol «mapper»: the body changes something besides `items`; refused before the UPDATE, nothing written.
+  mapping_scope_forbidden: 403,
   // Only after the guarded `UPDATE` matched no row (or the follow-up read failed): nothing was written.
   storage_unavailable: 503,
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
@@ -807,8 +809,7 @@ export const describeEditTakeover: AuditDescriber = ({ request, query, status, r
  * Failures are not described here: they go to the per-instance aggregator
  * (`recordLoginFailure`), one row per minute at most, since anyone can send them.
  */
-export function describeLogin(admin: boolean, userId: string | null): AuditEventInput {
-  const role = admin ? "admin" : "employee";
+export function describeLogin(role: "admin" | "employee" | "mapper", userId: string | null): AuditEventInput {
   return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: userId };
 }
 
@@ -818,11 +819,11 @@ export function describeLogin(admin: boolean, userId: string | null): AuditEvent
  * and, like the other `staff.*` events, `related_id` (the affected user). A
  * failed attempt is not described: the login rate limit counts it.
  */
-export function describePasswordChanged(admin: boolean, userId: string): AuditEventInput {
+export function describePasswordChanged(role: "admin" | "employee" | "mapper", userId: string): AuditEventInput {
   return {
     event: "staff.password_changed",
     outcome: "ok",
-    actor_role: admin ? "admin" : "employee",
+    actor_role: role,
     actor_user_id: userId,
     related_id: userId,
   };

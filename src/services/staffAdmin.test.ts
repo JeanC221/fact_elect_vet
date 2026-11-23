@@ -8,11 +8,13 @@ import {
   type DbClient,
 } from "@/services/staffAdmin";
 import {
+  DELETE_STAFF_USER_SQL,
   INSERT_STAFF_AUDIT_BY_ADMIN_SQL,
   INSERT_STAFF_AUDIT_SQL,
   LOCK_ACTIVE_ADMINS_SQL,
   LOCK_STAFF_USER_SQL,
 } from "@/services/staffAdminSql";
+import { deleteStaffUser } from "@/services/staffAdminDelete";
 import { SYSTEM_ACTOR, type StaffActor } from "@/mappers/staffAdminRules";
 
 /**
@@ -148,6 +150,52 @@ describe("setStaffActive", () => {
     const { result, f } = await run({ id: EMP, role: "employee", active: false }, [], true);
     expect(result).toBe("done");
     expect(f.sqls()).not.toContain(LOCK_ACTIVE_ADMINS_SQL);
+  });
+});
+
+describe("deleteStaffUser", () => {
+  const lock = (role: string | null) => (sql: string) =>
+    /FROM staff_users\s+WHERE id = \$1\s+FOR UPDATE/.test(sql) ? (role === null ? [] : [{ id: EMP, role, active: true }]) : [];
+
+  it("elimina una cuenta de recepción: audita con el administrador y borra por id, en ese orden", async () => {
+    const f = fakeDb(lock("employee"));
+    expect(await deleteStaffUser(f.db, actor, { id: EMP })).toBe("done");
+    const auditAt = f.sqls().indexOf(INSERT_STAFF_AUDIT_BY_ADMIN_SQL);
+    const deleteAt = f.sqls().indexOf(DELETE_STAFF_USER_SQL);
+    expect(auditAt).toBeGreaterThan(-1);
+    expect(deleteAt).toBeGreaterThan(auditAt);
+    expect(f.queries[auditAt].params).toEqual(["staff.user_deleted", EMP, null, ADMIN]);
+    expect(f.queries[deleteAt].params).toEqual([EMP]);
+  });
+
+  it("una cuenta de administración no se elimina: nada se escribe", async () => {
+    const f = fakeDb(lock("admin"));
+    expect(await deleteStaffUser(f.db, actor, { id: OTHER })).toBe("admin");
+    expect(f.sqls()).not.toContain(DELETE_STAFF_USER_SQL);
+    expect(f.sqls()).not.toContain(INSERT_STAFF_AUDIT_BY_ADMIN_SQL);
+  });
+
+  it("cuenta inexistente ⇒ not_found; el propio administrador ⇒ no se toca", async () => {
+    const f = fakeDb(lock(null));
+    expect(await deleteStaffUser(f.db, actor, { id: EMP })).toBe("not_found");
+    const g = fakeDb((sql) => (/FOR UPDATE/.test(sql) ? [{ id: ADMIN, role: "employee", active: true }] : []));
+    expect(await deleteStaffUser(g.db, actor, { id: ADMIN })).toBe("self");
+    expect(g.sqls()).not.toContain(DELETE_STAFF_USER_SQL);
+  });
+
+  it("con historial (la base rechaza con 23503) ⇒ has_history y se deshace todo, también el evento de auditoría", async () => {
+    const f = fakeDb((sql, params) => {
+      if (sql === DELETE_STAFF_USER_SQL) return Object.assign(new Error("fk"), { code: "23503", params });
+      return lock("employee")(sql);
+    });
+    expect(await deleteStaffUser(f.db, actor, { id: EMP })).toBe("has_history");
+    expect(f.sqls()).toContain("ROLLBACK");
+    expect(f.sqls()).not.toContain("COMMIT");
+  });
+
+  it("cualquier otro error de la base se propaga: nunca se lee como «tiene historial»", async () => {
+    const f = fakeDb((sql) => (sql === DELETE_STAFF_USER_SQL ? Object.assign(new Error("boom"), { code: "57014" }) : lock("employee")(sql)));
+    await expect(deleteStaffUser(f.db, actor, { id: EMP })).rejects.toThrow("boom");
   });
 });
 

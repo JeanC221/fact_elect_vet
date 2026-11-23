@@ -16,7 +16,7 @@ interface Props {
   onSubmit: (body: { email: string; displayName: string; role: StaffRole }) => Promise<string | null>;
 }
 
-const ROLES: StaffRole[] = ["employee", "admin"];
+const ROLES: StaffRole[] = ["employee", "mapper", "admin"];
 
 /**
  * U3 (U-02) — «Crear usuario»: name, email and role; no password field (the app generates a temporary one).
@@ -72,7 +72,7 @@ export function UserCreateDrawer({ open, onClose, onSubmit }: Props) {
         <Field id="user-email" label="Correo" error={emailError}>
           <input id="user-email" type="email" className={inputClasses(!!emailError)} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" {...fieldAria("user-email", emailError)} />
         </Field>
-        <Field id="user-role" label="Rol" help="Recepción: cola, emitir, historial. Administración además gestiona ajustes y usuarios.">
+        <Field id="user-role" label="Rol" help="Recepción: cola, emitir, historial. Recepción con catálogo: lo de Recepción y además mapea ítems. Administración además gestiona ajustes y usuarios.">
           <select id="user-role" className={selectClasses()} value={role} onChange={(e) => setRole(e.target.value as StaffRole)} {...fieldAria("user-role", undefined, true)}>
             {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </select>

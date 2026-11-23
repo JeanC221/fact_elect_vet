@@ -13,7 +13,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   const payload = token ? await verifySession(token) : null;
   if (!payload) return children;
   return (
-    <SettingsShell session={{ role: payload.admin === true ? "admin" : "employee", mcp: payload.mcp === true }}>
+    <SettingsShell session={{ role: payload.role, mcp: payload.mcp === true }}>
       {children}
     </SettingsShell>
   );
