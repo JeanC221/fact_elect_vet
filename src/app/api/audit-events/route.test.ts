@@ -20,6 +20,7 @@ import {
   issueSessionCookie,
   requestWithCookie,
   anonymousRequest,
+  FIXTURE_STAFF_IDS,
 } from "@/test/sessionRequest";
 
 let adminCookie: string;
@@ -54,6 +55,7 @@ function dbRow(id: number, extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  process.env.VAT_CHECK_VIEWER_ID = FIXTURE_STAFF_IDS.admin; // the fixture admin is the one account that sees invoice.vat_check
   queryMock.mockReset();
   releaseMock.mockReset();
   queryMock.mockResolvedValue({ rows: [] });
@@ -182,4 +184,35 @@ describe("GET /api/audit-events — database down", () => {
     expect(queryMock.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
     expect(releaseMock).toHaveBeenCalledWith(true);
   });
+});
+
+describe("GET /api/audit-events — invoice.vat_check lo ve solo una cuenta", () => {
+  const HIDDEN = "NOT starts_with(a.event, $1)";
+
+  it("la cuenta de VAT_CHECK_VIEWER_ID lee todo: no se añade ninguna exclusión", async () => {
+    await get();
+    const [sql, params] = selectCall();
+    expect(sql).not.toContain("NOT starts_with");
+    expect(params).toEqual([51]);
+  });
+
+  it("otra cuenta de administración: el evento se excluye en la consulta (y la paginación sigue cuadrando)", async () => {
+    process.env.VAT_CHECK_VIEWER_ID = "00000000-0000-4000-8000-000000000000";
+    await get("?event=invoice&limit=10");
+    const [sql, params] = selectCall();
+    expect(sql).toContain(`WHERE ${HIDDEN.replace("$1", "$1")} AND starts_with(a.event, $2)`);
+    expect(params).toEqual(["invoice.vat_check", "invoice", 11]);
+  });
+
+  it.each([["sin definir", undefined], ["vacía", ""], ["no es un id de usuario", "jean@correo.co"]])(
+    "VAT_CHECK_VIEWER_ID %s → nadie lo ve (falla cerrado)",
+    async (_name, value) => {
+      if (value === undefined) delete process.env.VAT_CHECK_VIEWER_ID;
+      else process.env.VAT_CHECK_VIEWER_ID = value;
+      await get();
+      const [sql, params] = selectCall();
+      expect(sql).toContain(HIDDEN);
+      expect(params).toEqual(["invoice.vat_check", 51]);
+    },
+  );
 });

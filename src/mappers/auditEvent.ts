@@ -65,6 +65,7 @@ export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> 
   "claim.reconcile": CLAIM_RECONCILE_CODES,
   "ops.reconcile_run": RECONCILE_RUN_CODES,
   "dian.refresh": DIAN_REFRESH_CODES,
+  "invoice.vat_check": ["match", "mismatch", "no_provet_rows", "provet_vat_missing", "siigo_taxes_missing"],
 };
 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
@@ -73,6 +74,8 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool, origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
   // F.8 — the hand-made Siigo FVs the user checked before emitting anyway (FV numbers only, never the customer).
   "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50), origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
+  // Post-emission VAT cross-check (`vatCrossCheck.ts`): Σ VAT of Provet vs Σ VAT Siigo returned, in cents. Amounts only.
+  "invoice.vat_check": z.object({ provetVatCents: z.number().int().safe(), siigoVatCents: z.number().int().safe() }).partial().strict(),
   "annulment.emit": z.object({ persisted: bool, annulledOriginal: bool }).partial().strict(),
   "partial_credit_note.emit": z.object({ persisted: bool }).partial().strict(),
   "claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),

@@ -67,6 +67,7 @@ import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { CREDIT_PAYMENT_LABEL } from "@/mappers/paymentMode";
 import { checkPayloadPaymentMode, parsePaymentModeSetting } from "@/mappers/paymentModeCheck";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
+import { crossCheckVat } from "@/mappers/vatCrossCheck";
 import { checkPayloadDocumentSeller, type SavedEmissionSettings } from "@/mappers/payloadSettingsGuard";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
@@ -852,6 +853,21 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         actorUserId,
       });
       if (fenceMiss) recordFenceMiss(claimed, "emitted", response.id);
+      // Non-blocking: the invoice exists. A VAT that differs from Provet's is an alert for review, never a refusal.
+      const vat = crossCheckVat(ordinaryRows, response);
+      schedule(() =>
+        writeAuditEvent({
+          event: "invoice.vat_check",
+          outcome: vat.status === "match" ? "ok" : "uncertain",
+          actor_role: guard.payload.role,
+          actor_user_id: actorUserId,
+          code: vat.status === "unverified" ? vat.reason : vat.status,
+          consultation_id: claimed.consultationId,
+          document_id: response.id,
+          detail: vat.status === "unverified" ? null : { provetVatCents: vat.provetCents, siigoVatCents: vat.siigoCents },
+          vercel_id: req.headers.get("x-vercel-id"),
+        }),
+      );
       return NextResponse.json({ ...response, history });
     };
 

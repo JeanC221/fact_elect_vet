@@ -267,6 +267,7 @@ No hay login compartido: cada persona entra con su cuenta. La primera se crea co
 | `RECONCILE_AUTO_RELEASE` | no | `src/services/claimReconciler.ts` | `on` activa la liberación automática de claims con ausencia probada. Cualquier otro valor = apagado |
 | `RECONCILE_MIN_AGE_MINUTES` | no | `src/mappers/claimReconciliation.ts` | Edad mínima de un claim `pending` para ser candidato a reconciliación. Por defecto 15, mínimo 10 |
 | `CREDIT_NOTE_ALERT_BUSINESS_DAYS` | no | `src/mappers/creditNoteQueue.ts` | Días hábiles tras los cuales un ítem de la cola de NC pasa a vencido. Entero positivo, por defecto `3` |
+| `VAT_CHECK_VIEWER_ID` | no | `src/services/vatCheckViewer.ts` | Id (uuid de `staff_users`) de la única cuenta que ve en Ajustes → Auditoría el evento `invoice.vat_check` (IVA de Siigo contra Provet). Vacía o inválida: nadie lo ve |
 | `BLOB_READ_WRITE_TOKEN` | no | `scripts/migrate-blob-to-postgres.ts` | Heredada: solo para `npm run migrate:blob-to-postgres` |
 
 `NODE_ENV` lo fija Next.js; no se declara (declararlo rompe `next build`).

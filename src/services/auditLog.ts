@@ -112,6 +112,8 @@ export interface AuditEventFilters {
   since?: Date;
   /** Event-name prefix, compared literally (`_` is not a wildcard). */
   eventPrefix?: string;
+  /** Events whose name starts with this are left out (`NOT starts_with`, literal). */
+  excludeEventPrefix?: string;
   consultationId?: string;
   /** Cursor: only ids strictly below this one (digits, bigint as text). */
   beforeId?: string;
@@ -172,6 +174,7 @@ export async function listAuditEvents(
     params.push(value);
     where.push(sql(`$${params.length}`));
   };
+  if (filters.excludeEventPrefix) add((n) => `NOT starts_with(a.event, ${n})`, filters.excludeEventPrefix);
   if (filters.since) add((n) => `a.occurred_at >= ${n}`, filters.since);
   if (filters.eventPrefix) add((n) => `starts_with(a.event, ${n})`, filters.eventPrefix);
   if (filters.consultationId) add((n) => `a.consultation_id = ${n}`, filters.consultationId);
