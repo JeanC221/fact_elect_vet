@@ -30,6 +30,16 @@ const modal = (props: Partial<Parameters<typeof CreditNoteModal>[0]> = {}) =>
 /** El botón cuyo texto es exactamente `label`. */
 const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<svg.*?</svg>)?${label}</button>`))?.[0] ?? "";
 
+describe("CreditNoteModal (A-01, UX1b)", () => {
+  it("«La consulta» / «La venta» van separadas por un espacio (antes salía «Laconsulta»)", () => {
+    const html = modal().replace(/<!-- -->/g, "");
+    expect(html).toContain("La consulta vuelve a la cola");
+    expect(html).not.toContain("Laconsulta");
+    const venta = modal({ row: { ...row, consultationId: "VM-1" }, kind: "Venta de mostrador" } as never).replace(/<!-- -->/g, "");
+    expect(venta).not.toContain("Laventa");
+  });
+});
+
 describe("CreditNoteModal (H-07, M-22)", () => {
   it("título con el número legible, resumen completo y consecuencia; sin el código de Siigo ni Ctrl+Enter", () => {
     const html = modal();

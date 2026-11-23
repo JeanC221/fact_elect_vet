@@ -58,4 +58,5 @@
 | :--- | :--- |
 | UX0 | ✅ 2026-11-23 (31 capturas, 0 fallos; gates en verde) |
 | UX1a | ✅ 2026-11-23 (puntos abiertos cerrados con el «sí» de Jean) |
-| UX1b … UX11 | ⏳ pendientes |
+| UX1b | ✅ 2026-11-23 |
+| UX2 … UX11 | ⏳ pendientes |

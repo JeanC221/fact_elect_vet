@@ -2576,6 +2576,9 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 
 ## Last Update
 
+### Plan UX: UX1b ✅ «Laconsulta» y las etiquetas de impuesto en inglés (A-01, CA-01) (2026-11-23)
+- A-01: `CreditNoteModal.tsx` pegaba «La» a «consulta»/«venta» (salto de línea en JSX); ahora `La{" "}`. CA-01: `taxLabel()` nuevo en `catalogMappingView.ts` traduce `Taxed/Exempt/Excluded` (lo que Siigo devuelve) y conserva las claves del mock; `CatalogMapping.tsx` ya no lleva su tabla. Tests: `CreditNoteModal.test.ts` (render) y `catalogMappingView.test.ts`, RED confirmado antes. Gates: `tsc` ✔, `vitest` 7381 ✔, `next build` ✔. `wc -l`: `CatalogMapping.tsx` 443→435, `CreditNoteModal.tsx` 134→134, `catalogMappingView.ts` 56→72.
+
 ### Plan UX: UX1a ✅ «en Pruebas nada llega a la DIAN» ya no se dice (G-06) (2026-11-23)
 - Textos aprobados por Jean el 2026-11-23: franja y tooltip de Pruebas, tarjeta de modo (pie y preguntas «¿Las facturas…?»), ayuda de Credenciales y globo «modo» (también en `docs/ayuda/TEXTOS.md`), y la confirmación de «Volver a Pruebas». Aviso nuevo «Está en modo Pruebas, pero la nota crédito sí se envía a la DIAN.» (`SandboxCreditNoteNote`, `emissionModeCopy.ts`) en los diálogos de anulación y de nota crédito parcial; lo recibe de la página con el modo confirmado por el servidor, sin fetch propio. `/code-review high` hecho. **Cerrado con el «sí» de Jean (2026-11-23):** el `paraQue` corto de Credenciales; la insignia y el pie del modo dicen «Pruebas» (sin «sin DIAN»); con el modo sin confirmar los diálogos dicen «No se pudo confirmar el modo. Si está en Pruebas, la nota crédito igual se envía a la DIAN.» (`creditNoteModeNote`); la franja dice «tienen efecto real». F-06 (pie «Emitiendo… a la DIAN») queda para UX10. Gates: `tsc` ✔, `vitest` 7378 ✔, `next build` ✔.
 

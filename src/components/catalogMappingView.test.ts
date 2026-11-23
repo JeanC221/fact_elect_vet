@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conflictNotice, savedStatus, suggestionSummary, unmappedSummary } from "@/components/catalogMappingView";
+import { taxLabel, conflictNotice, savedStatus, suggestionSummary, unmappedSummary } from "@/components/catalogMappingView";
 
 const base = { loaded: true, isSaving: false, dirty: false, changes: 0 };
 
@@ -49,5 +49,20 @@ describe("suggestionSummary", () => {
     const s = suggestionSummary(0, 0, 40);
     expect(s.tone).toBe("warn");
     expect(s.text).toContain("Quedan 40 para revisar a mano");
+  });
+});
+
+describe("taxLabel (CA-01)", () => {
+  it("traduce lo que Siigo devuelve (Taxed, Exempt, Excluded) y conserva las claves del mock", () => {
+    expect(taxLabel("Taxed")).toBe("Gravado");
+    expect(taxLabel("Exempt")).toBe("Exento");
+    expect(taxLabel("Excluded")).toBe("Excluido");
+    expect(taxLabel("IVA_19")).toBe("IVA 19 %");
+    expect(taxLabel("EXCLUIDO")).toBe("Excluido");
+  });
+  it("un valor desconocido se muestra tal cual; vacío, raya", () => {
+    expect(taxLabel("Otro")).toBe("Otro");
+    expect(taxLabel(null)).toBe("—");
+    expect(taxLabel(undefined)).toBe("—");
   });
 });

@@ -110,7 +110,7 @@ export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, ma
       consequence={
         <>
           <SandboxCreditNoteNote mode={modeNote} />
-          <b>Esto no se puede deshacer.</b> Se crea una nota crédito por {total} que va a la DIAN y anula esta factura. La
+          <b>Esto no se puede deshacer.</b> Se crea una nota crédito por {total} que va a la DIAN y anula esta factura. La{" "}
           {kind === "Venta de mostrador" ? "venta" : "consulta"} vuelve a la cola para facturarla otra vez si hace falta.
         </>
       }
