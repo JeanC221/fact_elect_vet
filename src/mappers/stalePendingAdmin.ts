@@ -89,5 +89,5 @@ export function stalePendingErrorMessage(status: number): string {
   if (status === 403) return "Esta sección es solo para administración.";
   if (status === 502) return "No se pudo consultar Provet. No se muestra una lista incompleta.";
   if (status === 503) return "No se pudo leer el registro de emisiones. No se muestra una lista incompleta.";
-  return "No se pudo buscar los pendientes antiguos.";
+  return "No se pudieron buscar los pendientes antiguos.";
 }

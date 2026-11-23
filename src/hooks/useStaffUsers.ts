@@ -11,6 +11,7 @@ import {
   type ClientFailure,
 } from "@/services/staffAdminClient";
 import type { StaffUserAction } from "@/schemas/staffUserAdmin";
+import { accountDeactivatedText, accountReactivatedText } from "@/mappers/uxOrtografia";
 
 /**
  * U3 — state of the staff accounts screen: the list, the one action in flight, the guards' answer
@@ -27,8 +28,8 @@ export interface ActionError {
 }
 
 const SUCCESS: Record<Exclude<StaffUserAction, "reset">, (name: string) => string> = {
-  deactivate: (n) => `${n} quedó desactivada y sus sesiones se cerraron.`,
-  reactivate: (n) => `${n} quedó activa de nuevo.`,
+  deactivate: accountDeactivatedText,
+  reactivate: accountReactivatedText,
   revoke: (n) => `Se cerraron las sesiones abiertas de ${n}.`,
   unlock: (n) => `Se quitó el bloqueo de ${n}: puede volver a intentar entrar.`,
 };

@@ -56,7 +56,7 @@ export function StalePendingPanel() {
         setData(null);
         setFailure(
           panelFailure(status, {
-            title: status === 502 ? "No se pudo consultar Provet" : "No se pudo buscar los pendientes antiguos",
+            title: status === 502 ? "No se pudo consultar Provet" : "No se pudieron buscar los pendientes antiguos",
             text: `${stalePendingErrorMessage(status)} Pulse «Buscar» de nuevo en un minuto.`,
           }),
         );
@@ -75,7 +75,7 @@ export function StalePendingPanel() {
       setData(parsed);
     } catch {
       setData(null);
-      setFailure({ kind: "error", title: "No se pudo buscar los pendientes antiguos", text: "Error de red al consultar los pendientes antiguos. Revise la conexión y pulse «Buscar»." });
+      setFailure({ kind: "error", title: "No se pudieron buscar los pendientes antiguos", text: "Error de red al consultar los pendientes antiguos. Revise la conexión y pulse «Buscar»." });
     } finally {
       setIsLoading(false);
     }

@@ -136,7 +136,7 @@ export function HealthCheckStatus({ wide = false }: { wide?: boolean } = {}) {
             <Alert
               tone="warn"
               icon={SUMMARY_ICON.warn}
-              title="No se pudo revisar las conexiones"
+              title="No se pudieron revisar las conexiones"
               actions={
                 <Button size="sm" onClick={run} disabled={loading}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

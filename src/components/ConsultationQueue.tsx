@@ -1,5 +1,5 @@
 "use client";
-
+import { openInProvetNote } from "@/mappers/uxOrtografia";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
@@ -219,7 +219,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas por facturar».
+            {openInProvetNote(counts.pending)}
           </span>
         )}
         {queueFilter === "zero" && (

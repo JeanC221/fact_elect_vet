@@ -5,6 +5,7 @@ import { QueueStateBadge } from "./QueueStateBadge";
 import { Badge } from "@/components/ui/Badge";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { documentNumberLabel } from "@/mappers/documentNumberView";
+import { unmappedBadgeTitle } from "@/mappers/uxOrtografia";
 
 /** V1.6 (M-3): una venta de mostrador no tiene consulta (`consultationId` null, D-2); una fila en caché sin el campo es una consulta. */
 export function queueRowKind(row: Pick<ConsultationQueueRow, "consultationId">): "Consulta" | "Venta de mostrador" {
@@ -78,7 +79,7 @@ export function QueueStatusContent({ row, isAdmin, unmappedCount, pairNote }: { 
   const mark = openInProvet ? null : externalMarkView(row, pairNote);
   const creditNote = !openInProvet && showsCreditNote(row);
   const unmapped = unmappedCount !== undefined && (
-    <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise al área que corresponde para mapearlo antes de facturar.`}>Falta mapear</Badge>
+    <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={unmappedBadgeTitle(unmappedCount)}>Falta mapear</Badge>
   );
   const creditBadge = creditNote && (
     <Badge tone="err" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria.">Nota crédito</Badge>

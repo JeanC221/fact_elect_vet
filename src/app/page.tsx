@@ -1,6 +1,7 @@
 "use client";
 
 import { awaitingLiveVerdict } from "@/mappers/queueAwaitingVerdict";
+import { syncedToastText } from "@/mappers/uxOrtografia";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
@@ -228,7 +229,7 @@ export default function HomePage() {
   // logic, persistence & fallback live in useConsultationQueue).
   const handleRefreshConsultations = useCallback(async () => {
     const r = await handleRefresh();
-    if (r.ok) showToast(`${r.count} consultas sincronizadas desde Provet`, "ok");
+    if (r.ok) showToast(syncedToastText(r.count), "ok");
   }, [handleRefresh, showToast]);
 
   // `isRefreshing` is deliberately NOT here. The poll (every 20 s) and the manual refresh both set it, and with

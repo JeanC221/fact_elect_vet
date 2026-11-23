@@ -1,7 +1,7 @@
 import type { EmitReadiness } from "@/mappers/quickEmitReadiness";
 
 /** Under the grey «Facturar»: how many Siigo products are missing, then the other reasons exactly as the rule words them. */
-export const mappingText = (n: number): string => (n === 1 ? "Falta mapear 1 producto" : `Faltan mapear ${n} productos`);
+export const mappingText = (n: number): string => (n === 1 ? "Falta mapear 1 producto" : `Falta mapear ${n} productos`);
 
 /**
  * The status cell already says «Falta mapear», but the action cell has to say why «Facturar» is grey and what to do:

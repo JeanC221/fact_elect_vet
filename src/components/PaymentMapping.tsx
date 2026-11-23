@@ -144,7 +144,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                     {row.mapped && row.siigoPaymentActive === false ? (
                       <>
                         <Badge tone="err" icon={<OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />}>Inactivo en Siigo</Badge>
-                        <span className="mt-0.5 block text-xs text-muted">Está inactiva en Siigo Nube: emitir con ella fallará.</span>
+                        <span className="mt-0.5 block text-xs text-muted">Está inactivo en Siigo Nube: emitir con él fallará.</span>
                       </>
                     ) : row.mapped ? (
                       <Badge tone="ok" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}>Listo</Badge>

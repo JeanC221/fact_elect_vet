@@ -96,7 +96,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
               error={error}
               help={configuredMap[id] ? (
                 <span className="inline-flex items-center gap-1 font-semibold text-status-accepted-text">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Configurada en el servidor
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Ya está en el servidor
                 </span>
               ) : undefined}
             >

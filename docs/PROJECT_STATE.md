@@ -2576,6 +2576,9 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 
 ## Last Update
 
+### Plan UX: UX9 ✅ Ortografía y concordancia (G-13, C-06, C-07, C-08, AJ-03, CR-02, CA-05) (2026-11-23)
+- Textos en `src/mappers/uxOrtografia.ts` (nuevo, 23 líneas) con test `uxOrtografia.test.ts`: «La cuenta de X quedó desactivada/activa», nota de ventas abiertas en singular/plural (`counts.pending`), «1 consulta sincronizada», «Falta mapear N productos» y «mapearlo/mapearlos», «No se pudieron revisar/buscar/consultar…», «Ya está en el servidor», «Está inactivo… con él». Solo gramática: C-07 y C-08 **no** cambian el vocabulario («consulta», «mapear») porque es de UX7 (P-UX3). El test se escribió junto con el cambio (RED no confirmado por separado). Gates: `tsc` ✔, `vitest` 7388 ✔, `next build` ✔. `wc -l`: `ConsultationQueue.tsx` 314→314, `HealthCheckStatus.tsx` 189→189, `StalePendingPanel.tsx` 167→167.
+
 ### Plan UX: UX1b ✅ «Laconsulta» y las etiquetas de impuesto en inglés (A-01, CA-01) (2026-11-23)
 - A-01: `CreditNoteModal.tsx` pegaba «La» a «consulta»/«venta» (salto de línea en JSX); ahora `La{" "}`. CA-01: `taxLabel()` nuevo en `catalogMappingView.ts` traduce `Taxed/Exempt/Excluded` (lo que Siigo devuelve) y conserva las claves del mock; `CatalogMapping.tsx` ya no lleva su tabla. Tests: `CreditNoteModal.test.ts` (render) y `catalogMappingView.test.ts`, RED confirmado antes. Gates: `tsc` ✔, `vitest` 7381 ✔, `next build` ✔. `wc -l`: `CatalogMapping.tsx` 443→435, `CreditNoteModal.tsx` 134→134, `catalogMappingView.ts` 56→72.
 

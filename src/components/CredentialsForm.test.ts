@@ -46,9 +46,9 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(render("production")).toMatch(/Producción<span id="emission-mode-current-production"/);
   });
 
-  it("llaves ya puestas: «Configurada en el servidor»; sin ellas, nada", () => {
-    expect(render("sandbox", true)).toContain("Configurada en el servidor");
-    expect(render("sandbox", false)).not.toContain("Configurada en el servidor");
+  it("llaves ya puestas: «Ya está en el servidor»; sin ellas, nada", () => {
+    expect(render("sandbox", true)).toContain("Ya está en el servidor");
+    expect(render("sandbox", false)).not.toContain("Ya está en el servidor");
   });
 
   it("la confirmación del cambio de modo no se pinta hasta pedirla", () => {

@@ -92,7 +92,7 @@ describe("QueueRowActions — fila no lista: los tres controles; «Facturar» gr
     const one = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 1, note: null, noteReasons: [], reasons: ["«X» no tiene producto en Siigo"], focus: { target: "qe-unmapped" } }));
     expect(labels(one)).toEqual(["Facturar", "Revisar y facturar", "Falta mapear 1 producto"]);
     const many = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 3, note: null, noteReasons: [], focus: { target: "qe-unmapped" } }));
-    expect(labels(many)[2]).toBe("Faltan mapear 3 productos");
+    expect(labels(many)[2]).toBe("Falta mapear 3 productos");
   });
   it("sin nada que decir (los motivos los da el estado) no hay aviso", () => {
     const quiet = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 0, note: null, noteReasons: [], focus: undefined }));
