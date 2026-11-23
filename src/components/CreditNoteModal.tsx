@@ -10,6 +10,7 @@ import { Alert } from "@/components/ui/Alert";
 import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
 import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 import { SandboxCreditNoteNote } from "@/components/SandboxCreditNoteNote";
+import type { CreditNoteModeNote } from "@/mappers/emissionModeCopy";
 
 interface CreditNoteModalProps {
   row: InvoiceHistoryRow | null;
@@ -20,8 +21,8 @@ interface CreditNoteModalProps {
   maxRetries?: number;
   /** V8.6 — tipo de la factura (de la cola en vivo); sin dato no se afirma ninguno. */
   kind?: "Consulta" | "Venta de mostrador" | null;
-  /** UX1a — the server-confirmed mode is Pruebas: credit notes still go to the DIAN, so the dialog says so. */
-  sandbox?: boolean;
+  /** UX1a — in Pruebas (or with the mode unconfirmed) credit notes still go to the DIAN, so the dialog says so. */
+  modeNote?: CreditNoteModeNote;
   onClose: () => void;
   onConfirm: (reason: AnnulmentReason) => void;
 }
@@ -47,7 +48,7 @@ const KV = "grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[13px]";
  * elegirlo, botón rojo con el verbo exacto, sin atajo de teclado para confirmar (ConfirmDialog). Tras una respuesta
  * perdida o un conflicto solo queda «Entendido, cerrar» (la protección real sigue en el servidor).
  */
-export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, maxRetries = 5, kind = null, sandbox = false, onClose, onConfirm }: CreditNoteModalProps) {
+export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, maxRetries = 5, kind = null, modeNote = null, onClose, onConfirm }: CreditNoteModalProps) {
   const [reason, setReason] = useState<AnnulmentReason | "">("");
 
   useEffect(() => {
@@ -108,7 +109,7 @@ export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, ma
       }
       consequence={
         <>
-          <SandboxCreditNoteNote sandbox={sandbox} />
+          <SandboxCreditNoteNote mode={modeNote} />
           <b>Esto no se puede deshacer.</b> Se crea una nota crédito por {total} que va a la DIAN y anula esta factura. La
           {kind === "Venta de mostrador" ? "venta" : "consulta"} vuelve a la cola para facturarla otra vez si hace falta.
         </>

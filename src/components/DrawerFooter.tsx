@@ -68,7 +68,7 @@ export function DrawerFooter(p: DrawerFooterProps) {
   const reasons = p.reasons.filter((r) => !ALERT_TARGETS.has(r.target));
   // «Modo sin verificar» is already the blocked button label and the mode banner: show the footer mode only when it adds something.
   const showMode = gate.modeConfirmed;
-  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas · sin DIAN";
+  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas";
   const modeTone = !gate.modeConfirmed ? TONE.red : gate.mode === "production" ? TONE.green : TONE.amber;
   const label = p.retrying ? "Reintentar emisión" : p.createsCustomer ? "Crear cliente y emitir" : "Emitir factura";
   return (
