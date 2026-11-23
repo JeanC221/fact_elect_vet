@@ -2576,6 +2576,9 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 
 ## Last Update
 
+### Plan UX: plan escrito, aprobación pendiente (2026-11-23)
+- `docs/PLAN_UX_AUDITORIA.md` (UX0…UX11) a partir de `docs/audits/AUDITORIA_UX_2026-11-23.md`. Solo documentación; sin código. Prefijo `UX` registrado en `.claude/skills/subtarea/SKILL.md`. El primero es UX1a (G-06, la franja de Pruebas dice que nada llega a la DIAN y las notas crédito sí).
+
 ### Plan CP: CP13 ✅ aviso de nota crédito parcial del cajón: sin «(arriba)» y con el nombre real de la pestaña (2026-11-23)
 - Solo texto del aviso. Gates: `tsc` ✔, `vitest` 7373 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
