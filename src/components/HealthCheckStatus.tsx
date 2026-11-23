@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Clock, HelpCircle, OctagonAlert, RefreshCw } from "lucide-react";
-import { healthReportSchema, type HealthReport, type ServiceHealth, type ServiceName, type ServiceState } from "@/schemas/health";
+import { healthReportSchema, type HealthReport, type ServiceName, type ServiceState } from "@/schemas/health";
 import { apiRequest } from "@/services/apiClient";
+import { summarizeHealth } from "@/mappers/healthSummary";
 import { Alert, type AlertTone } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -20,37 +21,7 @@ const STATE_VIEW: Record<ServiceState, { word: string; tone: BadgeTone; dot: str
 
 const SERVICE_NAME: Record<ServiceName, string> = { provet: "Provet Cloud", siigo: "Siigo Nube", dian: "DIAN" };
 
-export interface HealthSummary {
-  tone: AlertTone;
-  title: string;
-  hint?: string;
-}
-
-/** Resumen según el peor estado y el servicio afectado (M-09): nunca verde si algún servicio falla. */
-export function summarizeHealth(services: ServiceHealth[]): HealthSummary {
-  const bad = (name: ServiceName, state: ServiceState) => services.some((s) => s.name === name && s.state === state);
-  if (bad("siigo", "offline")) {
-    return {
-      tone: "err",
-      title: "Siigo no responde: por ahora no se pueden emitir facturas ni notas crédito",
-      hint: "La cola de Provet sigue funcionando. Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise al área que corresponde.",
-    };
-  }
-  if (bad("provet", "offline")) {
-    return {
-      tone: "warn",
-      title: "Provet no responde: la cola puede estar desactualizada",
-      hint: "Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise al área que corresponde.",
-    };
-  }
-  if (services.some((s) => s.state === "degraded")) {
-    return { tone: "warn", title: "Un servicio responde lento: puede facturar, pero algunas acciones pueden tardar" };
-  }
-  if (services.some((s) => s.state === "unknown")) {
-    return { tone: "warn", title: "No se pudo confirmar el estado de algún servicio" };
-  }
-  return { tone: "ok", title: "Todo funciona: puede facturar" };
-}
+export { summarizeHealth, type HealthSummary } from "@/mappers/healthSummary";
 
 const SUMMARY_ICON: Record<AlertTone, ReactNode> = {
   err: <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />,

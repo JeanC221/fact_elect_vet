@@ -146,10 +146,10 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   });
 
   it("error: título, qué hacer, Reintentar y el texto del servidor plegado; nunca «vacío»", () => {
-    const m = html({ loadError: "Error de red al consultar las notas crédito pendientes." });
+    const m = html({ loadError: "Error de red al consultar las notas crédito pendientes.", isAdmin: true });
     expect(m).toContain('role="alert"');
-    expect(m).toContain("No se pudo consultar Provet");
-    expect(m).toContain("No se perdió nada.");
+    expect(m).toContain("No se pudo cargar la lista de notas crédito");
+    expect(m).toContain("No se perdió nada;");
     expect(m).toContain("Reintentar");
     expect(m).toContain("<details");
     expect(m).toContain("Error de red al consultar");

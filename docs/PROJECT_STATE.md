@@ -2576,6 +2576,11 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 
 ## Last Update
 
+### Plan UX: UX4 ✅ Estados que mienten (C-02, H-01, H-02, N-01, AJ-01) (2026-11-23)
+- **Confirmados en el código** los cinco. **C-02:** con `connectionIssue` y sin filas, la cola dice «Sin datos de Provet», sin contadores y sin el aviso «según el historial». **H-01:** con `loadError` y sin filas, el historial dice «Sin datos» y no pinta la paginación («Mostrando 0 de 0»). **H-02:** `historyLoadError(ok)`: respuesta ok pero ilegible ⇒ «El servidor respondió algo inesperado…»; el resto conserva el aviso de conexión. **N-01:** título «No se pudo cargar la lista de notas crédito», cuerpo sin «revise en Provet», y el detalle técnico solo con `isAdmin` (nueva prop; `page.tsx` la pasa). **AJ-01:** `summarizeHealth` (movido a `src/mappers/healthSummary.ts`, reexportado) evalúa la DIAN: «La DIAN no responde (según Siigo): puede emitir, pero las facturas quedarán en «Esperando respuesta»».
+- Textos y reglas en `src/mappers/uxEstados.ts` (nuevo, 20 líneas). **La línea de ayuda `ayuda.ts:221` («Todo funciona»…) queda para UX8** (texto aprobado por Jean). Sin guards, sin cambios de refresco, de emisión ni de `src/app/api/**`.
+- Tests: `uxEstados.test.ts` (RED por módulo ausente, luego GREEN) y ajuste de `CreditNoteQueuePanel.test.ts`. Gates: `tsc` ✔, `vitest` 7424 ✔ / 236 omitidos, `next build` ✔. `wc -l` antes→después: `ConsultationQueue.tsx` 314→314, `InvoiceHistory.tsx` 530→530, `CreditNoteQueuePanel.tsx` 136→139, `HealthCheckStatus.tsx` 189→160, `useInvoiceHistoryPage.ts` 129→128.
+
 ### Plan UX: UX3 ✅ «Facturar» descrito según la emisión directa (C-01, Y-03) (2026-11-23)
 - **Confirmado en el código:** sin `direct` (interruptor apagado, lo normal en este servidor) la fila dice **Facturar** y abre el panel (`QueueRowActions.tsx:107`, celda fijada byte a byte en `QueueRowActions.test.ts`). Con el interruptor encendido, en contado la fila muestra solo «Revisar y facturar», y en crédito «Facturar» emite tras confirmar en la fila. **P-UX1 (default):** el botón no cambia; se corrigen los textos.
 - **Ajuste** (`DirectEmissionSetting.tsx`): ayuda fija, «Mientras tanto…» de los avisos «No disponible» y «No se pudo comprobar», y la confirmación al apagar. Antes decían «deja solo Revisar y facturar» y «deja de mostrar Facturar», y eso era falso.

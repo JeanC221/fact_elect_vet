@@ -31,6 +31,7 @@ import {
   type InvoiceHistoryRow,
 } from "@/mappers/invoiceHistory";
 import type { HistoryPageSize, HistorySortColumn } from "@/mappers/invoiceHistoryPage";
+import { HISTORY_NO_DATA_SUBTITLE, historyHasNoData } from "@/mappers/uxEstados";
 import {
   formatCOP,
   type ConsultationQueueRow,
@@ -324,19 +325,18 @@ export function InvoiceHistory({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-
   // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
   const initialLoading = isLoading && slice.length === 0;
-  const stale = loadError !== null && slice.length > 0;
+  const stale = loadError !== null && slice.length > 0, noData = historyHasNoData(loadError, slice.length);
 
   const subtitle = initialLoading ? (
     <>
       <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
       Cargando…
     </>
-  ) : (
+  ) : noData ? <>{HISTORY_NO_DATA_SUBTITLE}</> : (
     <>
       {total} {total === 1 ? "documento" : "documentos"}
       {isRefreshing && (
@@ -524,7 +524,7 @@ export function InvoiceHistory({
           )
         )}
       </div>
-      <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPageChange} onPageSizeChange={(n) => onPageSizeChange(n as HistoryPageSize)} />
+      {!noData && <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPageChange} onPageSizeChange={(n) => onPageSizeChange(n as HistoryPageSize)} />}
     </section>
   );
 }

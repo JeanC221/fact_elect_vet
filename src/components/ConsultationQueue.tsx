@@ -25,6 +25,7 @@ import { documentNumberLabel, matchesDocumentSearch } from "@/mappers/documentNu
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
+import { QUEUE_NO_DATA_SUBTITLE, queueHasNoData } from "@/mappers/uxEstados";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -148,10 +149,9 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     return sorted.slice(startIdx, startIdx + pageSize);
   }, [sorted, page, pageSize]);
 
-  const handleSort = (column: SortColumn) => { setSort((s) => nextQueueSort(s, column)); setPage(1); };
-  const loadingEmpty = pagedRows.length === 0 && isInitialLoading;
-  const showEmpty = pagedRows.length === 0 && !isInitialLoading;
-  const clearSearch = () => { setSearch(""); setPage(1); };
+  const handleSort = (column: SortColumn) => { setSort((s) => nextQueueSort(s, column)); setPage(1); }, clearSearch = () => { setSearch(""); setPage(1); };
+  const loadingEmpty = pagedRows.length === 0 && isInitialLoading, showEmpty = pagedRows.length === 0 && !isInitialLoading;
+  const noData = queueHasNoData(connectionIssue, rows.length); // C-02: sin filas y sin Provet no hay cuentas que mostrar
   // T16 (Q3): en el celular la cola solo consulta: tarjetas sin «Facturar» y el estado de la consulta en solo lectura.
   const readOnly = useIsReadOnlyViewport();
   const [viewId, setViewId] = useState<string | null>(null);
@@ -169,7 +169,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
               <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Trayendo consultas de Provet…
             </>
-          ) : (
+          ) : noData ? QUEUE_NO_DATA_SUBTITLE : (
             queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays, listAsOf)
           )}
         </span>
@@ -200,7 +200,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         </div>
       )}
 
-      {stateUnverified && (
+      {stateUnverified && !noData && (
         <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs font-medium text-status-draft-text">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           No se pudo verificar el estado de facturación. Se muestra la lista según el historial; revise antes de facturar.
@@ -215,7 +215,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       )}
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
-        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} />
+        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty && !noData} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

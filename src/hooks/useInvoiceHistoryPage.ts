@@ -15,13 +15,12 @@ import {
   type HistorySortColumn,
 } from "@/mappers/invoiceHistoryPage";
 import { nextSortState } from "@/mappers/tableSort";
+import { historyLoadError } from "@/mappers/uxEstados";
 
 /** Task 13.13 — polls only the visible page and the counters (§14.3-A). */
 const POLL_MS = 20_000;
 /** Pre-13.13 mirror of the whole history; deleted on load, never read again. */
 const LEGACY_STORAGE_KEY = "fact_vet.invoiceHistory";
-
-const LOAD_ERROR = "Es un problema de conexión con el servidor, no de sus facturas: no se perdió nada. La app vuelve a intentarlo sola cada 20 segundos.";
 
 /**
  * One page of the invoice history, read from the server. Page, size, status,
@@ -52,7 +51,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
       const { ok, data } = await apiRequest(buildHistoryPageUrl(q), { cache: "no-store" });
       if (seq !== seqRef.current) return;
       const parsed = ok ? parseHistoryPage(data) : null;
-      if (!parsed) { setError(LOAD_ERROR); return; }
+      if (!parsed) { setError(historyLoadError(ok)); return; }
       setError(null);
       setHasLoaded(true);
       setLoadedAt(Date.now());
@@ -65,7 +64,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
       const last = lastHistoryPage(parsed.total, q.pageSize);
       if (q.page > last) setQuery((cur) => (cur.page > last ? { ...cur, page: last } : cur));
     } catch {
-      if (seq === seqRef.current) setError(LOAD_ERROR);
+      if (seq === seqRef.current) setError(historyLoadError(false));
     } finally {
       if (seq === seqRef.current) setIsLoading(false);
     }
