@@ -26,10 +26,13 @@ describe("aviso de nota crédito parcial según la forma de pago", () => {
     expect(m).toContain("Siigo Nube");
     expect(m).toContain("Ya la hice en Siigo");
     expect(m).not.toContain("se emite después, aparte");
+    expect(m).not.toContain("(arriba)");
   });
   it("contado: el texto de siempre", () => {
     const m = html("contado");
-    expect(m).toContain("la nota crédito se emite después, aparte, desde «Notas crédito pendientes»");
+    expect(m).toContain("la nota crédito se emite después, aparte, desde la pestaña «Notas crédito»");
+    expect(m).not.toContain("Notas crédito pendientes");
+    expect(m).not.toContain("(arriba)");
     expect(m).not.toContain("Ya la hice en Siigo");
   });
   it("modo sin leer: texto neutro, no afirma quién la emite", () => {
@@ -37,5 +40,6 @@ describe("aviso de nota crédito parcial según la forma de pago", () => {
     expect(m).toContain("Esta consulta tiene una nota crédito parcial en Provet");
     expect(m).not.toContain("se emite después, aparte");
     expect(m).not.toContain("Ya la hice en Siigo");
+    expect(m).not.toContain("(arriba)");
   });
 });

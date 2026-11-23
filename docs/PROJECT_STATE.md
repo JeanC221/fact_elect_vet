@@ -2569,7 +2569,15 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Refresco:** sin dato nuevo de servidor más allá del campo en la misma respuesta de la cola (al abrir, tras escribir, «Actualizar»).
 - **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
 
+#### CP13 ✅ aviso de nota crédito parcial del cajón: dos fallas de redacción (2026-11-23)
+- **Qué:** `partialCreditNoteAlertText` (CP9) decía «la factura ordinaria **(arriba)**», pero el aviso ya va arriba del cajón y no hay nada que señalar, y mandaba a «**Notas crédito pendientes**», que es el título del panel; la pestaña se llama «Notas crédito». Ahora: «Se emite la factura ordinaria por su valor completo; la nota crédito se emite después, aparte, desde la pestaña «Notas crédito». Confirme abajo antes de emitir.» (contado); crédito y modo sin leer igual sin «(arriba)». Solo texto; la emisión y la casilla no cambian.
+- **Tests:** `QuickEditDrawer.notaCreditoModo.test.ts` ajustado (RED confirmado: fallaban los 3 casos).
+- **Gates:** `tsc` ✔, `vitest` 344 archivos / 7373 ✔, `next build` ✔.
+
 ## Last Update
+
+### Plan CP: CP13 ✅ aviso de nota crédito parcial del cajón: sin «(arriba)» y con el nombre real de la pestaña (2026-11-23)
+- Solo texto del aviso. Gates: `tsc` ✔, `vitest` 7373 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP12 ✅ el número de la devolución es el de Provet (2026-11-23)
 - La pestaña «Notas crédito» muestra el `invoice_number` de la nota (medido: 11 dígitos en las 212), no el id interno de la URL. Jean: confirme a ojo que coincide con «Devoluciones» en Provet. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP` y `EVIDENCIA_APIS.md` §2.16.
