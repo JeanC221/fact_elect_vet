@@ -129,7 +129,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
                   {full && <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>}
                   {full && <td className={TD}>{(!eyeOnly || rowStateFacets(row, unmappedByRow).length > 0) && <QueueStatusContent row={row} isAdmin={isAdmin} pairNote={pairNotes.get(row.id)} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />}</td>}
                   <td colSpan={compact ? 2 : undefined} className={`${TD} ${W.action} ${compact ? "text-right" : "text-center"}`}>
-                    {eyeOnly ? <QueueViewButton id={row.id} onView={onView} /> : <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={onReview} dismiss />}
+                    {eyeOnly ? <QueueViewButton id={row.id} onView={onView} /> : <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={onReview} dismiss={isAdmin} />}
                   </td>
                 </tr>
                 {busy && direct.state.phase === "confirming" && reading && <DirectConfirmStrip summary={reading.summary} colSpan={columns} />}

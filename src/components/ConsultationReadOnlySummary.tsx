@@ -43,9 +43,9 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
       title={row ? documentNumberLabel(row.id) : ""}
       onClose={onClose}
       closeLabel="Volver a la cola"
-      footer={(mobile || (row && isDismissedRow(row))) ? (
+      footer={(mobile || (isAdmin && row && isDismissedRow(row))) ? (
         <div className="flex flex-col gap-2">
-          {row && isDismissedRow(row) && <RestoreAction id={row.id} onDone={onClose} />}
+          {isAdmin && row && isDismissedRow(row) && <RestoreAction id={row.id} onDone={onClose} />}
           {mobile && (
             <p role="note" className="flex items-start gap-2 rounded-md border border-info-border bg-info-bg px-3 py-2 text-[13px] text-info-text">
               <Monitor className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

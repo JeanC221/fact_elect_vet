@@ -86,6 +86,8 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // U2 — staff accounts: listing, creating, resetting, (de)activating. Every method.
   { prefix: "/api/settings/users" },
   { prefix: "/api/invoice-claims" },
+  // «Ya está en Siigo» / «Volver a la lista»: decide si una venta se puede emitir otra vez; todos los métodos.
+  { prefix: "/api/queue-dismissals" },
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
   // C-12 — syncing replaces the Siigo catalog every PC works with. Only `/sync`:

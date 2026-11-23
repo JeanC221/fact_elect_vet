@@ -121,6 +121,13 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/invoice-claims", "GET", ADMIN)).status).toBe(200);
   });
 
+  it("keeps /api/queue-dismissals admin-only on POST and DELETE — «Ya está en Siigo» and «Volver a la lista» are an administration decision", async () => {
+    for (const method of ["POST", "DELETE"]) {
+      expect((await request("/api/queue-dismissals", method, EMPLOYEE)).status, `queue-dismissals ${method} must stay admin-only`).toBe(403);
+      expect((await request("/api/queue-dismissals", method, ADMIN)).status).toBe(200);
+    }
+  });
+
   it("keeps /api/credit-note-claims (C-19) admin-only on GET and DELETE — releasing a credit-note claim can re-open a second DIAN document", async () => {
     expect((await request("/api/credit-note-claims", "GET", EMPLOYEE)).status).toBe(403);
     expect((await request("/api/credit-note-claims", "DELETE", EMPLOYEE)).status).toBe(403);
