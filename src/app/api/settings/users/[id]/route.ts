@@ -83,7 +83,7 @@ async function run(body: StaffUserActionBody, actor: StaffActor, id: string): Pr
   if (body.action === "setPassword") {
     // The admin's own choice: definitive (no forced change), audited by the service. Never echoed back.
     const chosen = body.password;
-    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen }, { mustChange: false });
+    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen });
     if (!r.ok) return NOT_FOUND();
     invalidateStaffUser(r.id);
     return json({ id: r.id, active: r.active, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });

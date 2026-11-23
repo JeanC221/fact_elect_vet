@@ -98,12 +98,11 @@ describe("POST /api/settings/users", () => {
     expect(JSON.parse(text)).toEqual({ user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" } });
     expect(text).not.toContain(PASSWORD);
     expect(text).not.toContain("temporaryPassword");
-    const [, actor, input, deps, opts] = svc.create.mock.calls[0];
+    const [, actor, input, deps] = svc.create.mock.calls[0];
     expect(actor).toEqual({ kind: "admin", userId: FIXTURE_STAFF_IDS.admin });
     expect(input).toEqual({ email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" });
     expect(typeof deps.hash).toBe("function");
     expect(deps.newPassword()).toBe(PASSWORD);
-    expect(opts).toEqual({ mustChange: false });
   });
 
   it.each([

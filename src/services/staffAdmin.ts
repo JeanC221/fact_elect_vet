@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  DEACTIVATE_STAFF_USER_SQL, INSERT_STAFF_AUDIT_BY_ADMIN_SQL, INSERT_STAFF_AUDIT_SQL, INSERT_STAFF_USER_CHOSEN_SQL, INSERT_STAFF_USER_SQL,
+  DEACTIVATE_STAFF_USER_SQL, INSERT_STAFF_AUDIT_BY_ADMIN_SQL, INSERT_STAFF_AUDIT_SQL, INSERT_STAFF_USER_SQL,
   LIST_STAFF_USERS_SQL, LOCK_ACTIVE_ADMINS_SQL, REACTIVATE_STAFF_USER_SQL, TX_SETUP_SQL,
   lockStaffUserSql, resetStaffPasswordSql, revokeStaffSessionsSql, type StaffTargetColumn,
 } from "@/services/staffAdminSql";
@@ -50,9 +50,9 @@ export async function audit(c: DbClient, actor: StaffActor, event: StaffAuditEve
 
 export type CreateStaffUserResult = { ok: true; id: string; password: string } | { ok: false; reason: "duplicate_email" };
 
-/** `input` must be normalized (re-checked: the CHECK misses invisible characters). `mustChange: false` ⇒ the admin's typed password, definitive. */
+/** `input` must be normalized (re-checked: the CHECK misses invisible characters). The password is a typed one: definitive. */
 export async function createStaffUser(
-  db: Db, actor: StaffActor, input: { email: string; displayName: string; role: StaffRole }, deps: PasswordDeps, opts: { mustChange?: boolean } = {},
+  db: Db, actor: StaffActor, input: { email: string; displayName: string; role: StaffRole }, deps: PasswordDeps,
 ): Promise<CreateStaffUserResult> {
   if (parseEmail(input.email) !== input.email || parseDisplayName(input.displayName) !== input.displayName) {
     throw new Error("Correo o nombre inválido: valide con parseEmail/parseDisplayName antes de crear.");
@@ -61,7 +61,7 @@ export async function createStaffUser(
   const hash = await deps.hash(password);
   try {
     const id = await transaction(db, async (c) => {
-      const res = await c.query(opts.mustChange === false ? INSERT_STAFF_USER_CHOSEN_SQL : INSERT_STAFF_USER_SQL, [input.email, input.displayName, input.role, hash]);
+      const res = await c.query(INSERT_STAFF_USER_SQL, [input.email, input.displayName, input.role, hash]);
       const newId = String(res.rows[0].id);
       await audit(c, actor, "staff.user_created", newId, input.role);
       return newId;
@@ -75,15 +75,14 @@ export async function createStaffUser(
 
 export type ResetStaffPasswordResult = { ok: true; id: string; active: boolean; password: string } | { ok: false; reason: "not_found" };
 
-/** `mustChange: false` ⇒ the person keeps the password the admin chose; the default (temporary, random) forces a change. */
 export async function resetStaffPassword(
-  db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps, opts: { mustChange?: boolean } = {},
+  db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps,
 ): Promise<ResetStaffPasswordResult> {
   const [by, value] = targetOf(target);
   const password = deps.newPassword();
   const hash = await deps.hash(password);
   const row = await transaction(db, async (c) => {
-    const res = await c.query(resetStaffPasswordSql(by, opts.mustChange ?? true), [value, hash]);
+    const res = await c.query(resetStaffPasswordSql(by), [value, hash]);
     if (res.rows.length === 0) return null;
     const user = { id: String(res.rows[0].id), active: res.rows[0].active === true };
     await audit(c, actor, "staff.password_reset", user.id);

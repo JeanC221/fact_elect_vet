@@ -23,20 +23,20 @@
  *
  * ## Contraseñas
  *
- * `crear` y `resetear` generan una contraseña temporal aleatoria (`randomBytes`,
- * 20 caracteres de un alfabeto sin 0/O/1/l/I, en grupos de 4: ~116 bits) y la
- * imprimen UNA vez en la terminal. A la BD solo va su hash scrypt
- * (`hashPassword`, parámetros vigentes) con `must_change_password = true`.
- * Nada va a disco ni a logs, y el hash no se imprime nunca. Si la salida no es
- * una terminal (`> archivo`, `| tee`, CI) estos dos comandos se niegan: la
- * contraseña quedaría guardada en claro.
+ * `crear` y `resetear` piden la contraseña por teclado, dos veces y sin mostrarla
+ * (mismas reglas que «Cambiar contraseña»: 10 a 128 caracteres). Es la definitiva:
+ * no hay clave temporal ni cambio forzado. A la BD solo va su hash scrypt
+ * (`hashPassword`, parámetros vigentes) con `must_change_password = false`.
+ * Nunca se imprime, ni la contraseña ni el hash; no va a disco ni a logs. No se
+ * recibe por argumento (quedaría en el historial del shell y en `ps`): sin una
+ * terminal con teclado estos dos comandos se niegan.
  *
  * ## Qué hace cada comando en la BD (una transacción con su evento de auditoría)
  *
  * | Comando           | Cambio                                                    | `audit_events`           |
  * |-------------------|-----------------------------------------------------------|--------------------------|
- * | `crear`           | fila nueva, `must_change_password = true`                 | `staff.user_created`     |
- * | `resetear`        | hash nuevo + `must_change_password = true`                | `staff.password_reset`   |
+ * | `crear`           | fila nueva, `must_change_password = false`                | `staff.user_created`     |
+ * | `resetear`        | hash nuevo (la contraseña que escribe la persona operadora)| `staff.password_reset`  |
  * | `desactivar`      | `active = false` + `session_epoch + 1`                    | `staff.user_deactivated` |
  * | `reactivar`       | `active = true`                                           | `staff.user_reactivated` |
  * | `cerrar-sesiones` | `session_epoch + 1`                                       | `staff.sessions_revoked` |
@@ -73,13 +73,12 @@ import {
   setStaffActive,
   type Db,
 } from "../src/services/staffAdmin";
-import { generateTemporaryPassword } from "../src/services/temporaryPassword";
+import { chosenPasswordSchema } from "../src/schemas/staffUserAdmin";
 
 // U1: the rules, the SQL and the transactions live in `src/services/staffAdmin.ts`
 // (shared with the web panel). Re-exported so `usuariosScript.test.ts` pins them here too.
 export { parseDisplayName, parseEmail, staffAuditParams } from "../src/mappers/staffAdminRules";
 export type { StaffAuditEventName, StaffRole } from "../src/mappers/staffAdminRules";
-export { PASSWORD_ALPHABET, PASSWORD_SYMBOLS, generateTemporaryPassword } from "../src/services/temporaryPassword";
 export type { Db, DbClient } from "../src/services/staffAdmin";
 export {
   DEACTIVATE_STAFF_USER_SQL,
@@ -106,6 +105,7 @@ export const USAGE = `Uso:
   npx tsx scripts/usuarios.ts crear --email <correo> --nombre "<nombre visible>" --rol admin|recepcion
   npx tsx scripts/usuarios.ts resetear|desactivar|reactivar|cerrar-sesiones --email <correo>
   npx tsx scripts/usuarios.ts listar
+'crear' y 'resetear' piden la contraseña por teclado (dos veces, sin mostrarla); es la definitiva.
 Variables: DATABASE_URL (obligatoria), SUPABASE_DB_CA_CERT (obligatoria salvo Postgres local).`;
 
 const ROLE_ALIASES: Readonly<Record<string, StaffRole>> = { admin: "admin", employee: "employee", recepcion: "employee", mapper: "mapper", mapeo: "mapper" };
@@ -187,22 +187,23 @@ export function sslFor(databaseUrl: string, ca: string | undefined): false | { r
 // ── Ejecución ──────────────────────────────────────────────────────────────
 
 export interface Io {
-  /** stdout: la contraseña temporal (su único print) y la tabla de `listar`. */
+  /** stdout: la tabla de `listar`. */
   out(text: string): void;
   /** stderr: todo lo demás. */
   err(text: string): void;
-  /** ¿stdout es una terminal? */
+  /** ¿hay una terminal con teclado (stdin)? Sin ella no se puede pedir una contraseña sin mostrarla. */
   isTTY: boolean;
+  /** Pide un texto sin mostrarlo; rechaza si la persona cancela (Ctrl+C). */
+  askPassword(prompt: string): Promise<string>;
 }
 export interface Deps {
   db: Db;
   io: Io;
   hash(password: string): Promise<string>;
-  newPassword(): string;
 }
 
-/** Comandos que imprimen una contraseña: solo con salida a terminal. */
-export function printsPassword(command: Command): boolean {
+/** Comandos que piden una contraseña: solo con una terminal. */
+export function asksPassword(command: Command): boolean {
   return command.kind === "crear" || command.kind === "resetear";
 }
 
@@ -224,7 +225,7 @@ export function formatUserList(rows: readonly Record<string, unknown>[]): string
     cell(String(r.display_name)),
     r.role === "employee" ? "recepcion" : cell(String(r.role)),
     r.active ? "activo" : "DESACTIVADO",
-    r.must_change_password ? "temporal" : "propia",
+    r.must_change_password ? "por cambiar" : "propia",
     formatDate(r.last_login_at),
   ]);
   const widths = header.map((h, i) => Math.max(charLength(h), ...lines.map((l) => charLength(l[i]))));
@@ -232,20 +233,26 @@ export function formatUserList(rows: readonly Record<string, unknown>[]): string
   return [pad(header), pad(widths.map((w) => "-".repeat(w))), ...lines.map(pad)].join("\n");
 }
 
-function passwordBlock(email: string, password: string): string {
-  return (
-    `\nContraseña temporal de ${email} (se muestra UNA sola vez, no se guarda en ningún lado):\n\n` +
-    `    ${password}\n\n` +
-    "Entréguela en persona (no por chat ni correo). Los guiones son parte de la contraseña.\n" +
-    "En su primer ingreso la app le pedirá elegir una propia.\n"
-  );
+/** La contraseña de la persona, escrita dos veces; `null` (con su motivo en stderr) si no sirve: no se toca la BD. */
+export async function askNewPassword(io: Io, email: string): Promise<string | null> {
+  io.err(`Contraseña para ${email} (10 a 128 caracteres; no se muestra al escribir):`);
+  const first = chosenPasswordSchema.safeParse(await io.askPassword("Contraseña: "));
+  if (!first.success) {
+    io.err(`${first.error.issues[0]?.message ?? "Contraseña inválida."} No se cambió nada.`);
+    return null;
+  }
+  if ((await io.askPassword("Repita la contraseña: ")).trim() !== first.data) {
+    io.err("Las contraseñas no coinciden. No se cambió nada.");
+    return null;
+  }
+  return first.data;
 }
 
 const APP_DELAY_NOTE = "La app lo verá en ≤ 60 s (caché por instancia).";
 
 /**
- * Lo que se resuelve sin BD: la ayuda, y la negativa si el comando imprimiría
- * una contraseña y la salida no es una terminal. Devuelve el código de salida,
+ * Lo que se resuelve sin BD: la ayuda, y la negativa si el comando pide una
+ * contraseña y no hay una terminal con teclado. Devuelve el código de salida,
  * o `null` si hay que seguir.
  */
 export function preflight(command: Command, io: Io): number | null {
@@ -253,10 +260,10 @@ export function preflight(command: Command, io: Io): number | null {
     io.err(USAGE);
     return 0;
   }
-  if (!printsPassword(command) || io.isTTY) return null;
+  if (!asksPassword(command) || io.isTTY) return null;
   io.err(
-    "La salida no es una terminal: la contraseña temporal quedaría guardada en un archivo o en otro programa.\n" +
-      "Corra el comando directamente en la terminal, sin `>`, `|` ni `tee`. No se cambió nada.",
+    "No hay una terminal con teclado: la contraseña se escribe sin mostrarla y no se acepta por argumento ni por tubería.\n" +
+      "Corra el comando directamente en la terminal. No se cambió nada.",
   );
   return 1;
 }
@@ -271,7 +278,9 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
   const target = "email" in command ? { email: command.email } : null;
   switch (command.kind) {
     case "crear": {
-      const pw = { hash: deps.hash, newPassword: deps.newPassword };
+      const password = await askNewPassword(io, command.email);
+      if (password === null) return 1;
+      const pw = { hash: deps.hash, newPassword: () => password };
       const role = command.role;
       const created = await createStaffUser(db, SYSTEM_ACTOR, { email: command.email, displayName: command.displayName, role }, pw);
       if (!created.ok) {
@@ -279,19 +288,20 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
         return 1;
       }
       io.err(`Usuario creado: ${command.email} (${role === "employee" ? "recepcion" : role === "mapper" ? "mapeo" : "admin"}), id ${created.id}.`);
-      io.out(passwordBlock(command.email, created.password));
+      io.err("Entréguele el correo y la contraseña en persona (no por chat). Es la definitiva: no se le pide cambiarla.");
       return 0;
     }
 
     case "resetear": {
-      const row = await resetStaffPassword(db, SYSTEM_ACTOR, target!, { hash: deps.hash, newPassword: deps.newPassword });
+      const password = await askNewPassword(io, command.email);
+      if (password === null) return 1;
+      const row = await resetStaffPassword(db, SYSTEM_ACTOR, target!, { hash: deps.hash, newPassword: () => password });
       if (!row.ok) {
         io.err(`No existe un usuario con el correo ${command.email}. No se cambió nada.`);
         return 1;
       }
       io.err(`Contraseña reseteada: ${command.email}. Sus sesiones abiertas quedan cerradas. ${APP_DELAY_NOTE}`);
       if (!row.active) io.err("OJO: el usuario sigue DESACTIVADO; no podrá entrar hasta `reactivar`.");
-      io.out(passwordBlock(command.email, row.password));
       return 0;
     }
 
@@ -335,6 +345,33 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
   }
 }
 
+/** Lee una línea de la terminal sin mostrarla (modo raw). Ctrl+C cancela; el texto nunca se imprime. */
+function askHidden(prompt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const stdin = process.stdin;
+    let typed = "";
+    process.stderr.write(prompt);
+    const finish = () => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stderr.write("\n");
+    };
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") return finish(), resolve(typed);
+        if (ch === "\u0003") return finish(), reject(new Error("Cancelado. No se cambió nada."));
+        if (ch === "\u007f" || ch === "\b") typed = [...typed].slice(0, -1).join("");
+        else if (ch >= " ") typed += ch;
+      }
+    };
+    stdin.setEncoding("utf8");
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on("data", onData);
+  });
+}
+
 async function main(): Promise<void> {
   const command = parseCommand(process.argv.slice(2));
   if ("error" in command) {
@@ -344,7 +381,8 @@ async function main(): Promise<void> {
   const io: Io = {
     out: (text) => process.stdout.write(`${text}\n`),
     err: (text) => process.stderr.write(`${text}\n`),
-    isTTY: process.stdout.isTTY === true,
+    isTTY: process.stdin.isTTY === true,
+    askPassword: askHidden,
   };
   // Antes de pedir la conexión: sin DATABASE_URL la ayuda y la negativa igual se ven.
   const early = preflight(command, io);
@@ -362,7 +400,7 @@ async function main(): Promise<void> {
     application_name: "scripts/usuarios.ts",
   });
   try {
-    process.exitCode = await runCommand(command, { db: pool, io, hash: hashPassword, newPassword: () => generateTemporaryPassword() });
+    process.exitCode = await runCommand(command, { db: pool, io, hash: hashPassword });
   } finally {
     await pool.end();
   }

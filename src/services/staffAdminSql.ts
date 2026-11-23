@@ -10,18 +10,14 @@ export type StaffTargetColumn = "email" | "id";
 /** An emission attempt may hold locked rows: wait little and retry by hand. */
 export const TX_SETUP_SQL = ["SET LOCAL lock_timeout = '5s'", "SET LOCAL statement_timeout = '15s'"] as const;
 
-export const INSERT_STAFF_USER_SQL = `INSERT INTO staff_users (email, display_name, role, password_hash)
-VALUES ($1, $2, $3, $4)
-RETURNING id`;
-
-/** The web panel: the admin typed the password, so it is definitive (literal `false`, never input). */
-export const INSERT_STAFF_USER_CHOSEN_SQL = `INSERT INTO staff_users (email, display_name, role, password_hash, must_change_password)
+/** The password is the one a person typed (the panel's admin, or the script's terminal): definitive, never a forced change. */
+export const INSERT_STAFF_USER_SQL = `INSERT INTO staff_users (email, display_name, role, password_hash, must_change_password)
 VALUES ($1, $2, $3, $4, false)
 RETURNING id`;
 
-/** `mustChange = false` only for a password the admin chose (a literal, never input). The new hash already invalidates the `sv` (§13.2-C); the epoch, in case 8.6 stops including the hash. */
-export const resetStaffPasswordSql = (by: StaffTargetColumn, mustChange = true) => `UPDATE staff_users
-SET password_hash = $2, must_change_password = ${mustChange}, session_epoch = session_epoch + 1
+/** The password is always one a person typed: definitive. The new hash already invalidates the `sv` (§13.2-C); the epoch, in case 8.6 stops including the hash. */
+export const resetStaffPasswordSql = (by: StaffTargetColumn) => `UPDATE staff_users
+SET password_hash = $2, must_change_password = false, session_epoch = session_epoch + 1
 WHERE ${by} = $1
 RETURNING id, active`;
 

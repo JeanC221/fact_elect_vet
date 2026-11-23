@@ -294,8 +294,8 @@ npx tsx scripts/usuarios.ts cerrar-sesiones --email ana@clinica.co
 npx tsx scripts/usuarios.ts listar
 ```
 
-- Solo el script: `crear` y `resetear` imprimen una contraseña temporal una sola vez. La persona la cambia en su primer login (10–128
-  caracteres); hasta entonces, toda página la lleva a `/settings/password`.
+- `crear` y `resetear` piden la contraseña por teclado (dos veces, sin mostrarla; 10–128 caracteres) y es la definitiva: no hay clave
+  temporal ni cambio forzado. No se acepta por argumento ni por tubería: sin una terminal con teclado, el comando se niega.
 - Al cerrar T8 (2026-10-13) había **un solo `admin`**. Conviene un segundo para no depender de una persona
   (**Ajustes → Usuarios** lo muestra).
 

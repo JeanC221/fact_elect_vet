@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  * with the session's admin as `actor_user_id` (H-4): no `withAudit` here, it
  * would write a second event after the response and outside that transaction.
  * The password is the one the admin typed in the POST body: it is definitive
- * (`mustChange: false`), never echoed back, logged nor audited. Every answer is
+ * (never a forced change), never echoed back, logged nor audited. Every answer is
  * `no-store` (the listing names people).
  */
 
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const actor = { kind: "admin", userId: sessionUserId(guard.payload) } as const;
   try {
     const { password, ...input } = parsed.data;
-    const result = await createStaffUser(getPool(), actor, input, { hash: hashPassword, newPassword: () => password }, { mustChange: false });
+    const result = await createStaffUser(getPool(), actor, input, { hash: hashPassword, newPassword: () => password });
     if (!result.ok) {
       return errorResponse(409, "duplicate_email", "Ya existe una cuenta con ese correo. Si está desactivada, reactívela.");
     }
