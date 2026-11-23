@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { CircleHelp } from "lucide-react";
-import { pantallaPorId } from "@/content/ayuda";
+import { guiaHref, pantallaPorId } from "@/content/ayuda";
 import { AyudaContenido } from "@/components/AyudaContenido";
 import { Drawer } from "@/components/ui/Drawer";
 import { buttonClasses } from "@/components/ui/Button";
@@ -31,7 +31,7 @@ export function AyudaPanel({ pantalla, open, onClose, soloConsulta = false }: Pa
     <Drawer open={open} onClose={onClose} title={<>Cómo funciona: {p.titulo}</>} closeLabel="Cerrar la ayuda"
       footer={
         <div className="flex items-center justify-between gap-2">
-          <Link href="/ayuda" className="text-[13px] font-semibold text-clinical-blue underline underline-offset-2 hover:text-clinical-blue-hover">Ver la guía completa</Link>
+          <Link href={guiaHref(p)} className="text-[13px] font-semibold text-clinical-blue underline underline-offset-2 hover:text-clinical-blue-hover">Ver la guía completa</Link>
           <button type="button" onClick={onClose} className={buttonClasses({ variant: "secondary", size: "md" })}>Cerrar</button>
         </div>
       }

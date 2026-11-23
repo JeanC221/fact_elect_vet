@@ -84,7 +84,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "**Revisar y facturar** abre el panel, esté lista o no. Si está gris, esa fila no se puede facturar ahora.",
     ],
     fallas: [
-      "Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.",
+      "Una fila no está en **Listas por facturar**: búsquela en **Todas** (o en **Otras**, si aparece) y pulse el ojo para ver el motivo.",
       "En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.",
       "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise al área que corresponde.",
     ],
@@ -139,7 +139,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     pasos: [
       "Busque por cliente, documento o número.",
       "Mire **Estado en la DIAN**.",
-      "Pulse **Descargar PDF** o **Ver lo que se envió**.",
+      "Pulse **PDF** o el ojo (**Ver lo que se envió**).",
       "Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.",
     ],
     fallas: [
@@ -158,7 +158,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fiscal: true,
     paraQue: "Cancelar entera una factura aceptada. No se puede deshacer.",
     pasos: [
-      "En el **Historial**, pulse **Anular** en la fila.",
+      "En el **Historial**, abra **⋯** en la fila y elija **Anular factura**.",
       "Revise cliente y valor.",
       "Elija el motivo.",
       "Pulse **Anular factura**.",
@@ -218,7 +218,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     estado: "aprobado",
     fiscal: false,
     paraQue: "Mostrar si Provet y Siigo responden.",
-    pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que ambos responden."],
+    pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que Provet, Siigo y la DIAN responden."],
     fallas: [
       "Provet o Siigo dicen «No responde»: avise al área que corresponde.",
       "«DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.",
@@ -281,7 +281,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Dice «Otro equipo guardó antes»: vuelva a elegir sus cambios.",
       "**Código de respaldo**: producto para consultas sin ítems. Debe existir en Siigo con ese código exacto.",
     ],
-    nota: "Formas de pago: pendiente (no se escribe hasta decidir C1/C2).",
+    nota: "Métodos de pago: conecte cada medio de pago de Provet con su tipo de pago en Siigo y pulse **Guardar**.",
     terminos: ["sincronizar", "codigo-respaldo"],
   },
   {
@@ -298,7 +298,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "**Emisiones bloqueadas**: rescatar una consulta trabada por una emisión que falló a medias.",
       "**Reparar historial**: agregar al historial un documento ya emitido que no aparece. No emite ni anula nada.",
       "**Facturas revertidas en Provet y vigentes aquí**: avisar devoluciones totales cuya factura sigue vigente. Si es de contado, anule desde el **Historial**; si no, en Siigo Nube con el área que corresponde.",
-      "**Pendientes antiguos** y **Auditoría**: solo consulta (emisiones sin confirmar; quién hizo qué y cuándo).",
+      "**Pendientes antiguos**: ventas viejas que nunca se facturaron aquí. **Auditoría**: quién hizo qué y cuándo. Ambos solo consultan.",
     ],
     fallas: [
       "Peligro. En **Emisiones bloqueadas**, busque primero la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace.",
@@ -451,3 +451,8 @@ export function trozosDeTexto(s: string): TrozoTexto[] {
 
 /** Texto plano (sin marcas), para `aria-label` y pruebas. */
 export const textoPlano = (s: string): string => s.replaceAll("**", "");
+
+/** Y-01: «Ver la guía completa» abre la guía de la audiencia de la pantalla, en su sección. */
+export function guiaHref(p: AyudaPantalla): string {
+  return p.audiencia === "admin" ? `/ayuda?guia=admin#${p.id}` : `/ayuda#${p.id}`;
+}

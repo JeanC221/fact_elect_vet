@@ -2574,6 +2574,10 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Tests:** `QuickEditDrawer.notaCreditoModo.test.ts` ajustado (RED confirmado: fallaban los 3 casos).
 - **Gates:** `tsc` ✔, `vitest` 344 archivos / 7373 ✔, `next build` ✔.
 
+### Plan UX: UX8 ✅ Ayuda alineada con la pantalla (Y-01, Y-02, Y-03, H-03, AJ-01) (2026-11-23)
+- **Texto aprobado por Jean el 2026-11-23 («tienes mi sí»):** las correcciones propuestas en el informe. `ayuda.ts`: Historial «Pulse **PDF** o el ojo (**Ver lo que se envió**)»; Anular «abra **⋯** en la fila y elija **Anular factura**»; Conexiones «Provet, Siigo y la DIAN responden»; Catálogo sin la nota C1/C2 (ahora explica Métodos de pago); Paneles: «Pendientes antiguos» = ventas viejas nunca facturadas aquí; Cola: «**Todas** (o **Otras**, si aparece)». Y-01: `guiaHref()` en `ayuda.ts`; «Ver la guía completa» abre `/ayuda?guia=admin#id` en pantallas de administración. Y-03 :390/:391 ya estaban en UX3.
+- Test `src/content/ayuda.ux8.test.ts` (5, RED confirmado antes). Gates: `tsc` ✔, `vitest` 7465 ✔, `next build` ✔. `wc -l`: `AyudaBoton.tsx` sin crecer en lógica (import + href); `ayuda.ts` 453→458 (`src/content`, fuera del límite). Refresh: sin cambios.
+
 ## Last Update
 
 ### Plan UX: UX7 ✅ Glosario único (G-01, G-02, G-07…G-10, F-03, F-07, C-04, C-10, C-11, CA-06) (2026-11-23)

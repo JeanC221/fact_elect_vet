@@ -68,4 +68,5 @@
 | UX5 | ✅ 2026-11-23 (ver commit en `git log`) |
 | UX6 | ✅ 2026-11-23 (ver commit en `git log`) |
 | UX7 | ✅ 2026-11-23 (parcial: ver `PROJECT_STATE.md`; `ayuda.ts` y los restos de G-01/G-02/G-09 quedan para UX8/UX10) |
-| UX8, UX10, UX11 | ⏳ pendientes |
+| UX8 | ✅ 2026-11-23 (ver commit en `git log`) |
+| UX10, UX11 | ⏳ pendientes |
