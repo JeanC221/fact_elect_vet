@@ -11,6 +11,7 @@ import { EmissionModeBanner } from "./EmissionModeBanner";
 import { EditLockNotice } from "./EditLockNotice";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import { DrawerDataAlerts } from "./DrawerDataAlerts";
 
 const WARN_ICON = <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />;
@@ -51,6 +52,7 @@ export interface DrawerAlertsProps {
   netConfirmed: boolean;
   onNetConfirmed: (checked: boolean) => void;
   onClose: () => void;
+  paymentMode?: InvoicePaymentMode;
 }
 
 /** Notices above the form (CF6: moved out of `QuickEditDrawer` unchanged). Presentation only: every decision comes from props. */
@@ -117,7 +119,7 @@ export function DrawerAlerts(p: DrawerAlertsProps) {
         </div>
       )}
       <EmissionModeBanner gate={p.gate} isRetrying={p.isRetryingMode} onRetry={p.onRetryMode} />
-      <DrawerDataAlerts detail={detail} isSubmitting={isSubmitting} isAdmin={isAdmin} missingFallback={p.missingFallback} unmappedItems={p.unmappedItems} missingSiigoSettings={p.missingSiigoSettings} documentTypeId={p.documentTypeId} sellerId={p.sellerId} itemsTotal={p.itemsTotal} netConfirmed={p.netConfirmed} onNetConfirmed={p.onNetConfirmed} />
+      <DrawerDataAlerts detail={detail} isSubmitting={isSubmitting} isAdmin={isAdmin} missingFallback={p.missingFallback} unmappedItems={p.unmappedItems} missingSiigoSettings={p.missingSiigoSettings} documentTypeId={p.documentTypeId} sellerId={p.sellerId} itemsTotal={p.itemsTotal} netConfirmed={p.netConfirmed} onNetConfirmed={p.onNetConfirmed} paymentMode={p.paymentMode} />
     </>
   );
 }

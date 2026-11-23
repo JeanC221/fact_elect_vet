@@ -2537,7 +2537,17 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Refresco:** sin dato de servidor nuevo (la bandera ya la refresca `emissionModeSync.ts`).
 - **Costo conocido:** en un cliente **nuevo** la fila ya no avisa la dirección faltante; se ve en rojo al abrir el cajón, que sigue exigiéndola.
 
+#### CP9 ✅ aviso de nota crédito parcial según la forma de pago (2026-11-23)
+- **Qué:** el aviso del cajón «Esta consulta tiene una nota crédito parcial en Provet» decía siempre que la nota «se emite después, aparte, desde "Notas crédito pendientes"», falso con la factura a crédito (la app no la emite: `creditModeBlock.ts`). Ahora `partialCreditNoteAlertText(mode)` (`src/mappers/partialCreditNoteAlert.ts`, pura, 14 líneas): **contado** ⇒ el texto de siempre; **crédito** ⇒ «la nota crédito de la devolución se hace después en Siigo Nube con el área que corresponde, y se marca «Ya la hice en Siigo» en la pestaña «Notas crédito»»; **modo sin leer** ⇒ neutro, no afirma quién la emite. El modo (`options.mapping?.invoicePaymentMode`) ya llegaba al cajón; ahora baja hasta `DrawerDataAlerts` por `DrawerAlerts`. La emisión, la casilla de confirmación y los bloqueos no cambian. Texto nuevo de interfaz, redactado en esta sesión con el «sí» de Jean a corregirlo; **Jean: revise la redacción**.
+- **Tests:** `QuickEditDrawer.notaCreditoModo.test.ts` (3; RED confirmado: 2 fallaban): crédito, contado y modo sin leer.
+- **Revisión de la pestaña «Notas crédito» (Chromium sobre la app arrancada, cola simulada con filas de contado, crédito y total a crédito, selector en crédito):** filas a crédito ⇒ insignia «Factura a crédito», nota «hacer en Siigo Nube con el área que corresponde» y botón «Ya la hice en Siigo», sin «Emitir» ni «Ir a la factura»; fila de contado lista ⇒ «Emitir nota crédito»; chips «N a crédito: hacer en Siigo Nube» y «N lista para emitir» (solo contado); aviso «Modo actual: crédito…»; 0 errores de página. Los fixtures de `docs/ui/captura/fixtures.cjs` están viejos (faltan `documentKey`, `originKind`, `alert`, `businessDaysPending`): el esquema del cliente los rechaza y la pestaña muestra «No se pudo consultar Provet». No es un fallo de la app; no se tocaron.
+- **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
+- **`wc -l`:** `DrawerDataAlerts.tsx` 99 → 103, `DrawerAlerts.tsx` 123 → 125, `QuickEditDrawer.tsx` 143 → 143.
+
 ## Last Update
+
+### Plan CP: CP9 ✅ aviso de nota crédito parcial según la forma de pago (2026-11-23)
+- El aviso del cajón ya no dice que la app emite la nota crédito parcial cuando la factura es a crédito: dice que se hace en Siigo Nube y se marca «Ya la hice en Siigo». Pestaña «Notas crédito» revisada en navegador (crédito: sin «Emitir», con «Ya la hice en Siigo»). Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Jean: revise la redacción. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP8 ✅ fila de la cola sin aviso falso de dirección (2026-11-22)
 - Con la bandera «solo documento» encendida, la fila ya no dice «Falta dirección o ciudad» ni muestra «Facturar» gris cuando eso es lo único que falta: queda «Revisar y facturar». Gates: `tsc` ✔, `vitest` 7361 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
