@@ -855,7 +855,6 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       if (fenceMiss) recordFenceMiss(claimed, "emitted", response.id);
       // Non-blocking: the invoice exists. A VAT that differs from Provet's is an alert for review, never a refusal.
       const vat = crossCheckVat(ordinaryRows, response);
-      if (vat.status === "mismatch") console.error(`[invoices] IVA distinto al de Provet en ${subject}: Provet ${vat.provetCents / 100}, Siigo ${vat.siigoCents / 100}.`);
       schedule(() =>
         writeAuditEvent({
           event: "invoice.vat_check",
