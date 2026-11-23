@@ -10,6 +10,7 @@ import type { EmitReadiness, EmitSummary } from "@/mappers/quickEmitReadiness";
 import { canDismissRow } from "@/mappers/queueDismissClient";
 import { blockNote } from "@/mappers/rowBlockNote";
 import { DismissAction, useDismissAction } from "./QueueDismissAction";
+import { RowReviewButton } from "./RowReviewButton";
 
 /**
  * Plan D · D5 (`docs/PLAN_FACTURAR_DIRECTO.md` §4.2, §5, §6). The queue row's action cell: «Facturar» (direct, confirmed
@@ -96,13 +97,10 @@ export function QueueRowActions({ row, disableActions, onReview, direct, dismiss
   const quit = dismiss && !disableActions && canDismissRow(row) ? <DismissAction id={row.id} menuOpen={menuOpen} control={control} /> : null;
   if (quit && control.step !== "idle") return <div className="flex justify-end">{quit}</div>; // the question replaces the whole cell: no other button, note or menu
   // Mockup 26-A: one solid button per row. «Revisar y facturar» is the solid one when it is the only action; beside «Facturar» it is neutral.
-  const review = (label: string, focus?: RowFocus, beside = false) => {
-    const off = reviewDisabled(row, disableActions);
-    return (
-      <Button variant={direct ? (beside || off ? "secondary" : "primary") : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
-        disabled={off} title={reviewTitle(row)}>{label}</Button>
-    );
-  };
+  const off = reviewDisabled(row, disableActions);
+  const review = (label: string, focus?: RowFocus, beside = false) => (
+    <RowReviewButton off={off} why={reviewTitle(row)} label={label} onClick={() => onReview(row.id, focus)} variant={direct ? (beside || off ? "secondary" : "primary") : "primary"} />
+  );
   const withQuit = (main: ReactNode) => (quit ? <span className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">{main}{quit}</span> : main);
   if (!direct) return withQuit(review("Facturar"));
   const r = direct.readings.get(row.id);

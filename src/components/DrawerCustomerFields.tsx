@@ -4,6 +4,7 @@ import type { QuickEditFormValues } from "@/mappers/consultationQueue";
 import type { CustomerFieldKey, DrawerCustomerView } from "@/mappers/drawerCustomerView";
 import type { CustomerWarning } from "@/mappers/customerDataWarnings";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
+import { emailHint } from "@/mappers/emailHint";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 import { Badge } from "./ui/Badge";
@@ -11,6 +12,8 @@ import { Badge } from "./ui/Badge";
 const INPUT = "h-[34px] w-full rounded-md border border-input-border bg-pure-white px-2.5 text-sm text-slate-text disabled:opacity-50";
 const INPUT_ERR = "border-danger shadow-[inset_0_0_0_1px_#B42318]";
 const FULL = new Set<CustomerFieldKey>(["name", "email", "address"]);
+/** F-09: solo estos tipos llevan dígitos puros. El NIT queda fuera: se escribe con guion antes del dígito de verificación y el teclado numérico no lo tiene. */
+const NUMERIC_DOC = new Set<string>(["CC", "TI"]);
 const joinNames = (a?: string, b?: string): string => `${a ?? ""} ${b ?? ""}`.trim();
 
 export interface DrawerCustomerFieldsProps {
@@ -19,7 +22,7 @@ export interface DrawerCustomerFieldsProps {
   /** Errors to SHOW (the parent decides when: a new customer's are visible on open, plan H10). */
   errors: Record<string, string>;
   warnings: readonly CustomerWarning[];
-  /** Where each value came from («Provet», «Ajustes»), shown small beside the label. */
+  /** Where each value came from («Provet», «Por defecto»), shown small beside the label. */
   origins: Partial<Record<CustomerFieldKey, string>>;
   disabled: boolean;
   onChange: (patch: Partial<QuickEditFormValues>) => void;
@@ -30,9 +33,8 @@ export interface DrawerCustomerFieldsProps {
 
 /** Plan CF · CF5 — the customer's editable fields (only `view.visibleFields`), with ✓/✕ chips and the amber notices. Presentation only. */
 export function DrawerCustomerFields({ view, values, errors, warnings, origins, disabled, onChange, onTouch, folded = false }: DrawerCustomerFieldsProps) {
-  const emailText = (): string => (values.email.trim() ? "Revise el correo: le falta algo después de la arroba" : "Escriba el correo");
   const box = (key: CustomerFieldKey, label: string, control: (cls: Record<string, unknown>) => ReactNode, hint?: ReactNode) => {
-    const error = errors[key] ? (key === "email" ? emailText() : key === "phone" && values.phone.length < 7 ? "Mínimo 7 dígitos" : errors[key]) : undefined;
+    const error = errors[key] ? (key === "email" ? emailHint(values.email) : key === "phone" && values.phone.length < 7 ? "Mínimo 7 dígitos" : errors[key]) : undefined;
     const props = { id: `qe-${key}`, disabled, onBlur: onTouch(key), "aria-invalid": error ? true : undefined, "aria-describedby": error ? `qe-${key}-err` : undefined, className: error ? `${INPUT} ${INPUT_ERR}` : INPUT };
     return (
       <div key={key} className={`flex min-w-0 flex-col gap-1 ${FULL.has(key) ? "col-span-2" : ""}`}>
@@ -52,12 +54,12 @@ export function DrawerCustomerFields({ view, values, errors, warnings, origins, 
       <select value={values.identificationType} onChange={(e) => onChange({ identificationType: e.target.value as QuickEditFormValues["identificationType"] })} {...p}>
         {identificationTypes.map((t) => (<option key={t} value={t}>{IDENTIFICATION_TYPES[t].label}</option>))}
       </select>)),
-    identificationNumber: () => box("identificationNumber", "Número de documento", (p) => <input value={values.identificationNumber} onChange={(e) => onChange({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} {...p} />, <>
+    identificationNumber: () => box("identificationNumber", "Número de documento", (p) => <input inputMode={NUMERIC_DOC.has(values.identificationType) ? "numeric" : undefined} value={values.identificationNumber} onChange={(e) => onChange({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} {...p} />, <>
       <p className="text-xs text-muted">{identificationHint(values.identificationType as IdentificationTypeKey)}</p>
       {nit?.ok && <p className="text-xs text-muted" data-testid="nit-dv">NIT a emitir: {nit.base}-<strong>{nit.dv}</strong></p>}
       {nit && !nit.ok && nit.code === "ambiguous" && <p className="text-xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>}
     </>),
-    phone: () => box("phone", "Teléfono", (p) => <input value={values.phone} onChange={(e) => onChange({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="Ej. 3105550101" {...p} />),
+    phone: () => box("phone", "Teléfono", (p) => <input inputMode="tel" autoComplete="off" value={values.phone} onChange={(e) => onChange({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="Ej. 3105550101" {...p} />),
     email: () => box("email", "Correo", (p) => <input type="email" value={values.email} onChange={(e) => onChange({ email: e.target.value })} {...p} />),
     address: () => box("address", "Dirección", (p) => <input value={values.address ?? ""} onChange={(e) => onChange({ address: e.target.value })} placeholder="Ej. Calle 80 #45-23" {...p} />),
     cityKey: () => box("cityKey", "Ciudad", (p) => (

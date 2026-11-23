@@ -68,7 +68,7 @@ export function DrawerPaymentLedger(p: DrawerPaymentLedgerProps) {
       {showPaid && (
         p.editingAmount ? (
           <div className="flex items-center gap-1">
-            <input id="qe-paidAmount" type="number" min={0} step="0.01" value={p.paid} disabled={p.disabled} onChange={(e) => p.onPaidChange(Math.round(Number(e.target.value) * 100) / 100)} className={INPUT} />
+            <input id="qe-paidAmount" aria-label="Valor pagado" type="number" min={0} step="0.01" value={p.paid} disabled={p.disabled} onChange={(e) => p.onPaidChange(Math.round(Number(e.target.value) * 100) / 100)} className={INPUT} />
             <Button variant="ghost" size="md" onClick={() => p.onEditAmount(false)} disabled={p.disabled} className="shrink-0"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Listo</Button>
           </div>
         ) : (

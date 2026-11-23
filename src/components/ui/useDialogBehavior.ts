@@ -10,6 +10,15 @@ export function nextFocusIndex(current: number, total: number, backwards: boolea
   return backwards ? (current - 1 + total) % total : (current + 1) % total;
 }
 
+/** UX6 · F-01: el primer elemento que case con alguno de los selectores, en ese orden (p. ej. el primer campo con error y, si no hay, el título). */
+export function findInitialFocus(root: ParentNode, selectors: readonly string[] | undefined): HTMLElement | null {
+  for (const s of selectors ?? []) {
+    const el = root.querySelector<HTMLElement>(s);
+    if (el) return el;
+  }
+  return null;
+}
+
 interface Options {
   open: boolean;
   /** Mientras es `true` Esc no cierra (p. ej. se está enviando). */
@@ -17,6 +26,8 @@ interface Options {
   onClose: () => void;
   /** Elemento que recibe el foco al abrir; por defecto el primero enfocable del contenedor. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Alternativa a `initialFocus` sin ref: selectores probados en orden dentro del contenedor. */
+  initialFocusSelectors?: readonly string[];
 }
 
 /** UX2: diálogos abiertos, el último arriba. Solo el de arriba atiende Esc y Tab (una confirmación sobre un cajón). */
@@ -26,7 +37,7 @@ const openStack: object[] = [];
  * Comportamiento común de Drawer y ConfirmDialog: Esc cierra, el foco queda atrapado dentro y se
  * devuelve al elemento que lo tenía al abrir.
  */
-export function useDialogBehavior<T extends HTMLElement>({ open, busy = false, onClose, initialFocus }: Options): RefObject<T | null> {
+export function useDialogBehavior<T extends HTMLElement>({ open, busy = false, onClose, initialFocus, initialFocusSelectors }: Options): RefObject<T | null> {
   const ref = useRef<T | null>(null);
   const latest = useRef({ busy, onClose });
   latest.current = { busy, onClose };
@@ -39,7 +50,7 @@ export function useDialogBehavior<T extends HTMLElement>({ open, busy = false, o
     openStack.push(token);
     const focusables = () => (root ? Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)) : []);
 
-    (initialFocus?.current ?? focusables()[0] ?? root)?.focus();
+    (initialFocus?.current ?? (root && findInitialFocus(root, initialFocusSelectors)) ?? focusables()[0] ?? root)?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (openStack[openStack.length - 1] !== token) return;

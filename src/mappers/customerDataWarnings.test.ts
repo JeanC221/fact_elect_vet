@@ -72,8 +72,8 @@ describe("customerFieldOrigins (CF7) — de dónde sale cada dato del cliente nu
     expect(o.firstName).toBe("Provet");
     expect(o.identificationNumber).toBe("Provet");
     expect(o.email).toBeUndefined();
-    expect(o.cityKey).toBe("Ajustes");
-    expect(o.fiscalResponsibility).toBe("Ajustes");
+    expect(o.cityKey).toBe("Por defecto");
+    expect(o.fiscalResponsibility).toBe("Por defecto");
     expect(customerFieldOrigins({ form: FORM, provet: FORM, provetCity: "Bogotá", defaultCity: "bogota" }).cityKey).toBe("Provet");
   });
 });

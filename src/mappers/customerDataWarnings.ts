@@ -35,12 +35,12 @@ export function customerDataWarnings({ form, provetCity, defaultCity, state }: C
 
 const FROM_PROVET = ["name", "firstName", "lastName", "identificationType", "identificationNumber", "email", "address"] as const;
 
-/** Plan CF · CF7 (§2, cliente nuevo) — the small «Provet» / «Ajustes» beside each label. A value the person changed carries none. */
+/** Plan CF · CF7 (§2, cliente nuevo) — the small «Provet» / «Por defecto» (UX6 · F-12: it is the clinic's default, not a screen) beside each label. A value the person changed carries none. */
 export function customerFieldOrigins({ form, provet, provetCity, defaultCity }: { form: QuickEditFormValues; provet: QuickEditFormValues; provetCity: string | null | undefined; defaultCity: string | null | undefined }): Partial<Record<CustomerFieldKey, string>> {
   const out: Partial<Record<CustomerFieldKey, string>> = {};
   for (const k of FROM_PROVET) if ((provet[k] ?? "") !== "" && form[k] === provet[k]) out[k] = "Provet";
   if (form.cityKey && form.cityKey === matchProvetCity(provetCity)?.key) out.cityKey = "Provet";
-  else if (form.cityKey && form.cityKey === findCityByKey(defaultCity)?.key) out.cityKey = "Ajustes";
-  if (form.fiscalResponsibility && form.fiscalResponsibility === provet.fiscalResponsibility) out.fiscalResponsibility = "Ajustes";
+  else if (form.cityKey && form.cityKey === findCityByKey(defaultCity)?.key) out.cityKey = "Por defecto";
+  if (form.fiscalResponsibility && form.fiscalResponsibility === provet.fiscalResponsibility) out.fiscalResponsibility = "Por defecto";
   return out;
 }

@@ -53,7 +53,11 @@ const TODAY_ROWS = (): ConsultationQueueRow[] => [
 
 describe("QueueRowActions — marcado de hoy cuando el directo está apagado", () => {
   it("sin `direct` la celda de acción es, carácter por carácter, la de antes del Plan D", () => {
-    expect(queueCells(TODAY_ROWS(), { disableActions: false })).toEqual(TODAY_CELLS.cells);
+    // UX6 · C-14: la única diferencia deliberada: un botón deshabilitado con motivo lo muestra bajo el botón (no solo en `title`).
+    const why = (c: string) => c.replace("<button", '<span class="inline-flex flex-col items-end gap-1"><button').replace(/ title="([^"]*)">Facturar<\/button><\/td>$/, (_m, t: string) => ` title="${t}">Facturar</button><span class="max-w-[16rem] text-right text-xs text-muted">${t}</span></span></td>`);
+    const expected = TODAY_CELLS.cells.map((c) => (c.includes('disabled=""') ? why(c) : c));
+    expect(expected.filter((c, i) => c !== TODAY_CELLS.cells[i])).toHaveLength(3);
+    expect(queueCells(TODAY_ROWS(), { disableActions: false })).toEqual(expected);
     expect(queueCells([queued("ok")], { disableActions: true })).toEqual(TODAY_CELLS.dis);
   });
 });
