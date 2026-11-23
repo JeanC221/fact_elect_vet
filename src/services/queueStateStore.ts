@@ -87,7 +87,7 @@ function toDate(value: Date | string | null, what: string): Date {
   return date;
 }
 
-const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
+const ROLES: Record<CredentialRole, true> = { admin: true, employee: true, mapper: true };
 
 function isRole(value: string | null): value is CredentialRole {
   return value !== null && Object.prototype.hasOwnProperty.call(ROLES, value);

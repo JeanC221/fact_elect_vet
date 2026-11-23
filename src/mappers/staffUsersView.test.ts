@@ -61,6 +61,7 @@ describe("textos", () => {
   it("roles con los nombres de la clínica", () => {
     expect(roleLabel("admin")).toBe("Administración");
     expect(roleLabel("employee")).toBe("Recepción");
+    expect(roleLabel("mapper")).toBe("Mapeo");
   });
   it("resumen del equipo", () => {
     const rows = [user({ role: "admin" }), user({ role: "admin" }), user(), user(), user({ active: false })];

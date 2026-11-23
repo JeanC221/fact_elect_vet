@@ -13,7 +13,7 @@ const rowSchema = z.object({
   id: z.string().min(1),
   email: z.string().min(1),
   displayName: z.string().min(1),
-  role: z.enum(["admin", "employee"]),
+  role: z.enum(["admin", "employee", "mapper"]),
   active: z.boolean(),
   mustChangePassword: z.boolean(),
   lastLoginAt: z.string().nullable(),
@@ -28,7 +28,7 @@ export function parseUsersResponse(body: unknown): StaffUserRow[] | null {
   return parsed.success ? parsed.data.users : null;
 }
 
-export const roleLabel = (role: StaffRole): string => (role === "admin" ? "Administración" : "Recepción");
+export const roleLabel = (role: StaffRole): string => (role === "admin" ? "Administración" : role === "mapper" ? "Mapeo" : "Recepción");
 
 /** `activeOnly` (the «Ocultar desactivadas» filter is on) ⇒ the counts say «activas». */
 export function rosterSummary(rows: readonly StaffUserRow[], activeOnly = false): string {

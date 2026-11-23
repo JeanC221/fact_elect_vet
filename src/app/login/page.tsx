@@ -7,6 +7,7 @@ import { LoginForm, type LoginActionResult } from "@/components/LoginForm";
 import { Alert } from "@/components/ui/Alert";
 import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValues } from "@/mappers/auth";
 import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
+import type { SessionRole } from "@/services/jwt";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
 import { SESSION_AGAIN_HINT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
@@ -61,13 +62,13 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     }
 
     let sessionToken: string;
-    let isAdmin: boolean;
+    let role: SessionRole;
     let userId: string;
     let displayName: string;
     try {
       const result = await authenticate(parsed.data.email, parsed.data.password);
       sessionToken = result.token;
-      isAdmin = result.admin;
+      role = result.role;
       userId = result.userId;
       displayName = result.displayName;
     } catch (error) {
@@ -86,11 +87,11 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     await releaseLoginAttempt(attempt.reservation, "success");
     // redirect() throws NEXT_REDIRECT — must stay outside the try/catch above.
     (await cookies()).set(createSessionCookie(sessionToken));
-    (await cookies()).set(createRoleCookie(isAdmin));
+    (await cookies()).set(createRoleCookie(role));
     (await cookies()).set(createNameCookie(displayName));
     // Only once the session exists; after() still runs when redirect() throws.
     const vercelId = (await headers()).get("x-vercel-id");
-    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));
+    schedule(() => writeAuditEvent({ ...describeLogin(role, userId), vercel_id: vercelId }));
     // T8 (8.7): `last_login_at`, after answering (never throws).
     schedule(() => recordLogin(userId));
     redirect(back ?? "/");

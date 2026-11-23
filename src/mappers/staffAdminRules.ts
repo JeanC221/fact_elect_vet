@@ -13,7 +13,7 @@ import {
  * cannot deactivate themselves».
  */
 
-export type StaffRole = "admin" | "employee";
+export type StaffRole = "admin" | "employee" | "mapper";
 
 /** Who made the change: the script (no session) or the admin of the web session. */
 export type StaffActor = { kind: "system" } | { kind: "admin"; userId: string };

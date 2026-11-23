@@ -1,6 +1,7 @@
 "use client";
 
 import { awaitingLiveVerdict } from "@/mappers/queueAwaitingVerdict";
+import { readRoleCookie } from "@/mappers/roleCookie";
 import { syncedToastText } from "@/mappers/uxOrtografia";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
@@ -96,7 +97,7 @@ export default function HomePage() {
   }, [tab]);
   // E-04: UI-only hint from the client-readable `vet_role` cookie (proxy.ts enforces the real guard).
   const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => setIsAdmin(document.cookie.split("; ").some((c) => c === "vet_role=admin")), []);
+  useEffect(() => setIsAdmin(readRoleCookie(document.cookie) === "admin"), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Plan D · D6 (§5): the field the queue's grey note pointed at; only for the drawer opened from it.
   const [drawerFocus, setDrawerFocus] = useState<RowFocus | undefined>(undefined);

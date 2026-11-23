@@ -17,7 +17,7 @@
  *     npx tsx scripts/usuarios.ts listar
  *     npx tsx scripts/usuarios.ts --ayuda
  *
- * `--rol`: `admin`, `employee` o `recepcion` (= `employee`). Contra un Postgres
+ * `--rol`: `admin`, `employee` o `recepcion` (= `employee`), `mapper` o `mapeo` (= `mapper`). Contra un Postgres
  * local (`localhost`) no hace falta el CA; contra cualquier otro host, sí: la
  * conexión se verifica siempre (como `src/services/db.ts`).
  *
@@ -108,7 +108,7 @@ export const USAGE = `Uso:
   npx tsx scripts/usuarios.ts listar
 Variables: DATABASE_URL (obligatoria), SUPABASE_DB_CA_CERT (obligatoria salvo Postgres local).`;
 
-const ROLE_ALIASES: Readonly<Record<string, StaffRole>> = { admin: "admin", employee: "employee", recepcion: "employee" };
+const ROLE_ALIASES: Readonly<Record<string, StaffRole>> = { admin: "admin", employee: "employee", recepcion: "employee", mapper: "mapper", mapeo: "mapper" };
 const EMAIL_COMMANDS = new Set(["resetear", "desactivar", "reactivar", "cerrar-sesiones"]);
 
 /** `argv` sin `node` ni el script. Nunca lanza: un error es `{ error }` con el mensaje para la persona. */
@@ -157,7 +157,7 @@ export function parseCommand(argv: readonly string[]): Command | { error: string
   if (displayName === null) return { error: "--nombre debe tener de 1 a 80 caracteres, sin caracteres de control." };
   if (values.rol === undefined) return { error: "Falta --rol (admin o recepcion)." };
   const role = Object.prototype.hasOwnProperty.call(ROLE_ALIASES, values.rol) ? ROLE_ALIASES[values.rol] : undefined;
-  if (role === undefined) return { error: "--rol debe ser admin o recepcion." };
+  if (role === undefined) return { error: "--rol debe ser admin, recepcion o mapeo." };
   return { kind, email, displayName, role };
 }
 
@@ -278,7 +278,7 @@ export async function runCommand(command: Command, deps: Deps): Promise<number> 
         io.err(`Ya existe un usuario con el correo ${command.email}. Para una contraseña nueva use \`resetear\`.`);
         return 1;
       }
-      io.err(`Usuario creado: ${command.email} (${role === "employee" ? "recepcion" : "admin"}), id ${created.id}.`);
+      io.err(`Usuario creado: ${command.email} (${role === "employee" ? "recepcion" : role === "mapper" ? "mapeo" : "admin"}), id ${created.id}.`);
       io.out(passwordBlock(command.email, created.password));
       return 0;
     }

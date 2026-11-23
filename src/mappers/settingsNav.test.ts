@@ -113,3 +113,16 @@ describe("activeSection", () => {
     expect(hrefs(m)).toContain("/settings");
   });
 });
+
+describe("settingsMenuFor — rol de mapeo", () => {
+  it("solo ve Catálogo, Mi perfil y Cambiar contraseña, con su nota; nunca Conexiones ni una sección de administración distinta", () => {
+    const m = settingsMenuFor({ role: "mapper", mcp: false });
+    expect(m.visible).toBe(true);
+    expect(m.groups.flatMap((g) => g.items.map((i) => i.id))).toEqual(["catalog", "profile", "password"]);
+    expect(m.note).toBe("Su cuenta solo permite mapear productos.");
+  });
+
+  it("con contraseña temporal no hay menú, como para cualquier rol", () => {
+    expect(settingsMenuFor({ role: "mapper", mcp: true }).visible).toBe(false);
+  });
+});

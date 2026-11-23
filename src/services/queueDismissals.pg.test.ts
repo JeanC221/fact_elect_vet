@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest
 import { Pool } from "pg";
 import type { DismissRow } from "@/mappers/queueDismissal";
 import { createEmissionSchema, queueDismissalsScript } from "@/test/pgRouteHarness";
-import { TEST_JWT_SECRET, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, ADMIN_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 /**
  * Plan V · V3.2 — descarte y restauración sobre el SQL REAL de V3.1
@@ -33,8 +33,8 @@ const { crossQueueState } = await import("./queueStateCross");
 const { createDeadline } = await import("./httpTimeout");
 const route = await import("@/app/api/queue-dismissals/route");
 
-const ANDREA = FIXTURE_STAFF_IDS.employee;
-const JEAN = FIXTURE_STAFF_IDS.admin;
+const ANDREA = FIXTURE_STAFF_IDS.admin; // descartar y volver a la lista: solo administración
+const JEAN = FIXTURE_STAFF_IDS.employee; // otra persona del fixture, solo para la carrera entre dos
 const STAFF = [
   { id: ANDREA, name: "Andrea" },
   { id: JEAN, name: "Jean" },
@@ -158,7 +158,7 @@ describe.skipIf(!url)("queue dismissals on Postgres (V3.2)", { timeout: 60_000 }
 
   it("ruta de punta a punta: POST y DELETE con sesión escriben la fila y su evento de auditoría con la persona", async () => {
     const key = "11260000008";
-    const cookie = await issueSessionCookie(EMPLOYEE_SESSION);
+    const cookie = await issueSessionCookie(ADMIN_SESSION);
     const post = await route.POST(
       requestWithCookie("http://localhost/api/queue-dismissals", cookie, {
         method: "POST",
@@ -176,8 +176,8 @@ describe.skipIf(!url)("queue dismissals on Postgres (V3.2)", { timeout: 60_000 }
       [key],
     );
     expect(rows).toEqual([
-      { event: "queue.dismiss", outcome: "ok", code: "dismissed", consultation_id: key, actor_role: "employee", actor_user_id: ANDREA, detail: null },
-      { event: "queue.restore", outcome: "ok", code: "restored", consultation_id: key, actor_role: "employee", actor_user_id: ANDREA, detail: null },
+      { event: "queue.dismiss", outcome: "ok", code: "dismissed", consultation_id: key, actor_role: "admin", actor_user_id: ANDREA, detail: null },
+      { event: "queue.restore", outcome: "ok", code: "restored", consultation_id: key, actor_role: "admin", actor_user_id: ANDREA, detail: null },
     ]);
   });
 });

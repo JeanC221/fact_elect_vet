@@ -23,8 +23,9 @@ const noComments = sql
  * Every value of `CredentialRole`. `Record<…>` makes tsc (gate 1) fail when a
  * role is added to the type and not here, or listed here and not in the type.
  */
-const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
-const ALL_ROLES = Object.keys(ROLES).sort();
+const ROLES: Record<CredentialRole, true> = { admin: true, employee: true, mapper: true };
+// `mapper` se añade en docs/sql/SQL_M_rol_mapeo.sql (su test: mapperRoleSchema.test.ts); este archivo es el SQL original, ya aplicado.
+const ALL_ROLES = Object.keys(ROLES).filter((r) => r !== "mapper").sort();
 
 const [, afterBegin = ""] = noComments.split(/^BEGIN;\s*$/m);
 /** The statements inside the transaction; the read-only V-queries come after COMMIT. */

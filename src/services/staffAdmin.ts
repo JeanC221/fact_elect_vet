@@ -138,7 +138,7 @@ export async function listStaffUserRows(db: Db): Promise<Record<string, unknown>
 
 const listedUserSchema = z
   .object({
-    id: z.string().uuid(), email: z.string().min(3), display_name: z.string().min(1), role: z.enum(["admin", "employee"]),
+    id: z.string().uuid(), email: z.string().min(3), display_name: z.string().min(1), role: z.enum(["admin", "employee", "mapper"]),
     active: z.boolean(), must_change_password: z.boolean(), last_login_at: z.date().nullable(),
   })
   .transform((r) => ({

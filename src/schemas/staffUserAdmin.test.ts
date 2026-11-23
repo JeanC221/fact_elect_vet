@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createStaffUserBodySchema, staffUserActionBodySchema, staffUserIdSchema } from "@/schemas/staffUserAdmin";
 
 describe("U2 — createStaffUserBodySchema", () => {
+  it("acepta el rol de mapeo", () => {
+    expect(createStaffUserBodySchema.parse({ email: "m@clinica.co", displayName: "Mapeo Uno", role: "mapper" })).toMatchObject({ role: "mapper" });
+  });
+
   it("normalizes email and name like the script", () => {
     expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "employee" })).toEqual({
       email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee",

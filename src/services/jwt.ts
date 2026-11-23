@@ -13,8 +13,8 @@ import { SESSION_TTL_SECONDS } from "@/services/sessionCookies";
  */
 const ALG = "HS256";
 
-/** The two roles a session can carry (`staff_users.role`). */
-export type SessionRole = "admin" | "employee";
+/** The roles a session can carry (`staff_users.role`); `mapper` only maps items and reaches nothing else. */
+export type SessionRole = "admin" | "employee" | "mapper";
 
 /**
  * T8 (8.6, §13.2-C) — the claims a v2 session token signs:
@@ -58,7 +58,7 @@ function toPayload(body: unknown): SessionPayload | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;
   if (typeof b.sub !== "string" || b.sub.length === 0 || b.sub.length > MAX_SUB_LENGTH) return null;
-  if (b.role !== "admin" && b.role !== "employee") return null;
+  if (b.role !== "admin" && b.role !== "employee" && b.role !== "mapper") return null;
   if (typeof b.sv !== "string" || b.sv.length === 0) return null;
   if (typeof b.mcp !== "boolean") return null;
   if (typeof b.email !== "string") return null;

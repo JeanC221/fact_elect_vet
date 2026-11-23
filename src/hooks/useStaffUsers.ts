@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { actionErrorTitle, type StaffUserRow } from "@/mappers/staffUsersView";
+import type { StaffRole } from "@/mappers/staffAdminRules";
 import {
   createStaffUserRequest,
   listStaffUsersRequest,
@@ -59,7 +60,7 @@ export function useStaffUsers() {
 
   /** `null` = created (the drawer closes); otherwise the Spanish message the drawer shows. */
   const create = useCallback(
-    async (body: { email: string; displayName: string; role: "admin" | "employee" }): Promise<string | null> => {
+    async (body: { email: string; displayName: string; role: StaffRole }): Promise<string | null> => {
       const r = await createStaffUserRequest(body);
       if (!r.ok) {
         if (r.failure.kind === "error") return r.failure.message;

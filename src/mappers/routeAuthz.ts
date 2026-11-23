@@ -16,8 +16,17 @@
  * fork, not defense in depth.
  */
 
-/** What a route demands: a valid session, or a valid session carrying `admin`. */
-export type AccessRequirement = "session" | "admin";
+/**
+ * What a route demands:
+ *   - `session`: a valid session of reception or administration (never the `mapper` role).
+ *   - `admin`: a valid session carrying `admin`.
+ *   - `mapping`: administration or the `mapper` role; the routes that WRITE the item mapping.
+ *   - `anyRole`: any of the three roles; the read-only routes the mapper shares with reception.
+ */
+export type AccessRequirement = "session" | "admin" | "mapping" | "anyRole";
+
+/** The role a session carries (`staff_users.role`), as `jwt.ts` types it. */
+export type RouteRole = "admin" | "employee" | "mapper";
 
 /** A refusal: the HTTP status plus the stable code/message pair the UI maps. */
 export interface AccessDenial {
@@ -41,6 +50,12 @@ export const ACCESS_DENIED = {
     status: 403,
     code: "forbidden",
     message: "Se requiere rol de administrador.",
+  },
+  /** The `mapper` role on any route outside its list: its own text, same code the UI already maps. */
+  mapperOnly: {
+    status: 403,
+    code: "forbidden",
+    message: "Su cuenta solo permite mapear productos.",
   },
 } as const satisfies Record<string, AccessDenial>;
 
@@ -79,6 +94,8 @@ export type AccessDecision = { ok: true } | ({ ok: false } & AccessDenial);
 /** The only parts of a session payload this decision depends on. */
 export interface RoleBearingPayload {
   readonly admin: boolean;
+  /** The token's role. Anything that is not exactly one of the three is refused everywhere (fail closed). */
+  readonly role: RouteRole;
   /** Must change password (8.8). */
   readonly mcp: boolean;
 }
@@ -95,10 +112,14 @@ export function resolveRouteAccess(
   if (!payload) return { ok: false, ...ACCESS_DENIED.unauthorized };
   // Before the role: an admin who must change the password reaches nothing either.
   if (payload.mcp !== false) return { ok: false, ...PASSWORD_CHANGE_REQUIRED };
-  if (requirement === "admin" && payload.admin !== true) {
-    return { ok: false, ...ACCESS_DENIED.forbidden };
+  if (payload.admin === true) return { ok: true };
+  if (requirement === "admin") return { ok: false, ...ACCESS_DENIED.forbidden };
+  if (payload.role === "mapper") {
+    return requirement === "mapping" || requirement === "anyRole" ? { ok: true } : { ok: false, ...ACCESS_DENIED.mapperOnly };
   }
-  return { ok: true };
+  // Reception reaches `session` and `anyRole` routes; an unknown role is never read as reception.
+  if ((requirement === "session" || requirement === "anyRole") && payload.role === "employee") return { ok: true };
+  return { ok: false, ...ACCESS_DENIED.forbidden };
 }
 
 /**

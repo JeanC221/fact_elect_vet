@@ -71,9 +71,19 @@ async function guard(req: NextRequest, requirement: AccessRequirement): Promise<
   };
 }
 
-/** Require any authenticated session (employee or admin). */
+/** Require an authenticated session of reception or administration (never the `mapper` role). */
 export function requireSession(req: NextRequest): Promise<GuardResult> {
   return guard(req, "session");
+}
+
+/** Require any of the three roles: the read-only routes the mapper shares with reception. */
+export function requireAnyRole(req: NextRequest): Promise<GuardResult> {
+  return guard(req, "anyRole");
+}
+
+/** Require administration or the `mapper` role: the routes that write the item mapping. Reception does not pass. */
+export function requireMapping(req: NextRequest): Promise<GuardResult> {
+  return guard(req, "mapping");
 }
 
 /** Require an authenticated session whose role is admin (re-checked against the row). */

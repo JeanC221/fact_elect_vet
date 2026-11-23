@@ -537,7 +537,7 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
   it("every refusal is listed at exactly one status", () => {
     expect(CATALOG_MAPPING_REFUSALS).toEqual({
       invalid_payload: 400, version_conflict: 409, credit_payment_type_required: 400, credit_payment_type_invalid: 400,
-      payment_catalog_unavailable: 503, storage_unavailable: 503, unauthorized: 401, forbidden: 403,
+      payment_catalog_unavailable: 503, mapping_scope_forbidden: 403, storage_unavailable: 503, unauthorized: 401, forbidden: 403,
     });
   });
 
@@ -737,22 +737,22 @@ describe("describeHistoryRepair (task 3.8)", () => {
 });
 
 describe("describeLogin (task 3.9)", () => {
-  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → auth.login ok with role %s only", (admin, role) => {
-    const e = describeLogin(admin, null);
+  it.each(["admin", "employee", "mapper"] as const)("role %s → auth.login ok with that role only", (role) => {
+    const e = describeLogin(role, null);
     expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: null });
     expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null, actor_user_id: null });
   });
 
   it("T8 (8.7): a person's login carries their staff_users id, lowercased", () => {
     const id = "0B9F8C1E-2D3A-4B5C-8D6E-7F8091A2B3C4";
-    expect(sanitizeAuditEvent(describeLogin(false, id))?.actor_user_id).toBe(id.toLowerCase());
+    expect(sanitizeAuditEvent(describeLogin("employee", id))?.actor_user_id).toBe(id.toLowerCase());
   });
 });
 
 describe("describePasswordChanged (T8, 8.8)", () => {
-  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → staff.password_changed by and about that person, no detail", (admin, role) => {
+  it.each(["admin", "employee", "mapper"] as const)("role %s → staff.password_changed by and about that person, no detail", (role) => {
     const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
-    expect(sanitizeAuditEvent(describePasswordChanged(admin, id))).toMatchObject({
+    expect(sanitizeAuditEvent(describePasswordChanged(role, id))).toMatchObject({
       event: "staff.password_changed", outcome: "ok", actor_role: role, actor_user_id: id, related_id: id, detail: null, code: null,
     });
   });

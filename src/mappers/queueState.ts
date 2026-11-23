@@ -112,7 +112,7 @@ export function canBill(state: QueueState): boolean {
 /** A `last_error` is free text from Siigo/the routes: keep the queue cell bounded. */
 export const MAX_MESSAGE_LENGTH = 200;
 
-const ROLE_LABEL: Record<CredentialRole, string> = { admin: "admin", employee: "recepción" };
+const ROLE_LABEL: Record<CredentialRole, string> = { admin: "admin", employee: "recepción", mapper: "mapeo" };
 
 /** Whitespace-collapsed and bounded; blank → `fallback`. Cuts by code point, never inside a surrogate pair. */
 function trimMessage(text: string | null, fallback: string): string {

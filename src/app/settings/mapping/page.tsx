@@ -36,6 +36,8 @@ import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 import { conflictNotice, savedStatus } from "@/components/catalogMappingView";
+import { withServerScope } from "@/mappers/catalogMappingScope";
+import { readRoleCookie, type RoleCookie } from "@/mappers/roleCookie";
 import { Alert } from "@/components/ui/Alert";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { Button } from "@/components/ui/Button";
@@ -71,6 +73,12 @@ export default function MappingPage() {
   const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null);
   const provetMethods = PROVET_PAYMENT_METHODS as string[];
 
+  // Solo para dibujar: el rol «Mapeo» ve solo los ítems. El servidor lo exige de todos modos (`PUT /api/catalog-mapping`).
+  const [role, setRole] = useState<RoleCookie | null>(null);
+  useEffect(() => setRole(readRoleCookie(document.cookie)), []);
+  const isMapper = role === "mapper";
+  // Lo último que el servidor confirmó (GET ok); el rol «Mapeo» guarda sus ítems sobre esto y nada más.
+  const serverMappingRef = useRef<CatalogMappingState | null>(null);
   const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: [], version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
   // Plan D · D5b: `DIRECT_EMISSION_ENABLED` as `/api/consultations` reports it (`meta.directEmission`); anything unconfirmed is not «on».
@@ -136,6 +144,7 @@ export default function MappingPage() {
           setReadWarning(true);
         } else if (ok) {
           const serverMapping = catalogMappingSchema.parse(data);
+          serverMappingRef.current = serverMapping;
           setMapping((m) => ({ ...serverMapping, items: m.items.length ? m.items : serverMapping.items }));
           window.localStorage.setItem(STORAGE_KEY, serializeCatalogMapping(serverMapping));
           adoptFallback(serverMapping);
@@ -313,7 +322,16 @@ export default function MappingPage() {
     setPaymentModeError(null);
     // 10.11: every mapped item is saved with its product's code and taxes —
     // the server checks the invoice payload against this snapshot (10.12).
-    const next = snapshotMapping({ ...mapping, updatedAt: new Date().toISOString() }, siigoProducts, fallbackItemCode);
+    let next = snapshotMapping({ ...mapping, updatedAt: new Date().toISOString() }, siigoProducts, fallbackItemCode);
+    if (isMapper) {
+      const confirmed = serverMappingRef.current;
+      if (!confirmed) {
+        setToast({ tone: "err", title: "No se guardó el catálogo.", text: "No se pudo confirmar el catálogo guardado en el servidor. Recargue la página y vuelva a intentarlo." });
+        setIsSaving(false);
+        return;
+      }
+      next = withServerScope(next, confirmed);
+    }
     try {
       const { ok, status, data } = await apiRequest<{ error?: { code?: string; message?: string }; current?: CatalogMappingState } & CatalogMappingState>("/api/catalog-mapping", {
         method: "PUT",
@@ -357,7 +375,7 @@ export default function MappingPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [mapping, siigoProducts, fallbackItemCode, isSaving, touched]);
+  }, [mapping, siigoProducts, fallbackItemCode, isSaving, touched, isMapper]);
 
   /**
    * Rate-limiting decision (Hallazgo A4) — no cross-session lock.
@@ -446,7 +464,8 @@ export default function MappingPage() {
     setDirty(true);
     touch("directEmission");
   }, [touch]);
-  const saveBlocked = paymentModeBlocksSave(mapping.invoicePaymentMode, mapping.creditPaymentTypeId, siigoPaymentTypes);
+  // El rol «Mapeo» no cambia el modo de pago: su guardado nunca lo espera.
+  const saveBlocked = !isMapper && paymentModeBlocksSave(mapping.invoicePaymentMode, mapping.creditPaymentTypeId, siigoPaymentTypes);
 
   const status = savedStatus({ loaded, isSaving, dirty, changes: touched.size });
   // CA-02: recargar, cerrar o salir por el menú con cambios sin guardar pide confirmar.
@@ -516,57 +535,60 @@ export default function MappingPage() {
             />
           </Field>
         </div>
-        <EmissionSettings
-          documentTypes={siigoDocumentTypes}
-          sellers={siigoSellers}
-          documentTypeId={mapping.documentTypeId}
-          creditNoteDocumentTypeId={mapping.creditNoteDocumentTypeId}
-          sellerId={mapping.sellerId}
-          onDocumentTypeChange={handleDocumentTypeChange}
-          onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
-          onSellerChange={handleSellerChange}
-        />
-        {/* The whole page is admin-only (`src/proxy.ts`: "/settings/mapping" on every method), so no extra role check. */}
-        <PaymentModeSetting
-          mode={mapping.invoicePaymentMode}
-          creditPaymentTypeId={mapping.creditPaymentTypeId}
-          paymentTypes={siigoPaymentTypes}
-          onChange={handlePaymentModeChange}
-          error={paymentModeError}
-        />
-        <DirectEmissionSetting enabled={mapping.directEmissionEnabled} server={directServer} onChange={handleDirectEmissionChange} />
-        <section className="rounded-md border border-grid-line bg-pure-white p-4">
-          <h2 className="text-base font-semibold text-slate-text">Cliente nuevo en Siigo: valores por defecto</h2>
-          <p className="mb-3 mt-1 text-xs text-muted">
-            Solo se usan si el cliente todavía no existe en Siigo. Recepción puede cambiarlos al facturar.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="default-city" label="Ciudad por defecto" help="Se preselecciona si la ciudad de Provet no está en la lista. Sin ciudad por defecto, la factura no se emite hasta elegir una.">
-              <select id="default-city" value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className={selectClasses()} {...fieldAria("default-city", undefined, true)}>
-                <option value="">Sin ciudad por defecto</option>
-                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
-              </select>
-            </Field>
-            <Field id="default-fiscal" label="Responsabilidad fiscal por defecto">
-              <select id="default-fiscal" value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className={selectClasses()}>
-                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
-              </select>
-            </Field>
-          </div>
-        </section>
+        {role === "admin" && (
+          <>
+            <EmissionSettings
+              documentTypes={siigoDocumentTypes}
+              sellers={siigoSellers}
+              documentTypeId={mapping.documentTypeId}
+              creditNoteDocumentTypeId={mapping.creditNoteDocumentTypeId}
+              sellerId={mapping.sellerId}
+              onDocumentTypeChange={handleDocumentTypeChange}
+              onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
+              onSellerChange={handleSellerChange}
+            />
+            <PaymentModeSetting
+              mode={mapping.invoicePaymentMode}
+              creditPaymentTypeId={mapping.creditPaymentTypeId}
+              paymentTypes={siigoPaymentTypes}
+              onChange={handlePaymentModeChange}
+              error={paymentModeError}
+            />
+            <DirectEmissionSetting enabled={mapping.directEmissionEnabled} server={directServer} onChange={handleDirectEmissionChange} />
+            <section className="rounded-md border border-grid-line bg-pure-white p-4">
+              <h2 className="text-base font-semibold text-slate-text">Cliente nuevo en Siigo: valores por defecto</h2>
+              <p className="mb-3 mt-1 text-xs text-muted">
+                Solo se usan si el cliente todavía no existe en Siigo. Recepción puede cambiarlos al facturar.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="default-city" label="Ciudad por defecto" help="Se preselecciona si la ciudad de Provet no está en la lista. Sin ciudad por defecto, la factura no se emite hasta elegir una.">
+                  <select id="default-city" value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className={selectClasses()} {...fieldAria("default-city", undefined, true)}>
+                    <option value="">Sin ciudad por defecto</option>
+                    {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+                  </select>
+                </Field>
+                <Field id="default-fiscal" label="Responsabilidad fiscal por defecto">
+                  <select id="default-fiscal" value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className={selectClasses()}>
+                    {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+                  </select>
+                </Field>
+              </div>
+            </section>
+          </>
+        )}
         <CatalogMapping
           rows={itemRows}
           siigoProducts={siigoProducts}
           onSelect={handleItemSelect}
           isRefreshing={isSyncing}
-          onSync={handleSyncCatalogs}
+          onSync={isMapper ? undefined : handleSyncCatalogs}
           loading={catalogAvailable === null}
           suggestions={suggestion?.applied}
           suggestionReview={suggestion?.review}
           onSuggest={handleSuggest}
           onDiscardSuggestions={handleDiscardSuggestions}
         />
-        <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} disabled={siigoPaymentTypes.length === 0} />
+        {role === "admin" && <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} disabled={siigoPaymentTypes.length === 0} />}
       </div>
       {toast && (
         <ToastRegion>

@@ -102,7 +102,7 @@ beforeEach(() => {
   verifySession.mockReset();
   verifySession.mockResolvedValue(PERSON);
   changeStaffPassword.mockReset();
-  changeStaffPassword.mockResolvedValue({ token: "new-token", admin: false, userId: ID, displayName: "Ana Pérez" });
+  changeStaffPassword.mockResolvedValue({ token: "new-token", admin: false, role: "employee", userId: ID, displayName: "Ana Pérez" });
   reserve.mockReset();
   reserve.mockResolvedValue({ allowed: true, reservation: RESERVATION });
   release.mockReset();

@@ -88,7 +88,7 @@ async function resolveActor(req: NextRequest): Promise<AuditActor> {
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     const session = token ? await verifySession(token) : null;
     if (!session) return ANONYMOUS;
-    return { role: session.admin ? "admin" : "employee", userId: sessionUserId(session) };
+    return { role: session.role, userId: sessionUserId(session) };
   } catch (err) {
     // T8 (8.6): started together with the route, so it shares the guard's
     // `staff_users` read; if that read failed the guard answered 503 and

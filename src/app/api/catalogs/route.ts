@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { catalogEtag, etagMatches } from "@/mappers/siigoCatalogSnapshot";
-import { requireSession } from "@/services/routeGuard";
+import { requireAnyRole } from "@/services/routeGuard";
 import { readCatalog, readCatalogVersion } from "@/services/siigoCatalogStore";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ const CACHE_CONTROL = "private, no-cache";
  * 200 body to be mistaken for "the catalog is empty".
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireSession(req);
+  const guard = await requireAnyRole(req);
   if (!guard.ok) return guard.response;
   try {
     const version = await readCatalogVersion();

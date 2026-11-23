@@ -9,11 +9,13 @@ import { EmissionModeBadge, EmissionModeStrip, modeBarClass, useEmissionModeTag 
 import { buttonClasses } from "@/components/ui/Button";
 import { SessionUserBadge } from "@/components/SessionUserBadge";
 import { readSessionLabel, type SessionLabel } from "@/mappers/sessionLabel";
+import { navHrefsFor, readRoleCookie, type RoleCookie } from "@/mappers/roleCookie";
 
 interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Credenciales y Catálogo se usan desde un computador o una tablet: el menú del celular no los dibuja. */
   adminOnly?: boolean;
 }
 
@@ -32,33 +34,29 @@ const linkClasses = (active: boolean) =>
 const menuLinkClasses = (active: boolean) =>
   `h-11 items-center gap-2.5 rounded-md px-3 text-[15px] font-semibold ${active ? "bg-info-bg text-clinical-blue" : "text-slate-text hover:bg-cool-grey"}`;
 
-/** Reads the client-readable vet_role cookie (UI display only — non-HttpOnly). */
-function readIsAdmin(): boolean {
-  if (typeof document === "undefined") return false;
-  return document.cookie.split("; ").some((c) => c === "vet_role=admin");
-}
 
 /**
  * Clinical-nav bar used by the dashboard and settings pages.
  * Highlights the active route (aria-current); server-confirmed emission mode + logout on the right,
  * and a strip under the bar when the mode is Pruebas / unconfirmed (Q-09).
- * Admin-only links (Credenciales, Catálogo) are hidden for non-admins
- * based on the vet_role cookie; proxy.ts enforces the real guard.
+ * Links by role (`navHrefsFor`, from the vet_role cookie): reception loses the admin ones and the «Mapeo» role
+ * sees only Catálogo, Mi perfil and Ayuda; proxy.ts enforces the real guard.
  */
 export function NavBar() {
   const pathname = usePathname();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [role, setRole] = useState<RoleCookie | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sessionLabel, setSessionLabel] = useState<SessionLabel | null>(null);
   const menuId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    setIsAdmin(readIsAdmin());
+    setRole(readRoleCookie(document.cookie));
     setSessionLabel(readSessionLabel(document.cookie));
   }, []);
   const modeTag = useEmissionModeTag();
-  const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const hrefs = navHrefsFor(role);
+  const items = NAV_ITEMS.filter((item) => hrefs.includes(item.href));
 
   // T16 (16.3): el menú se cierra al navegar.
   useEffect(() => setMenuOpen(false), [pathname]);
@@ -146,7 +144,7 @@ export function NavBar() {
                 );
               })}
             </nav>
-            {isAdmin && (
+            {(role === "admin" || role === "mapper") && (
               <p className="flex items-start gap-1.5 px-3 py-1.5 text-xs text-muted sm:hidden">
                 <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Credenciales y Catálogo se usan desde un computador o una tablet.

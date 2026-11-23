@@ -127,7 +127,7 @@ function expectNoEmail(): void {
 describe("loginAction — auth.login (task 3.9)", () => {
   it("T8 (8.7): a person's login records their staff_users id as actor_user_id", async () => {
     const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
-    authenticate.mockResolvedValue({ token: "t", admin: false, userId: id, displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, role: "employee", userId: id, displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Both writes after the answer: the event and last_login_at.
     expect(query).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("T8 (8.7): a failed last_login_at write is one log line, the login already answered", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false, userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4", displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, role: "employee", userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4", displayName: "Ana Pérez" });
     query.mockResolvedValueOnce({ rowCount: 1 }).mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     await runAfterTasks();
@@ -157,9 +157,15 @@ describe("loginAction — auth.login (task 3.9)", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and the person's last_login_at", async (admin, role) => {
+  it.each([["admin", "admin"], ["employee", "user"], ["mapper", "mapper"]] as const)("role %s → la cookie de rol dice %s (el mapper no es «user»)", async (role, value) => {
+    authenticate.mockResolvedValue({ token: "t", admin: role === "admin", role, userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4", displayName: "Ana Pérez" });
+    await submit();
+    expect(cookieSet).toHaveBeenCalledWith(expect.objectContaining({ name: "vet_role", value, httpOnly: false }));
+  });
+
+  it.each(["admin", "employee", "mapper"] as const)("role %s → after the answer, 1 auth.login with that role and the person's last_login_at", async (role) => {
     const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
-    authenticate.mockResolvedValue({ token: "t", admin, userId: id, displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: role === "admin", role, userId: id, displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Nothing is written before the response is sent.
     expect(query).not.toHaveBeenCalled();
@@ -178,7 +184,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("no auth.login when the session cookie cannot be set", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, role: "employee", displayName: "Ana Pérez" });
     cookieSet.mockImplementationOnce(() => { throw new Error("cookie"); });
     await expect((await loginAction())(VALUES)).rejects.toThrow("cookie");
     await runAfterTasks();
@@ -186,7 +192,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
   });
 
   it("keeps the order of the login: rate-limit reset, then cookies, then redirect", async () => {
-    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, role: "employee", displayName: "Ana Pérez" });
     await submit();
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
     expect(cookieSet).toHaveBeenCalledTimes(3);
@@ -290,7 +296,7 @@ describe("loginAction — the writer never changes the login (task 3.9)", () => 
 
   it.each(scenarios)("%s → every outcome answers the same", async (_label, breakWriter) => {
     const outcomes = async () => {
-      authenticate.mockResolvedValueOnce({ token: "t", admin: true, displayName: "Ana Pérez" });
+      authenticate.mockResolvedValueOnce({ token: "t", admin: true, role: "admin", displayName: "Ana Pérez" });
       const ok = await submit();
       authenticate.mockRejectedValueOnce(new AuthError("invalid_credentials"));
       const bad = await submit();
@@ -333,7 +339,7 @@ describe("loginAction — rate-limit reservation (task 8.5)", () => {
 
   it("storage down (fail-open, reservation null) → the login still works", async () => {
     reserve.mockResolvedValue({ allowed: true, reservation: null });
-    authenticate.mockResolvedValue({ token: "t", admin: false, displayName: "Ana Pérez" });
+    authenticate.mockResolvedValue({ token: "t", admin: false, role: "employee", displayName: "Ana Pérez" });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     expect(release).toHaveBeenCalledWith(null, "success");
   });
@@ -351,7 +357,7 @@ describe("UX11 · L-02 — volver a la pantalla donde estaba", () => {
   const withParams = async (params: { motivo?: string; volver?: string }) => {
     const action = findAction(await LoginPage({ searchParams: Promise.resolve(params) }));
     if (!action) throw new Error("LoginForm action not found");
-    authenticate.mockResolvedValue({ token: "tok", admin: true, userId: "u1", displayName: "Ana" });
+    authenticate.mockResolvedValue({ token: "tok", admin: true, role: "admin", userId: "u1", displayName: "Ana" });
     try {
       await action(VALUES);
       return null;

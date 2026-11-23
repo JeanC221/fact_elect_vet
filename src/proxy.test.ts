@@ -8,8 +8,10 @@ import { SRC, reachableFrom } from "@/test/importGraph";
 import { staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
+  MAPPER_SESSION,
   anonymousRequest,
   sessionRequest,
+  type FixtureSession,
 } from "@/test/sessionRequest";
 
 /**
@@ -31,6 +33,7 @@ import {
 
 const EMPLOYEE = { email: "recepcion@clinica.co", admin: false };
 const ADMIN = { email: "admin@clinica.co", admin: true };
+const MAPPER = MAPPER_SESSION;
 
 beforeAll(() => {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -43,7 +46,7 @@ beforeAll(() => {
 async function request(
   path: string,
   method: string,
-  session: { email: string; admin: boolean } | null,
+  session: FixtureSession | null,
 ): Promise<Response> {
   const req = session
     ? await sessionRequest(path, session, { method })
@@ -415,5 +418,39 @@ describe("proxy — T8 (8.8): forced password change", () => {
     const res = await proxy(anonymousRequest("/settings/password"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});
+
+describe("proxy — rol «mapper»: solo mapea ítems, el resto falla cerrado", () => {
+  it.each([
+    ["GET", "/api/catalog-mapping"], ["PUT", "/api/catalog-mapping"], ["GET", "/api/provet-catalog"], ["GET", "/api/catalogs"], ["GET", "/api/emission-mode"],
+  ])("%s %s pasa", async (method, path) => {
+    expect((await request(path, method, MAPPER)).status).toBe(200);
+  });
+
+  it.each([
+    ["POST", "/api/invoices"], ["GET", "/api/consultations"], ["GET", "/api/queue-state"], ["POST", "/api/queue-dismissals"],
+    ["POST", "/api/credit-notes"], ["GET", "/api/invoice-history"], ["GET", "/api/health"], ["PUT", "/api/emission-mode"],
+    ["POST", "/api/catalogs/sync"], ["GET", "/api/settings/users"], ["DELETE", "/api/catalog-mapping"], ["POST", "/api/catalog-mapping"],
+  ])("API %s %s ⇒ 403 con su propio mensaje", async (method, path) => {
+    const res = await request(path, method, MAPPER);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: { code: "forbidden", message: "Su cuenta solo permite mapear productos." } });
+  });
+
+  it.each(["/", "/settings", "/settings/credentials", "/settings/users", "/settings/tools"])("la página %s lo manda al catálogo", async (path) => {
+    const res = await request(path, "GET", MAPPER);
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/settings/mapping");
+  });
+
+  it.each(["/settings/mapping", "/settings/password", "/settings/profile", "/ayuda"])("la página %s pasa", async (path) => {
+    expect((await request(path, "GET", MAPPER)).status).toBe(200);
+  });
+
+  it("el empleado sigue igual: sin /settings/mapping, y lee el mapeo", async () => {
+    expect((await request("/settings/mapping", "GET", EMPLOYEE)).status).toBe(307);
+    expect((await request("/api/catalog-mapping", "GET", EMPLOYEE)).status).toBe(200);
+    expect((await request("/api/catalog-mapping", "PUT", EMPLOYEE)).status).toBe(403);
   });
 });
