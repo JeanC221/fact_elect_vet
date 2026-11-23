@@ -58,10 +58,11 @@ describe("PaymentModeSetting (P4/A2 T8)", () => {
     expect(paymentModeBlocksSave("credito", 7001, types)).toBe(false);
   });
 
-  it("confirmación en línea al cambiar de modo (sin modal)", () => {
-    const out = html({ initialPending: "credito" });
-    expect(out).toContain("Confirmar cambio");
-    expect(out).toContain("Cancelar");
+  it("UX10 · CA-03: sin «Confirmar cambio»; crédito avisa y la confirmación es «Guardar»", () => {
+    const out = html({ mode: "credito" });
+    expect(out).not.toContain("Confirmar cambio");
+    expect(out).toContain("Las facturas nuevas saldrán a crédito");
+    expect(html({ mode: "contado" })).not.toContain("Las facturas nuevas saldrán a crédito");
     expect(out).not.toContain('role="dialog"');
   });
 

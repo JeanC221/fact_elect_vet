@@ -1,9 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
 import { FieldError, selectClasses } from "@/components/ui/Field";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import type { SiigoPaymentType } from "@/schemas/siigo";
@@ -22,8 +20,6 @@ interface PaymentModeSettingProps {
   onChange: (patch: PaymentModePatch) => void;
   /** Spanish message of the last refused save (§2.3), shown next to the field. */
   error?: string | null;
-  /** Test seam: starts with this mode awaiting confirmation. */
-  initialPending?: InvoicePaymentMode | null;
 }
 
 /** Forms Siigo can take as credit: active and with `due_date: true` (the flag that makes `payments[].due_date` mandatory). */
@@ -53,15 +49,10 @@ const MODES: { value: InvoicePaymentMode; label: string }[] = [
   { value: "credito", label: "Crédito, con abono posterior en Siigo Nube" },
 ];
 
-export function PaymentModeSetting({ mode, creditPaymentTypeId, paymentTypes, onChange, error, initialPending = null }: PaymentModeSettingProps) {
-  const [pending, setPending] = useState<InvoicePaymentMode | null>(initialPending);
+export function PaymentModeSetting({ mode, creditPaymentTypeId, paymentTypes, onChange, error }: PaymentModeSettingProps) {
   const current = mode ?? "contado";
   const options = creditFormOptions(paymentTypes);
   const keepId = creditPaymentTypeId ?? null;
-  const confirm = () => {
-    if (pending) onChange({ invoicePaymentMode: pending, creditPaymentTypeId: keepId });
-    setPending(null);
-  };
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-4">
@@ -75,25 +66,17 @@ export function PaymentModeSetting({ mode, creditPaymentTypeId, paymentTypes, on
               name="invoice-payment-mode"
               value={m.value}
               checked={current === m.value}
-              onChange={() => setPending(m.value === current ? null : m.value)}
+              onChange={() => { if (m.value !== current) onChange({ invoicePaymentMode: m.value, creditPaymentTypeId: keepId }); }}
             />
             {m.label}
           </label>
         ))}
       </fieldset>
-      {pending && (
-        <Alert
-          tone="warn"
-          icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-          title={pending === "credito" ? "Las facturas nuevas saldrán a crédito" : "Las facturas nuevas saldrán de contado"}
-          actions={
-            <>
-              <Button variant="primary" size="sm" onClick={confirm}>Confirmar cambio</Button>
-              <Button variant="secondary" size="sm" onClick={() => setPending(null)}>Cancelar</Button>
-            </>
-          }
-        >
-          Aplica a todos los puestos cuando guarde. Los puestos con la página abierta deben recargarla.
+      {/* UX10 (CA-03): la radio queda marcada al elegirla; la confirmación es «Guardar» de la página. */}
+      <p className="text-xs text-muted">Aplica a todos los puestos cuando guarde. Los puestos con la página abierta deben recargarla.</p>
+      {current === "credito" && (
+        <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Las facturas nuevas saldrán a crédito">
+          Elija la forma de pago de crédito en Siigo y pulse Guardar.
         </Alert>
       )}
       {current === "credito" && (

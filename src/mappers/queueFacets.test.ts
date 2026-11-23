@@ -52,9 +52,10 @@ describe("rowStateFacets — mismo criterio que la columna Estado", () => {
       for (const s of ["ready", "unmapped", "siigoCheck", "creditNote", "open"] as StateFacet[]) expect(out.includes(`>${STATE_FACET_LABEL[s]}<`), `${row.id} ${s}`).toBe(mine.includes(s));
     }
   });
-  it("las dos familias del menú cubren los 7 estados, sin repetir", () => {
+  it("UX10 · C-03: el menú ofrece solo los 4 estados que ninguna vista cubre, sin repetir", () => {
     expect(STATE_FACET_GROUPS.map((g) => g.title)).toEqual(["Para facturar", "En curso"]);
-    expect(STATE_FACET_GROUPS.flatMap((g) => [...g.ids]).sort()).toEqual([...STATE_FACETS].sort());
+    expect(STATE_FACET_GROUPS.flatMap((g) => [...g.ids]).sort()).toEqual(["creditNote", "editing", "emitting", "siigoCheck"]);
+    expect(STATE_FACETS).toHaveLength(7);
   });
 });
 

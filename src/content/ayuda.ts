@@ -110,7 +110,7 @@ export const PANTALLAS: AyudaPantalla[] = [
   {
     id: "facturar",
     audiencia: "recepcion",
-    titulo: "Facturar consulta",
+    titulo: "Emitir factura",
     // Plan CF · CF7: el cajón cambió (opción B). Aprobado por Jean el 2026-11-22.
     estado: "aprobado",
     fiscal: true,
@@ -315,7 +315,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Elegir si las facturas salen de contado o a crédito, con recibo de abono en Siigo Nube.",
     pasos: [
       "En **Ajustes**, abra **Catálogo** y pulse **Sincronizar catálogos**.",
-      "En **Forma de pago de la factura**, elija **Crédito, con abono posterior en Siigo Nube** y pulse **Confirmar cambio**.",
+      "En **Forma de pago de la factura**, elija **Crédito, con abono posterior en Siigo Nube**.",
       "En **Forma de pago de crédito en Siigo**, elija «Clientes Nacionales» y pulse **Guardar**.",
       "Pida que recarguen la app en todos los computadores.",
       "Cada día, haga en Siigo Nube un recibo de abono por factura. Luego pulse **Recibo hecho** en el **Historial**.",

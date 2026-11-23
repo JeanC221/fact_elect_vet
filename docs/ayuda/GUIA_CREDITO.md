@@ -47,7 +47,7 @@ siempre.
 
 ### Activar (una sola vez, con el área que corresponde)
 1. **Ajustes → Catálogo**. Si el desplegable de forma de pago está vacío, pulse **Sincronizar catálogos** primero.
-2. En **Forma de pago de la factura**, elija **«Crédito, con abono posterior en Siigo Nube»** → **Confirmar cambio**.
+2. En **Forma de pago de la factura**, elija **«Crédito, con abono posterior en Siigo Nube»**.
 3. En **Forma de pago de crédito en Siigo**, elija **Clientes Nacionales** ⚑. No elija «Anticipo de clientes» ni
    «Clientes Extranjero».
 4. Pulse **Guardar**. Pida que **recarguen la app en todos los computadores** (o esperar 1 minuto): un computador sin
@@ -66,7 +66,7 @@ siempre.
 > cuándo). El control contable sigue siendo la cartera (paso 3).
 
 ### Volver atrás
-**Ajustes → Catálogo → Forma de pago de la factura → Contado → Confirmar cambio → Guardar.** Las facturas ya emitidas a
+**Ajustes → Catálogo → Forma de pago de la factura → Contado → Guardar.** Las facturas ya emitidas a
 crédito siguen sin poder anularse desde la app: cada devolución sigue la forma de pago de **su** factura, así que en
 **Notas crédito** conviven filas de contado (con **Emitir nota crédito**) y de crédito (con **Ya la hice en Siigo**).
 

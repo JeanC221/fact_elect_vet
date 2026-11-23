@@ -39,7 +39,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 ---
 
-## Facturar consulta (panel)
+## Emitir factura (panel)
 **Para qué sirve:** revisar los datos del cliente y enviar la factura. ⚑
 
 > **Aprobado por Jean el 2026-11-22** (Plan CF · CF8): reemplaza al texto anterior del panel rediseñado (opción B).
