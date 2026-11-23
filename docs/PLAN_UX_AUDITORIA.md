@@ -61,5 +61,5 @@
 | UX1b | ✅ 2026-11-23 |
 | UX9 | ✅ 2026-11-23 (solo concordancia; el vocabulario queda para UX7) |
 | UX2 | ✅ 2026-11-23 (`/code-review high` hecho; «Restablecer contraseña» sin renombrar, queda para UX7/UX8) |
-| UX3 | ✅ 2026-11-23 (`/code-review high` hecho; textos de `ayuda.ts` pendientes del «sí» de Jean antes del merge) |
+| UX3 | ✅ 2026-11-23, `90fb4ec` (`/code-review high` hecho; textos de `ayuda.ts` pendientes del «sí» de Jean antes del merge) |
 | UX4 … UX8, UX10, UX11 | ⏳ pendientes |
