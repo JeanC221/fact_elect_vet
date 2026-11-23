@@ -40,7 +40,7 @@ describe("DirectEmissionSetting (Plan D · D5b)", () => {
     expect(out).toMatch(/type="checkbox"[^>]*disabled/);
     expect(out).not.toMatch(/type="checkbox"[^>]*checked/);
     expect(out).toContain("No disponible en este servidor");
-    expect(out).toContain(`Pídale a quien administra el sistema que lo habilite. ${MEANWHILE}`);
+    expect(out).toContain(`Pídale a Administración que lo habilite. ${MEANWHILE}`);
     expect(out).toContain(HELP);
   });
 

@@ -197,7 +197,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (claim?.status === "unknown") {
-      push("unknown", "Resultado incierto del último intento. Verifique en Siigo Nube y avise a Administración (Ajustes → Herramientas → Emisiones bloqueadas).");
+      push("unknown", "Resultado sin confirmar del último intento. Verifique en Siigo Nube y avise a Administración (Ajustes → Herramientas → Emisiones bloqueadas).");
       continue;
     }
     if (claim?.status === "rejected") {

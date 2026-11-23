@@ -55,7 +55,7 @@ export function externalPairNotes(rows: readonly PairRow[]): Map<string, string>
   const notes = new Map<string, string>();
   for (const { names, ids } of groups.values()) {
     const [g, f, list] = [ids.length, names.length, fvList(names)];
-    const note = g >= 2 && g > f ? `${g} consultas y solo ${f} FV del mismo valor: ${list} · puede faltar facturar alguna` : `Mismo valor que ${list}`;
+    const note = g >= 2 && g > f ? `${g} consultas y solo ${f} facturas de Siigo del mismo valor: ${list} · puede faltar facturar alguna` : `Mismo valor que ${list}`;
     for (const id of ids) notes.set(id, note);
   }
   return notes;

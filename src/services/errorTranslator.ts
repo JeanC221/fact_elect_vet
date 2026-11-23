@@ -163,7 +163,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   invalid_total_payments: {
     message:
-      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise al área que corresponde; no hay nada que corregir en los pagos.",
+      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise a Administración; no hay nada que corregir en los pagos.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -224,7 +224,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     retryable: false,
   },
   invalid_payload: {
-    message: "El formato de los datos enviados no es válido. Contacte al área que corresponde si persiste.",
+    message: "El formato de los datos enviados no es válido. Contacte a Administración si persiste.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -408,7 +408,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   header_required: {
     // Siigo rejected the request for a missing required header (e.g. Partner-Id).
     message:
-      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise al área que corresponde; reintentar no lo soluciona.",
+      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise a Administración; reintentar no lo soluciona.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -424,7 +424,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   catalog_truncated: {
     // 10.18. Catalog paging hit the page cap; the sync is incomplete and is not saved.
     message:
-      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise al área que corresponde.",
+      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise a Administración.",
     severity: "error",
     quickAction: "none",
     retryable: false,

@@ -130,7 +130,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
       if (f.kind === "session") return <SessionExpiredAlert />;
       return (
         <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="No se pudo leer la fecha de inicio" actions={<Button size="sm" onClick={() => { setLoad({ status: "loading" }); void reload(); }}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Reintentar</Button>}>
-          {"message" in f ? f.message : null} Sin ella no se puede saber qué se factura aquí; avise al área que corresponde si sigue.
+          {"message" in f ? f.message : null} Sin ella no se puede saber qué se factura aquí; avise a Administración si sigue.
         </Alert>
       );
     }
@@ -146,7 +146,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
           ) : situation === "missing_test" ? (
             <Alert tone="info" icon={<Info className={ALERT_ICON} aria-hidden="true" />} title="Todavía no hay fecha de inicio">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, administración debe fijarla.</Alert>
           ) : (
-            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise al área que corresponde: debe fijarla en Ajustes.</Alert>
+            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise a Administración: debe fijarla en Ajustes.</Alert>
           )}
           <p className="flex flex-wrap items-center gap-1 text-muted">{WHAT_IT_DOES} <Lock className="h-3.5 w-3.5" aria-hidden="true" />Solo administración la cambia.</p>
         </>

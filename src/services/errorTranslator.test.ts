@@ -108,7 +108,7 @@ describe("translateSiigoError", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
     expect(r).toMatchObject({ severity: "error", quickAction: "none", retryable: false });
     expect(r.message).toContain("redondeo");
-    expect(r.message).toContain("área que corresponde");
+    expect(r.message).toContain("Administración");
   });
 
   it("maps parameter_required to error/edit_email/non-retryable", () => {

@@ -292,7 +292,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(fetchInvoicesByIdOneByOne).mockRejectedValue(new ProvetApiError("invalid_invoice_id", "El id de factura de Provet «X» no es numérico; no se consultó."));
       const res = await POST(post(body()));
       expect(res.status).toBe(409);
-      expect((await res.json()).error).toMatchObject({ code: "credit_note_invalid", message: expect.stringMatching(/^NC Provet #60: .*Revísela en Provet\.$/) });
+      expect((await res.json()).error).toMatchObject({ code: "credit_note_invalid", message: expect.stringMatching(/^Devolución #60: .*Revísela en Provet\.$/) });
       expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
     });
 
@@ -523,7 +523,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(409);
       const json = await res.json();
       expect(json.error.code).toBe(code);
-      expect(json.error.message).toMatch(/Anúlela en Siigo Nube con el área que corresponde/);
+      expect(json.error.message).toMatch(/Anúlela en Siigo Nube con Administración/);
       expect(submitCreditNote).not.toHaveBeenCalled();
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });

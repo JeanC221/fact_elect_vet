@@ -98,7 +98,7 @@ export function StalePendingPanel() {
         <PanelFailureAlert
           failure={failure}
           sessionText="Vuelva a entrar para buscar; no se emitió ni se desbloqueó nada."
-          forbiddenText="Si necesita revisar estos pendientes, pídaselo al área que corresponde."
+          forbiddenText="Si necesita revisar estos pendientes, pídaselo a Administración."
         />
       )}
 

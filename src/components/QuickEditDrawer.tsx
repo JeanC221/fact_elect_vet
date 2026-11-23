@@ -66,7 +66,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   if (detail === null) return null;
 
   const itemsTotal = sumQuickEditItems(detail.items);
-  const payError = (f.attempted || f.touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
+  const payError = (f.attempted || f.touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija el medio de pago" : undefined;
   // E-02: what keeps the button off and a form edit can fix, from the same blockers as `canSubmit` (one link per label).
   const reasons = (blockers ?? []).filter((b, i, all) => b.label && b.target && all.findIndex((o) => o.label === b.label) === i) as DrawerReason[];
   // D13 has no link of its own; with the footer summary gone (CF7), it still says why the button is off and opens «Pagado».

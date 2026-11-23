@@ -134,7 +134,7 @@ export default function CredentialsPage() {
       <div className="flex min-h-0 flex-1 flex-col sm:hidden">
         <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
           <DesktopOnlyNotice title="Credenciales se cambia desde un computador">
-            Aquí se configuran las claves de Siigo y si la app factura en <b>Pruebas</b> o en <b>Producción</b>. En una pantalla tan pequeña es fácil equivocarse, y el error afecta facturas reales. Ábrala en un computador o en una tablet.
+            Aquí se configuran las llaves de Siigo y si la app factura en <b>Pruebas</b> o en <b>Producción</b>. En una pantalla tan pequeña es fácil equivocarse, y el error afecta facturas reales. Ábrala en un computador o en una tablet.
           </DesktopOnlyNotice>
         </div>
       </div>

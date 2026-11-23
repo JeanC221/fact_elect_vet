@@ -85,7 +85,7 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials:
     "El correo o la contraseña son incorrectos. Verifique sus credenciales e intente nuevamente.",
   missing_credentials:
-    "Faltan credenciales de acceso. Contacte al área que corresponde.",
+    "Faltan credenciales de acceso. Contacte a Administración.",
   store_unavailable:
     "No se pudo verificar el acceso en este momento. Intente nuevamente en unos minutos.",
   rate_limited:

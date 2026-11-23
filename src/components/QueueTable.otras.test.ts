@@ -32,9 +32,9 @@ describe("QueueTable — vistas de «Otras» (compact)", () => {
     expect(m).not.toContain("Ya está en Siigo");
     expect((m.match(/aria-label="Ver /g) ?? []).length).toBe(3);
   });
-  it("conserva Factura, Cliente, Total y Creada", () => {
+  it("conserva N.º Provet, Cliente, Total y Creada", () => {
     const m = html([DESCARTADA], true);
-    for (const h of ["Factura", "Cliente", "Total", "Creada"]) expect(m).toContain(h);
+    for (const h of ["N.º Provet", "Cliente", "Total", "Creada"]) expect(m).toContain(h);
   });
 });
 

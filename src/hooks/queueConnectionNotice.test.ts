@@ -29,7 +29,7 @@ describe("classifyQueueFailure (Q-06, Q-07, M-01…M-03)", () => {
   it("429, por estado o por el texto de Provet", () => {
     for (const f of [{ status: 429 }, { status: 502, serverMessage: "Provet /consultation/ falló (HTTP 429)." }]) {
       const n = classifyQueueFailure({ ...base, ...f });
-      expect(n.message).toBe("Provet está recibiendo demasiadas consultas");
+      expect(n.message).toBe("Provet está recibiendo demasiadas solicitudes");
       expect(n.detail).toContain("1 minuto");
       expect(n.canRetryNow).toBeUndefined();
     }

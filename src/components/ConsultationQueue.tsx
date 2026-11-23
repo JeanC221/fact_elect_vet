@@ -162,7 +162,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       {direct && <span className="sr-only" aria-live="polite">{directAnnouncement(direct.state, direct.readings)}</span>}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Cola de facturas</h2>
+        <h2 className="text-base font-semibold text-slate-text">Ventas por facturar</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           {loadingEmpty ? (
             <>

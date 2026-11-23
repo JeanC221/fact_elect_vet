@@ -96,7 +96,7 @@ export async function submitEmission(
     const payload: SiigoInvoicePayload | undefined = ref
       ? buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, { ...settings, customer: (client) => buildCustomerRef(client, ref.email) }, target.detail ?? undefined, build)
       : buildInvoicePayloadFromQuickEdit([], [], [], target.consultationId, values, settings, target.detail ?? undefined, build);
-    if (!payload) return notSent("payload_not_built", "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise al área que corresponde.", "error", false);
+    if (!payload) return notSent("payload_not_built", "No se pudo preparar la factura con estos datos. No se envió nada. Cierre el panel, vuelva a abrir la consulta y reintente; si se repite, avise a Administración.", "error", false);
     const body = emissionBody(target, ref ? idOnlySnapshot(values, ref) : values, payload, opts.confirmedExternalMatches);
     const idempotencyKey = deps.newKey();
     const { response, server } = await retryWithBackoff(async () => {

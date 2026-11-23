@@ -102,7 +102,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
           <Alert tone="ok" icon={<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Cerró sesión" />
         )}
         <LoginForm action={loginAction} />
-        <p className="border-t border-grid-line pt-3 text-center text-xs text-muted">¿No puede entrar? Hable con el área que corresponde.</p>
+        <p className="border-t border-grid-line pt-3 text-center text-xs text-muted">¿No puede entrar? Hable con Administración.</p>
       </section>
     </main>
   );

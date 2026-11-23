@@ -79,7 +79,7 @@ export function DrawerAlerts(p: DrawerAlertsProps) {
         {errorMessage && !rejected && p.outcomeUnknown && (
           <Alert tone="warn" icon={WARN_ICON} title={splitFirstSentence(errorMessage).title}>
             {splitFirstSentence(errorMessage).rest}
-            <p className="mt-1.5"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise al área que corresponde.</p>
+            <p className="mt-1.5"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise a Administración.</p>
           </Alert>
         )}
         {errorMessage && !rejected && !p.outcomeUnknown && (

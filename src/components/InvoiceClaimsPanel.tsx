@@ -92,7 +92,7 @@ function LoadProblemAlert({ problem }: { problem: LoadProblem }) {
   if (problem.kind === "forbidden") {
     return (
       <Alert tone="info" icon={<Lock className={alertIcon} aria-hidden="true" />} title="Esta sección es solo para administración">
-        Si necesita desbloquear una consulta, pídaselo al área que corresponde.
+        Si necesita desbloquear una consulta, pídaselo a Administración.
       </Alert>
     );
   }
@@ -103,7 +103,7 @@ function LoadProblemAlert({ problem }: { problem: LoadProblem }) {
   );
 }
 
-const retryText = "Pulse «Actualizar» en un minuto; si sigue igual, avise al área que corresponde.";
+const retryText = "Pulse «Actualizar» en un minuto; si sigue igual, avise a Administración.";
 
 /**
  * Confirmación en línea de un desbloqueo (AD-04/AD-06): el resumen que hay que comparar con Siigo queda a la vista, el

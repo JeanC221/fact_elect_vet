@@ -25,7 +25,7 @@ export interface DianAnomaly {
 }
 
 const ANOMALY_TEXT: Record<AnomalyCode, string> = {
-  cap_exceeded: "La DIAN aceptó un crédito que supera el total de la factura. Revíselo con el área que corresponde.",
+  cap_exceeded: "La DIAN aceptó un crédito que supera el total de la factura. Revíselo con Administración.",
   cap_unproven: "La DIAN aceptó la nota crédito parcial pero no se pudo probar que cabe en el total de la factura: el bloqueo sigue abierto.",
   claim_unchanged: "La DIAN aceptó la nota crédito pero no había un bloqueo que cerrar (liberado o en otro estado). Verifique en Siigo Nube.",
 };

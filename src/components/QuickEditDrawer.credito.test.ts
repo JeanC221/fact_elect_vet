@@ -32,7 +32,7 @@ describe("QuickEditDrawer en modo crédito (A2 · T9)", () => {
     expect(out).toContain("Crédito");
     expect(out).toContain("Recibo pendiente");
     expect(out).toContain("Después de emitir, registre el abono en Siigo");
-    expect(out).not.toContain("Elija la forma de pago");
+    expect(out).not.toContain("Elija el medio de pago");
     expect(out).not.toMatch(/<select[^>]*id="qe-paymentMethod"/);
   });
 
@@ -42,7 +42,7 @@ describe("QuickEditDrawer en modo crédito (A2 · T9)", () => {
 
   it.each([undefined, "contado"] as const)("modo %s: igual que hoy (selector editable y botón apagado sin forma de pago)", (paymentMode) => {
     const out = render({ paymentMode });
-    expect(out).toContain("Elija la forma de pago");
+    expect(out).toContain("Elija el medio de pago");
     expect(out).not.toContain("Recibo pendiente");
     expect(emitDisabled(out)).toBe(true);
   });

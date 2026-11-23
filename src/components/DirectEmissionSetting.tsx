@@ -51,7 +51,7 @@ export function DirectEmissionSetting({ enabled, server, onChange, initialPendin
       <p id="direct-emission-help" className="text-[13px] text-muted">{HELP}</p>
       {server === "off" && (
         <Alert tone="info" title="No disponible en este servidor">
-          Pídale a quien administra el sistema que lo habilite. {MEANWHILE}
+          Pídale a Administración que lo habilite. {MEANWHILE}
         </Alert>
       )}
       {server === "unknown" && (

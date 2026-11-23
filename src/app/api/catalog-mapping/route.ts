@@ -227,7 +227,7 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
     );
     if (current.rowCount === 0) {
       return NextResponse.json(
-        { error: { code: "storage_unavailable", message: "No se encontró el registro de mapeo. Contacte soporte." } },
+        { error: { code: "storage_unavailable", message: "No se encontró el registro de mapeo. Avise a soporte técnico." } },
         { status: 503 },
       );
     }

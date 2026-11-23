@@ -57,7 +57,7 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
           <Alert tone="err" icon={WARN_ICON} title={unmappedTitle} detail={unmappedCodes} detailLabel="Detalle para administración">
             {isAdmin
               ? <>Mapee cada ítem y sincronice el catálogo en {catalogLink} antes de emitir.</>
-              : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise al área que corresponde para que lo configure; después vuelva a abrir esta consulta."}
+              : "Sin eso la factura saldría sin IVA o con un código desconocido. Avise a Administración para que lo configure; después vuelva a abrir esta consulta."}
           </Alert>
         </div>
       )}
@@ -66,7 +66,7 @@ export function DrawerDataAlerts(p: DrawerDataAlertsProps) {
         <Alert tone="warn" icon={WARN_ICON} title={isAdmin ? "Falta configurar Siigo" : "Falta una configuración de Siigo"}>
           {isAdmin
             ? <>Falta configurar {!documentTypeId && !sellerId ? "el tipo de documento y el vendedor" : !documentTypeId ? "el tipo de documento" : "el vendedor"} de Siigo en {catalogLink} antes de poder emitir.</>
-            : "Avise al área que corresponde; usted no puede arreglarlo desde aquí."}
+            : "Avise a Administración; usted no puede arreglarlo desde aquí."}
         </Alert>
         </div>
       )}

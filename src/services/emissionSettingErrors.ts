@@ -4,7 +4,7 @@ import type { TranslatedError } from "./errorTranslator";
 
 /** Fallback when the route's 503 arrives without text; the route's own message normally wins. */
 export const MISSING_EMISSION_SETTING_MESSAGE =
-  "Falta el comprobante o el vendedor en Ajustes. Avise al área que corresponde. No se envió nada a Siigo y la consulta no quedó bloqueada.";
+  "Falta el comprobante o el vendedor en Ajustes. Avise a Administración. No se envió nada a Siigo y la consulta no quedó bloqueada.";
 
 const FALLBACKS: Record<string, string> = {
   emission_setting_mismatch: EMISSION_SETTING_MISMATCH_MESSAGE,

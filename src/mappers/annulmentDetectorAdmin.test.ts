@@ -68,8 +68,8 @@ describe("NP6 — payment mode of each candidate (H8)", () => {
   });
 
   it.each([
-    ["credito", "Factura a crédito", "A crédito: anúlela en Siigo Nube con el área que corresponde."],
-    ["unknown", "Forma de pago sin confirmar", "Forma de pago sin confirmar: anúlela en Siigo Nube con el área que corresponde."],
+    ["credito", "Factura a crédito", "A crédito: anúlela en Siigo Nube con Administración."],
+    ["unknown", "Forma de pago sin confirmar", "Forma de pago sin confirmar: anúlela en Siigo Nube con Administración."],
   ] as const)("%s: approved badge and «anúlela en Siigo Nube», never «desde el historial» nor the «Anular» button", (mode, badge, line) => {
     const v = annulmentCandidateView({ invoicePaymentMode: mode });
     expect(v.badge).toBe(badge);

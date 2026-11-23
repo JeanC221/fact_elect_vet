@@ -14,7 +14,7 @@ export function opaqueError(label: string, err: unknown, status: number, code: s
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
-const PROVET_UNEXPECTED = "Error inesperado al consultar Provet. Reintente; si persiste, avise al área que corresponde.";
+const PROVET_UNEXPECTED = "Error inesperado al consultar Provet. Reintente; si persiste, avise a Administración.";
 
 /**
  * The message of a failed Provet read: the Spanish text this app wrote for a

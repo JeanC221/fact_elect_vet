@@ -165,7 +165,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // An unread, unfinished or numberless original, or an NC of an NC (Q7: manual, outside the app): refused before any claim.
     if (link.kind === "unresolved") return fail(409, "credit_note_invalid", link.message);
     if (link.kind === "credit_note") {
-      return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: revierte otra nota crédito. Ese caso se resuelve a mano, fuera de la app.`);
+      return fail(409, "credit_note_invalid", `Devolución #${provetCreditNoteId}: revierte otra nota crédito. Ese caso se resuelve a mano, fuera de la app.`);
     }
     documentKey = link.documentKey;
     const originalInvoice = link.original;
@@ -175,7 +175,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     invoiceTotalCents = originalInvoice.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
     // V8.4 — a link whose id is not numeric is the NC's own defect, not a Provet outage.
-    if (err instanceof ProvetApiError && err.code === "invalid_invoice_id") return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: ${err.message} Revísela en Provet.`);
+    if (err instanceof ProvetApiError && err.code === "invalid_invoice_id") return fail(409, "credit_note_invalid", `Devolución #${provetCreditNoteId}: ${err.message} Revísela en Provet.`);
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
     }

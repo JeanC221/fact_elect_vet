@@ -36,7 +36,7 @@ function suspicion(match: ConsultationQueueRow["externalMatch"]): string | null 
   if (match.kind === "one") return `Ya facturada en Siigo · ${match.name}`;
   if (match.kind === "many") {
     const [first, ...rest] = match.names;
-    return `Posible FV en Siigo${first ? ` · ${first}${rest.length ? ` (+${rest.length})` : ""}` : ""}`;
+    return `Posible factura en Siigo${first ? ` · ${first}${rest.length ? ` (+${rest.length})` : ""}` : ""}`;
   }
   return null;
 }
@@ -48,7 +48,7 @@ export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | nu
   if (state?.state === "FUERA_DE_CORTE") {
     return state.reason === "before_billing_start"
       ? { ...base, title: "Anterior al inicio de la app", lines: ["Se factura en Siigo Nube."] }
-      : { ...base, tone: "warn", title: "Sin fecha de finalización en Provet", lines: ["No se puede facturar aquí. Avise al área que corresponde."] };
+      : { ...base, tone: "warn", title: "Sin fecha de finalización en Provet", lines: ["No se puede facturar aquí. Avise a Administración."] };
   }
   if (state?.state === "DESCARTADA") {
     const who = state.message ?? "Descartada";

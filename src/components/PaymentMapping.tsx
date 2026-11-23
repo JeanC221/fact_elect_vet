@@ -19,7 +19,7 @@ interface PaymentMappingProps {
 }
 
 const COLUMNS = [
-  "Método de pago de la app",
+  "Medio de pago en Provet",
   "Tipo de pago en Siigo",
   "Categoría",
   "Estado",
@@ -27,7 +27,7 @@ const COLUMNS = [
 
 const CATEGORY_LABELS: Record<string, string> = {
   Cartera: "Cartera (venta)",
-  CarteraProveedor: "Cartera/Proveedor (venta y compra)",
+  CarteraProveedor: "Cartera/Proveedor (cuentas por cobrar y por pagar)",
 };
 
 interface PaymentPickerProps {
@@ -95,7 +95,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
   return (
     <section className="flex flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Métodos de pago</h2>
+        <h2 className="text-base font-semibold text-slate-text">Medios de pago</h2>
         <span className="text-[13px] text-muted">{mappedCount} de {rows.length} listos</span>
       </div>
       {disabled && (

@@ -16,4 +16,4 @@ export const syncedToastText = (count: number): string =>
 
 /** C-08: el infinitivo «mapear» va en singular; el pronombre concuerda con el número. */
 export const unmappedBadgeTitle = (n: number): string =>
-  `${n === 1 ? "1 ítem no tiene" : `${n} ítems no tienen`} producto en Siigo. Avise al área que corresponde para ${n === 1 ? "mapearlo" : "mapearlos"} antes de facturar.`;
+  `${n === 1 ? "1 ítem no tiene" : `${n} ítems no tienen`} producto en Siigo. Avise a Administración para ${n === 1 ? "mapearlo" : "mapearlos"} antes de facturar.`;

@@ -161,7 +161,7 @@ export function heartbeatNotice(heartbeat: HeartbeatWire, now: Date = new Date()
   if (now.getTime() - last.getTime() > HEARTBEAT_STALE_MS) {
     return {
       tone: "bad",
-      text: `La última revisión automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h). Debería correr cada hora. Mientras tanto, los bloqueos no se revisan solos: use «Revisar ahora en Siigo» y avise al área que corresponde. Para soporte: tarea programada «reconcile-claims».`,
+      text: `La última revisión automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h). Debería correr cada hora. Mientras tanto, los bloqueos no se revisan solos: use «Revisar ahora en Siigo» y avise a Administración. Para soporte: tarea programada «reconcile-claims».`,
     };
   }
   if (heartbeat.outcome === "failed") {

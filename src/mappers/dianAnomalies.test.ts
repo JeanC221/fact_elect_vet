@@ -40,7 +40,7 @@ describe("dianAnomalies", () => {
       ["nc-2", "claim_unchanged", 1, "hace 1 h"],
       ["nc-3", "cap_unproven", 1, "hace 1 h"],
     ]);
-    expect(list[0].text).toContain("el área que corresponde");
+    expect(list[0].text).toContain("Administración");
   });
 });
 

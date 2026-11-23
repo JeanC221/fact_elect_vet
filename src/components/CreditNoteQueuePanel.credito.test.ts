@@ -40,7 +40,7 @@ describe("CreditNoteQueuePanel: la fila según la forma de pago de su factura (N
     expect(m).not.toContain("Ir a FE-1-2191");
     expect(m).not.toContain("Anule la factura desde el historial");
     expect(m).toContain("Factura a crédito");
-    expect(m).toContain("A crédito: anúlela en Siigo Nube con el área que corresponde.");
+    expect(m).toContain("A crédito: anúlela en Siigo Nube con Administración.");
     expect(buttons(m, "Ya la hice en Siigo")).toHaveLength(1);
   });
 

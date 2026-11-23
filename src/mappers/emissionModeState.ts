@@ -146,7 +146,7 @@ export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> =
   loading: "Verificando si la app está en Producción o en Pruebas…",
   confirmed: null,
   cached_production:
-    "No se pudo confirmar el modo con el servidor. Se usa el último modo conocido: Producción, así que la factura será real y llegará a la DIAN. Si el servidor sigue sin responder, avise al área que corresponde.",
+    "No se pudo confirmar el modo con el servidor. Se usa el último modo conocido: Producción, así que la factura será real y llegará a la DIAN. Si el servidor sigue sin responder, avise a Administración.",
   cached_sandbox:
     "No se pudo confirmar si la app está en Producción o en Pruebas. El último modo conocido es Pruebas (las facturas no llegan a la DIAN) y el real podría ser Producción. Para no emitir una factura sin validez, la emisión queda bloqueada.",
   unconfirmed:
@@ -154,9 +154,9 @@ export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> =
   catalog_loading: "Cargando el catálogo de Siigo…",
   catalog_missing: CATALOG_MISSING_MESSAGE,
   catalog_unconfirmed:
-    "No se pudo leer el catálogo de Siigo del servidor. En Producción no se emite con la copia guardada en este equipo (puede ser de Pruebas). Reintente; si sigue igual, avise al área que corresponde.",
+    "No se pudo leer el catálogo de Siigo del servidor. En Producción no se emite con la copia guardada en este equipo (puede ser de Pruebas). Reintente; si sigue igual, avise a Administración.",
   catalog_local:
-    "Se usa la copia del catálogo de Siigo guardada en este equipo porque el servidor no tiene o no entregó uno. Puede estar desactualizada: avise al área que corresponde.",
+    "Se usa la copia del catálogo de Siigo guardada en este equipo porque el servidor no tiene o no entregó uno. Puede estar desactualizada: avise a Administración.",
 };
 
 /**

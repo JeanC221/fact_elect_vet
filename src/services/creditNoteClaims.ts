@@ -138,7 +138,7 @@ export function creditNoteClaimConflictMessage(claim: CreditNoteClaim | null, pr
     case "unknown":
       // Task 4.10 — Siigo returned the document without a DIAN `Accepted`: it exists.
       if (claim.siigoCreditNoteId && claim.lastError) return `${claim.lastError} No se emitió una segunda.`;
-      return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo resultado incierto. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones bloqueadas antes de reintentar.`;
+      return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo un resultado sin confirmar. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones bloqueadas antes de reintentar.`;
     default:
       return `La nota crédito de Provet #${provetCreditNoteId} ya se está emitiendo desde otro dispositivo. Espere a que termine.`;
   }

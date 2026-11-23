@@ -25,7 +25,7 @@ export interface QueueFailure {
   pollSeconds: number;
 }
 
-const FALLBACK_MESSAGE = "No se pudieron consultar las atenciones en Provet.";
+const FALLBACK_MESSAGE = "No se pudieron leer las ventas de Provet.";
 
 /** «10:41» en hora de Colombia. */
 export function formatListTime(at: number): string {
@@ -56,7 +56,7 @@ export function classifyQueueFailure(f: QueueFailure): QueueConnectionNotice {
       ...base,
       kind: "rate_limited",
       code: "queue_rate_limited",
-      message: "Provet está recibiendo demasiadas consultas",
+      message: "Provet está recibiendo demasiadas solicitudes",
       detail: join(listSentence(f), "Pidió esperar un momento. La lista se actualiza sola en 1 minuto. No hace falta hacer nada."),
       technical: f.serverMessage ?? undefined,
     };
@@ -77,7 +77,7 @@ export function classifyQueueFailure(f: QueueFailure): QueueConnectionNotice {
       code: "queue_server_down",
       kind: "server_down",
       message: "El servidor de facturación no responde",
-      detail: "No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise al área que corresponde.",
+      detail: "No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise a Administración.",
       severity: "error",
       quickAction: "none",
       retryable: true,

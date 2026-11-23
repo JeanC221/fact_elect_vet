@@ -13,7 +13,7 @@ import { formatSessionExpiry } from "@/mappers/sessionExpiry";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
-const ROLE_LABEL = { admin: "Administrador", employee: "Recepción" } as const;
+import { roleLabel } from "@//mappers/staffUsersView";
 
 export const metadata = { title: "Mi perfil" };
 
@@ -52,7 +52,7 @@ export default async function ProfilePage() {
               <dt className="text-muted">Correo</dt>
               <dd className="break-all text-slate-text">{payload.email}</dd>
               <dt className="text-muted">Rol</dt>
-              <dd className="text-slate-text">{payload.admin === true ? ROLE_LABEL.admin : ROLE_LABEL.employee}</dd>
+              <dd className="text-slate-text">{roleLabel(payload.admin === true ? "admin" : "employee")}</dd>
             </dl>
 
             <Alert tone="info" icon={<Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={`Su sesión vence ${formatSessionExpiry(payload.exp)}`}>
@@ -77,7 +77,7 @@ export default async function ProfilePage() {
               <Link href={PASSWORD_CHANGE_PATH} className="font-semibold text-clinical-blue underline">
                 Cambie su contraseña
               </Link>
-              : se cierran todas las demás. Si perdió un equipo, avise al área que corresponde.
+              : se cierran todas las demás. Si perdió un equipo, avise a Administración.
             </p>
           </div>
         </section>

@@ -176,7 +176,7 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     const items = [{ name: "Consulta", code: "P1", reason: "no_mapping" as const }];
     const rec = render(items);
     expect(rec).toContain("«Consulta» no tiene producto en Siigo");
-    expect(rec).toContain("Avise al área que corresponde");
+    expect(rec).toContain("Avise a Administración");
     expect(rec).toContain("Detalle para administración");
     expect(rec).not.toContain("Sin producto en Siigo</span>"); // CP3: the detail stays closed, the badge shows only once opened (DrawerPaymentParts.test)
     expect(rec).not.toContain("/settings/mapping");
@@ -304,7 +304,7 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
   it("E-10: an unknown outcome is the only thing to read; the button becomes «Cerrar el panel» and no retry is offered", () => {
     const out = render({ errorMessage: "No sabemos si la factura se creó. No la vuelva a emitir: la cola mostrará el resultado en unos segundos.", errorCode: "emission_response_lost", emissionBlocked: true });
     expect(out).toContain("No sabemos si la factura se creó");
-    expect(out).toContain("Si en 30 minutos sigue «Resultado sin confirmar», avise al área que corresponde");
+    expect(out).toContain("Si en 30 minutos sigue «Resultado sin confirmar», avise a Administración");
     expect(out).toContain("Cerrar el panel");
     expect(out).not.toContain("No enviada");
     expect(out).not.toContain("Emitir factura de");

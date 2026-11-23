@@ -15,11 +15,11 @@ describe("H-04 — «Esperando respuesta»", () => {
     expect(dianPendingNote(draft(20 * MIN, 4 * MIN), NOW)).toEqual({ tone: "muted", text: "Consultada hace 4 min · la app vuelve a preguntar sola" });
   });
   it("más de 1 h: avisa a administración (ámbar), aunque se haya consultado hace poco", () => {
-    expect(dianPendingNote(draft(2 * H, 50 * MIN), NOW)).toEqual({ tone: "warn", text: "Más de 1 h sin respuesta · avise al área que corresponde" });
+    expect(dianPendingNote(draft(2 * H, 50 * MIN), NOW)).toEqual({ tone: "warn", text: "Más de 1 h sin respuesta · avise a Administración" });
     expect(dianPendingNote(draft(H, 1 * MIN), NOW)?.tone).toBe("muted"); // exactamente 1 h todavía no es «más de»
   });
   it("72 h o más: la app dejó de preguntar y dice qué hacer", () => {
-    expect(dianPendingNote(draft(72 * H, 26 * H), NOW)).toEqual({ tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con el área que corresponde." });
+    expect(dianPendingNote(draft(72 * H, 26 * H), NOW)).toEqual({ tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con Administración." });
     expect(dianPendingNote(draft(72 * H - MIN, 26 * H), NOW)?.text).toContain("Más de 1 h");
   });
   it("sin envío pedido la app NO pregunta sola: no lo promete, queda la nota de antes", () => {
