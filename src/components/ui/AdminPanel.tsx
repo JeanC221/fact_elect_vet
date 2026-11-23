@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Lock, OctagonX } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { buttonClasses } from "@/components/ui/Button";
+import { SESSION_CLOSED_TEXT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
 
 /**
  * T14 14.18 — piezas comunes de los paneles de administración de Ajustes (AD-01…AD-11): la tarjeta de 760 px con
@@ -17,6 +18,8 @@ export const ADMIN_COLUMN_WIDE = "w-full max-w-[1040px]";
 
 interface PanelCardProps {
   title: string;
+  /** U-03: la página ya tiene un h1 igual; el título queda solo para lectores de pantalla. */
+  hideTitle?: boolean;
   /** Insignia junto al título (p. ej. «2 bloqueadas»). */
   badge?: ReactNode;
   /** Texto gris a la derecha del título (p. ej. «Consultado a las 10:41»). */
@@ -28,11 +31,11 @@ interface PanelCardProps {
   children: ReactNode;
 }
 
-export function PanelCard({ title, badge, meta, actions, wide = false, children }: PanelCardProps) {
+export function PanelCard({ title, hideTitle = false, badge, meta, actions, wide = false, children }: PanelCardProps) {
   return (
     <section className={`${wide ? ADMIN_COLUMN_WIDE : ADMIN_COLUMN} rounded-md border border-grid-line bg-pure-white`}>
       <div className="flex flex-wrap items-center gap-2.5 border-b border-grid-line px-3.5 py-2.5">
-        <h2 className="text-[15px] font-semibold text-slate-text">{title}</h2>
+        <h2 className={hideTitle ? "sr-only" : "text-[15px] font-semibold text-slate-text"}>{title}</h2>
         {badge}
         <span className="flex-1" />
         {meta && <span className="text-xs text-muted">{meta}</span>}
@@ -123,14 +126,14 @@ export function SessionExpiredAlert({ children }: { children?: ReactNode }) {
     <Alert
       tone="warn"
       icon={<Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-      title="Su sesión venció"
+      title={SESSION_CLOSED_TITLE}
       actions={
         <Link href="/login" className={buttonClasses({ variant: "primary", size: "sm" })}>
           Iniciar sesión
         </Link>
       }
     >
-      {children ?? "Por seguridad, la sesión dura 8 horas. Vuelva a entrar para ver este panel; no se perdió nada."}
+      {children ?? `${SESSION_CLOSED_TEXT} No se perdió nada.`}
     </Alert>
   );
 }

@@ -1,4 +1,4 @@
-import type { ConsultationQueueRow } from "./consultationQueue";
+import { formatCOP, type ConsultationQueueRow } from "./consultationQueue";
 import { isExternallyInvoiced } from "./externalMatchView";
 import { isZeroTotalClosed } from "./queueZeroTotal";
 
@@ -36,7 +36,7 @@ function suspicion(match: ConsultationQueueRow["externalMatch"]): string | null 
   if (match.kind === "one") return `Ya facturada en Siigo · ${match.name}`;
   if (match.kind === "many") {
     const [first, ...rest] = match.names;
-    return `Posible FV en Siigo${first ? ` · ${first}${rest.length ? ` (+${rest.length})` : ""}` : ""}`;
+    return `Posible factura en Siigo${first ? ` · ${first}${rest.length ? ` (+${rest.length})` : ""}` : ""}`;
   }
   return null;
 }
@@ -48,7 +48,7 @@ export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | nu
   if (state?.state === "FUERA_DE_CORTE") {
     return state.reason === "before_billing_start"
       ? { ...base, title: "Anterior al inicio de la app", lines: ["Se factura en Siigo Nube."] }
-      : { ...base, tone: "warn", title: "Sin fecha de finalización en Provet", lines: ["No se puede facturar aquí. Avise al área que corresponde."] };
+      : { ...base, tone: "warn", title: "Sin fecha de finalización en Provet", lines: ["No se puede facturar aquí. Avise a Administración."] };
   }
   if (state?.state === "DESCARTADA") {
     const who = state.message ?? "Descartada";
@@ -62,7 +62,7 @@ export function queueReasonView(row: ConsultationQueueRow): QueueReasonView | nu
     const one = row.externalMatch?.kind === "one" ? row.externalMatch.name : "";
     return { ...base, tone: "ok", reference: one || null, title: `Ya facturada en Siigo · ${one}`, lines: ["Hecha en Siigo Nube · no la emita aquí."] };
   }
-  if (isZeroTotalClosed(row)) return { ...base, title: row.total === 0 ? "Sin cobro · total $ 0" : "Sin cobro", lines: row.total === 0 ? ["No hay nada que facturar."] : ["Solo trae ítems que no se facturan (Control y corte de puntos).", `La cabecera de Provet dice $ ${row.total.toFixed(2)}: revise la factura en Provet.`] };
+  if (isZeroTotalClosed(row)) return { ...base, title: row.total === 0 ? "Sin cobro · total $ 0" : "Sin cobro", lines: row.total === 0 ? ["No hay nada que facturar."] : ["Solo trae ítems que no se facturan (Control y corte de puntos).", `La cabecera de Provet dice ${formatCOP(row.total)}: revise la factura en Provet.`] };
   if (row.provetStatus === "pending") return { ...base, tone: "warn", title: "Borrador en Provet", lines: ["Finalícela en Provet para facturar. Aún no tiene número de factura."] };
   return null;
 }

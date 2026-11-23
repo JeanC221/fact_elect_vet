@@ -2,6 +2,7 @@ import { CheckCircle2, Info, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { QueueFilter } from "@/mappers/queueFilters";
+import { SEARCH_EMPTY_HINT } from "@/mappers/uxMovil";
 
 /** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
 export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, connectionIssue, onClearSearch }: { connectionIssue?: boolean; filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
@@ -12,7 +13,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
         title={`Sin resultados para «${search.trim()}»`}
         action={<Button variant="secondary" size="sm" onClick={onClearSearch}>Borrar búsqueda</Button>}
       >
-        Revise el nombre o el número de consulta, o borre la búsqueda.
+        {SEARCH_EMPTY_HINT}
       </EmptyState>
     );
   }
@@ -39,7 +40,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
               : "Todo lo finalizado en Provet ya está facturado."}
             {waiting > 0 && ` Hay ${waiting} ${waiting === 1 ? "consulta sin finalizar" : "consultas sin finalizar"} en Provet.`}
           </span>
-          <span>Si esperaba ver consultas, avise al área que corresponde.</span>
+          <span>Si esperaba ver consultas, avise a Administración.</span>
           <span className="text-xs">{auto}</span>
         </span>
       </EmptyState>
@@ -108,7 +109,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
   return (
     <EmptyState icon={<Info />} title="No hay consultas">
       <span className="flex flex-col gap-1">
-        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise al área que corresponde.</span>
+        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise a Administración.</span>
         <span className="text-xs">{auto}</span>
       </span>
     </EmptyState>

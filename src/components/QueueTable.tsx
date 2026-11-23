@@ -83,7 +83,7 @@ export function QueueTable({ rows, compact, sort, onSort, showPayment, pairNotes
       </colgroup>
       <thead className={THEAD_CLASS}>
         <tr className={THEAD_ROW_CLASS}>
-          <SortableHeader label="Factura" column="id" sort={sort} onSort={onSort} className={`${TH} ${W.id}`} />
+          <SortableHeader label="N.º Provet" column="id" sort={sort} onSort={onSort} className={`${TH} ${W.id}`} />
           <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
           <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={onSort} align="center" className={`${TH} ${XL_ONLY} text-center`} />
           <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />

@@ -13,6 +13,7 @@ import { UserPasswordDialog } from "@/components/UserPasswordDialog";
 import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UsersTable } from "@/components/UsersTable";
 import { useStaffUsers } from "@/hooks/useStaffUsers";
+import { confirmFor, type ConfirmedAction } from "@/mappers/staffUserConfirm";
 import { hiddenCount, rosterSummary, visibleUsers, type RowAction, type StaffUserRow } from "@/mappers/staffUsersView";
 
 /**
@@ -23,26 +24,28 @@ import { hiddenCount, rosterSummary, visibleUsers, type RowAction, type StaffUse
 export function UsersPanel({ selfId }: { selfId: string }) {
   const s = useStaffUsers();
   const [creating, setCreating] = useState(false);
-  const [confirming, setConfirming] = useState<StaffUserRow | null>(null);
-  const [deactivating, setDeactivating] = useState(false);
+  // UX2 (U-01): «Desactivar», «Restablecer contraseña» and «Cerrar sesiones» cut someone off: each asks first.
+  const [confirming, setConfirming] = useState<{ action: ConfirmedAction; user: StaffUserRow } | null>(null);
+  const [acting, setActing] = useState(false);
   const [renaming, setRenaming] = useState<StaffUserRow | null>(null);
   const [choosing, setChoosing] = useState<StaffUserRow | null>(null);
   const [hideInactive, setHideInactive] = useState(true);
 
-  async function deactivate(user: StaffUserRow) {
-    setDeactivating(true);
-    await s.act(user, "deactivate");
-    setDeactivating(false);
+  async function confirmed({ action, user }: { action: ConfirmedAction; user: StaffUserRow }) {
+    setActing(true);
+    await s.act(user, action);
+    setActing(false);
     setConfirming(null);
   }
 
   function onAction(action: RowAction["id"], user: StaffUserRow) {
-    if (action === "deactivate") setConfirming(user);
+    if (action === "deactivate" || action === "reset" || action === "revoke") setConfirming({ action, user });
     else if (action === "rename") setRenaming(user);
     else if (action === "setPassword") setChoosing(user);
     else void s.act(user, action);
   }
 
+  const copy = confirming ? confirmFor(confirming.action, confirming.user, selfId) : null;
   const f = s.failure;
   const hidden = s.users ? hiddenCount(s.users) : 0;
   const hiding = hideInactive && hidden > 0;
@@ -51,6 +54,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
     <PanelCard
       wide
       title="Usuarios"
+      hideTitle
       meta={shown ? rosterSummary(shown, hiding) : undefined}
       actions={
         <>
@@ -97,13 +101,13 @@ export function UsersPanel({ selfId }: { selfId: string }) {
       <UserPasswordDialog user={choosing} onClose={() => setChoosing(null)} onSubmit={s.setPassword} />
       <UserCreateDrawer open={creating} onClose={() => setCreating(false)} onSubmit={s.create} />
       <ConfirmDialog
-        open={confirming !== null}
-        title={`¿Desactivar a ${confirming?.displayName ?? ""}?`}
-        consequence="No podrá entrar y se cierran sus sesiones abiertas. Sus facturas y la auditoría se conservan. Puede reactivarla cuando quiera."
-        confirmLabel="Desactivar"
-        busyLabel="Desactivando…"
-        busy={deactivating}
-        onConfirm={() => confirming && void deactivate(confirming)}
+        open={copy !== null}
+        title={copy?.title}
+        consequence={copy?.consequence}
+        confirmLabel={copy?.confirmLabel ?? ""}
+        busyLabel={copy?.busyLabel}
+        busy={acting}
+        onConfirm={() => confirming && void confirmed(confirming)}
         onCancel={() => setConfirming(null)}
       />
       {s.temp && <TemporaryPasswordDialog name={s.temp.name} password={s.temp.password} onClose={s.clearTemp} />}

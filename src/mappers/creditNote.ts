@@ -59,7 +59,7 @@ export function buildAnnulmentObservations(reason: AnnulmentReason): string {
 /** Thrown when the account's Siigo credit-note (NC) document type has not been configured in Ajustes → Mapeo. */
 export class MissingCreditNoteSettingError extends Error {
   constructor() {
-    super("Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de anular.");
+    super("Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Vaya a Ajustes → Catálogo y sincronice/seleccione el valor antes de anular.");
     this.name = "MissingCreditNoteSettingError";
   }
 }

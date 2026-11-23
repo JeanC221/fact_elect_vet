@@ -30,7 +30,7 @@ describe("PanelCard / SessionExpiredAlert (AD-01, AD-02)", () => {
   it("sesión vencida: aviso con role=alert y enlace «Iniciar sesión» a /login", () => {
     const m = renderToStaticMarkup(createElement(SessionExpiredAlert));
     expect(m).toContain('role="alert"');
-    expect(m).toContain("Su sesión venció");
+    expect(m).toContain("Su sesión se cerró");
     expect(m).toContain('href="/login"');
     expect(m).toContain("Iniciar sesión");
   });

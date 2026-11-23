@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { historyRepairNeedsReview } from "@/mappers/historyRepairOutcome";
-import { documentRefText } from "@/mappers/documentNumberView";
+import { documentRefText, documentRefTitle } from "@/mappers/documentNumberView";
 
 /**
  * Pure layer behind the admin "Emisiones bloqueadas" panel.
@@ -161,7 +161,7 @@ export function heartbeatNotice(heartbeat: HeartbeatWire, now: Date = new Date()
   if (now.getTime() - last.getTime() > HEARTBEAT_STALE_MS) {
     return {
       tone: "bad",
-      text: `La última revisión automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h). Debería correr cada hora. Mientras tanto, los bloqueos no se revisan solos: use «Revisar ahora en Siigo» y avise al área que corresponde. Para soporte: tarea programada «reconcile-claims».`,
+      text: `La última revisión automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h). Debería correr cada hora. Mientras tanto, los bloqueos no se revisan solos: use «Revisar ahora en Siigo» y avise a Administración. Para soporte: tarea programada «reconcile-claims».`,
     };
   }
   if (heartbeat.outcome === "failed") {
@@ -359,8 +359,8 @@ export function interpretReleaseResponse(
       kind: "released",
       consultationId,
       message: restored
-        ? `La anulación de la consulta ${consultationId} no llegó a Siigo: la consulta sigue facturada. Puede anularla de nuevo.`
-        : `Consulta ${consultationId} desbloqueada. Ya puede facturarse de nuevo.`,
+        ? `La anulación de la ${documentRefText(consultationId)} no llegó a Siigo: sigue facturada. Puede anularla de nuevo.`
+        : `${documentRefTitle(consultationId)} desbloqueada. Ya puede facturarse de nuevo.`,
     };
   }
   if (status === 409) {
@@ -449,7 +449,7 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
     label: "Nota crédito anulada",
     tone: "neutral",
     releasable: false,
-    hint: "Reservado; ningún flujo lo produce hoy.",
+    hint: "",
   },
 };
 

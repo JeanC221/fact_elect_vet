@@ -62,7 +62,7 @@ function Inner({ user, onClose, onSubmit }: Props & { user: StaffUserRow }) {
         onSubmit={(e) => { e.preventDefault(); void save(); }}
         className="flex w-[520px] max-w-full flex-col rounded-md bg-pure-white shadow-[0_20px_48px_rgba(15,23,42,0.28)]"
       >
-        <h2 id={titleId} className="px-5 pt-4 text-lg font-semibold text-slate-text">Elegir contraseña de {user.displayName}</h2>
+        <h2 id={titleId} className="px-5 pt-4 text-lg font-semibold text-slate-text">Escribir la contraseña de {user.displayName}</h2>
         <div className="flex flex-col gap-1.5 px-5 py-3 text-sm text-slate-text">
           <label htmlFor={passId} className="text-[13px] font-semibold">Contraseña nueva</label>
           <input id={passId} type={type} value={password} autoComplete="new-password" disabled={busy} onChange={(e) => setPassword(e.target.value)} className={INPUT} />

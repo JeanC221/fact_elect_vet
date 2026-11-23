@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { isNavigationInterrupt } from "@/mappers/serverActionFailure";
 import { AlertTriangle, Clock, Eye, EyeOff, Loader2, LogIn, OctagonAlert, WifiOff } from "lucide-react";
-import { authErrorToSpanish, loginFormSchema, type LoginFormValues } from "@/mappers/auth";
+import { loginFormSchema, type LoginFormValues } from "@/mappers/auth";
 import { Alert, type AlertTone } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
@@ -47,16 +47,14 @@ function noticeFor(res: LoginActionResult & { error: string }): Notice {
       icon: "clock",
       title: "Entrada en pausa por seguridad",
       text: res.error,
-      hint: "Si no recuerda la contraseña, pídale al área que corresponde una temporal en vez de seguir probando.",
+      hint: "Si no recuerda la contraseña, pídale a Administración una temporal en vez de seguir probando.",
     };
   }
-  const wrongCredentials = res.error === authErrorToSpanish("invalid_credentials");
   return {
     tone: "err",
     icon: "stop",
     title: "No pudo entrar",
     text: res.error,
-    hint: wrongCredentials ? "¿Olvidó la contraseña? Pídale al área que corresponde una contraseña temporal." : undefined,
   };
 }
 

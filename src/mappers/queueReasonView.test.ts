@@ -18,7 +18,7 @@ describe("queueReasonView", () => {
     const v = queueReasonView(mk({ state: "DESCARTADA", message: "Descartada por Laura Gómez", since: "2026-11-20T15:42:00Z", externalMatch: { kind: "many", names: ["FV-3-20841"] } }));
     expect(v?.title).toBe("Descartada · «Ya está en Siigo»");
     expect(v?.lines).toContain("Descartada por Laura Gómez · 20/11 · 10:42");
-    expect(v?.lines).toContain("Sospecha de la app: Posible FV en Siigo · FV-3-20841");
+    expect(v?.lines).toContain("Sospecha de la app: Posible factura en Siigo · FV-3-20841");
     expect(v?.finalizedLabel).toBe("19/11 · 17:48");
     expect(v?.restorable).toBe(true);
   });

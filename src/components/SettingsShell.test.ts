@@ -53,10 +53,19 @@ describe("SettingsShell", () => {
     }
   });
 
-  it("/settings/password is rendered bare: no NavBar, no menu, no extra <main> (H-4)", () => {
-    for (const session of [{ role: "admin", mcp: true }, { role: "employee", mcp: true }, { role: "admin", mcp: false }]) {
+  it("/settings/password con sesión temporal (mcp) se ve sin marco: sin NavBar, sin menú, sin <main> extra (H-4)", () => {
+    for (const session of [{ role: "admin", mcp: true }, { role: "employee", mcp: true }]) {
       const html = render("/settings/password", session);
       expect(html).toBe("<p>CONTENIDO</p>");
+    }
+  });
+
+  it("UX11 · P-01: el cambio voluntario de contraseña (sin mcp) lleva el marco de Ajustes", () => {
+    for (const role of ["admin", "employee"]) {
+      const html = render("/settings/password", { role, mcp: false });
+      expect(count(html, "NAVBAR")).toBe(1);
+      expect(count(html, 'aria-label="Ajustes"')).toBe(1);
+      expect(html).toContain("CONTENIDO");
     }
   });
 

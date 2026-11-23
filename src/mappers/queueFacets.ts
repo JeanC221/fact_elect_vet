@@ -22,8 +22,9 @@ export const STATE_FACET_TONE: Record<StateFacet, "ok" | "warn" | "err" | "info"
   ready: "ok", unmapped: "warn", siigoCheck: "warn", creditNote: "err", open: "warn", editing: "warn", emitting: "info",
 };
 export const STATE_FACET_GROUPS: ReadonlyArray<{ title: string; ids: readonly StateFacet[] }> = [
-  { title: "Para facturar", ids: ["ready", "unmapped", "siigoCheck", "creditNote"] },
-  { title: "En curso", ids: ["open", "editing", "emitting"] },
+  // UX10 (C-03): Lista, Falta mapear y Sin finalizar ya son vistas; aquí quedan solo los estados que ninguna vista cubre.
+  { title: "Para facturar", ids: ["siigoCheck", "creditNote"] },
+  { title: "En curso", ids: ["editing", "emitting"] },
 ];
 export const KIND_FACET_LABEL: Record<KindFacet, string> = { consulta: "Consulta", venta: "Venta de mostrador" };
 

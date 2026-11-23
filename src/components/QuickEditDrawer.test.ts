@@ -166,22 +166,22 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(submitDisabled(out)).toBe(true);
   });
 
-  it("the unmapped product is listed in «Para emitir falta», not only in the alert", () => {
+  it("the unmapped product is told once (the alert), not repeated in «Para emitir falta»", () => {
     const out = render([{ name: "Consulta", code: "P1", reason: "no_mapping" }]);
-    const reasons = out.slice(out.indexOf('data-testid="missing-reasons"'));
-    expect(reasons).toContain("producto en Siigo de «Consulta»");
+    expect(out).not.toContain("producto en Siigo de «Consulta»");
+    expect(submitDisabled(out)).toBe(true);
   });
 
   it("E-04: reception is told to ask administration (no link to a screen it cannot open); admin keeps the text and the link", () => {
     const items = [{ name: "Consulta", code: "P1", reason: "no_mapping" as const }];
     const rec = render(items);
     expect(rec).toContain("«Consulta» no tiene producto en Siigo");
-    expect(rec).toContain("Avise al área que corresponde");
+    expect(rec).toContain("Avise a Administración");
     expect(rec).toContain("Detalle para administración");
     expect(rec).not.toContain("Sin producto en Siigo</span>"); // CP3: the detail stays closed, the badge shows only once opened (DrawerPaymentParts.test)
     expect(rec).not.toContain("/settings/mapping");
     const adm = render(items, true);
-    expect(adm).toContain("Ajustes → Mapeo de Catálogo");
+    expect(adm).toContain("Ajustes → Catálogo");
     expect(adm).toContain('href="/settings/mapping"');
   });
 
@@ -193,7 +193,7 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(out).toMatch(/aria-expanded="false"[^>]*>\s*<b>/);
     expect(out).not.toContain("<table");
     expect(submitDisabled(out)).toBe(true);
-    expect(out).toContain("producto en Siigo de 20 ítems");
+    expect(out).not.toContain("producto en Siigo de 20 ítems"); // not repeated in «Para emitir falta»
   });
 
   it("with every line mapped, no notice and the button stays enabled", () => {
@@ -213,13 +213,13 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
 
   it("V2.5: el título lleva el número de la factura de Provet, no «consulta #»", () => {
     const out = render({ ...ready, id: "11260004512" });
-    expect(out).toContain("Facturar factura 11260004512");
+    expect(out).toContain("Emitir factura · Provet 11260004512");
     expect(out).not.toContain("consulta #11260004512");
   });
   // CF7 (decisions 7, 9): one price («Total factura»), no amount on the button, no «Total · Pagado · Cuadra» summary, no «Esc cierra».
   it("E-01: title says who is billed; one price, the button and the mode", () => {
     const out = render(ready);
-    expect(out).toContain("Facturar consulta #C1");
+    expect(out).toContain("Emitir factura · consulta #C1");
     expect(out).toContain("María José Pérez Gómez · Firulais");
     expect(out).toMatch(/Total factura<\/span><span[^>]*>\$ 85\.000</);
     expect(out).not.toContain("Pagado $ 85.000");
@@ -304,7 +304,7 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
   it("E-10: an unknown outcome is the only thing to read; the button becomes «Cerrar el panel» and no retry is offered", () => {
     const out = render({ errorMessage: "No sabemos si la factura se creó. No la vuelva a emitir: la cola mostrará el resultado en unos segundos.", errorCode: "emission_response_lost", emissionBlocked: true });
     expect(out).toContain("No sabemos si la factura se creó");
-    expect(out).toContain("Si en 30 minutos sigue «Resultado sin confirmar», avise al área que corresponde");
+    expect(out).toContain("Si en 30 minutos sigue «Resultado sin confirmar», avise a Administración");
     expect(out).toContain("Cerrar el panel");
     expect(out).not.toContain("No enviada");
     expect(out).not.toContain("Emitir factura de");
@@ -313,7 +313,8 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
 
   it("E-07: emitting shows progress in the footer (retry n of m), no blur layer, form kept visible", () => {
     const out = render({ isSubmitting: true, retryAttempt: 2, maxRetries: 5 });
-    expect(out).toContain("Emitiendo la factura a la DIAN…");
+    expect(out).toMatch(/Enviando la factura a Siigo( y la DIAN)?…/);
+    expect(out).not.toContain("Emitiendo la factura a la DIAN");
     expect(out).toContain("Siigo está ocupado. Reintentando: intento 2 de 5.");
     expect(out).toContain("No cierre el panel ni recargue.");
     expect(out).not.toContain("backdrop-blur");

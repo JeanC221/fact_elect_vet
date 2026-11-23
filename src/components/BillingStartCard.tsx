@@ -3,23 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronRight, Info, Lock, OctagonX, RefreshCw } from "lucide-react";
 import { credentialsConfigSchema } from "@/mappers/credentials";
-import {
-  billingStartSaveFailure,
-  billingStartSituation,
-  formatBillingStart,
-  inputToIso,
-  nowInputValue,
-  parseBillingStartResponse,
-  toInputValue,
-  type BillingStartView,
-  type SaveFailure,
-} from "@/mappers/billingStartView";
+import { billingStartSaveFailure, billingStartSituation, formatBillingStart, inputToIso, nowInputValue, parseBillingStartResponse, toInputValue, type BillingStartView, type SaveFailure } from "@/mappers/billingStartView";
 import { apiRequest } from "@/services/apiClient";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { BILLING_START_BACKDATE_HELP } from "@/mappers/uxPulido";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 import { PanelCard, SessionExpiredAlert } from "@/components/ui/AdminPanel";
 
@@ -130,7 +121,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
       if (f.kind === "session") return <SessionExpiredAlert />;
       return (
         <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="No se pudo leer la fecha de inicio" actions={<Button size="sm" onClick={() => { setLoad({ status: "loading" }); void reload(); }}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Reintentar</Button>}>
-          {"message" in f ? f.message : null} Sin ella no se puede saber qué se factura aquí; avise al área que corresponde si sigue.
+          {"message" in f ? f.message : null} Sin ella no se puede saber qué se factura aquí; avise a Administración si sigue.
         </Alert>
       );
     }
@@ -146,7 +137,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
           ) : situation === "missing_test" ? (
             <Alert tone="info" icon={<Info className={ALERT_ICON} aria-hidden="true" />} title="Todavía no hay fecha de inicio">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, administración debe fijarla.</Alert>
           ) : (
-            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise al área que corresponde: debe fijarla en Ajustes.</Alert>
+            <Alert tone="err" icon={<OctagonX className={ALERT_ICON} aria-hidden="true" />} title="Sin fecha de inicio: en Producción nadie puede facturar">Avise a Administración: debe fijarla en Ajustes.</Alert>
           )}
           <p className="flex flex-wrap items-center gap-1 text-muted">{WHAT_IT_DOES} <Lock className="h-3.5 w-3.5" aria-hidden="true" />Solo administración la cambia.</p>
         </>
@@ -176,7 +167,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
         )}
         {editing && (
           <>
-            <Field id="billing-start-input" label="Fecha y hora de inicio (hora de Colombia)" error={fieldError} help="Entre hace 1 día y 7 días adelante. Para atrasarla más, se corrige en la base de datos tras revisar Siigo Nube.">
+            <Field id="billing-start-input" label="Fecha y hora de inicio (hora de Colombia)" error={fieldError} help={BILLING_START_BACKDATE_HELP}>
               <div className="flex flex-wrap gap-2">
                 <input
                   id="billing-start-input"
@@ -249,5 +240,5 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
     );
   })();
 
-  return <PanelCard title="Inicio de la app" actions={<AyudaBoton pantalla="inicio" />}>{body}</PanelCard>;
+  return <PanelCard title="Inicio de la app" actions={<AyudaBoton pantalla="inicio" label="¿Qué es la fecha de inicio?" />}>{body}</PanelCard>;
 }

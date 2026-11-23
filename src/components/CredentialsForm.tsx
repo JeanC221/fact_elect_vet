@@ -1,5 +1,6 @@
 "use client";
 
+import { KEYS_WORK_TEXT } from "@/mappers/uxPulido";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,9 +11,7 @@ import { EmissionModeCards } from "@/components/EmissionModeCards";
 import { ModeChangeSummary } from "@/components/ModeChangeSummary";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
-import {
-  credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
-} from "@/mappers/credentials";
+import { credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode } from "@/mappers/credentials";
 
 interface CredentialsFormProps {
   initialMode: EnvironmentMode;
@@ -28,7 +27,7 @@ const ICON = "h-4 w-4 shrink-0";
 /** Resultado de «Probar conexión» (A-08): aceptó, rechazó las llaves o no respondió. */
 export function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
   if (outcome === "ok") {
-    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves">Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.</Alert>;
+    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves">{KEYS_WORK_TEXT}</Alert>;
   }
   if (outcome === "rejected") {
     return (
@@ -78,11 +77,11 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el área que corresponde en el servidor.">
+      <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura Administración en el servidor.">
         Este formulario no las guarda. Solo se piden para «Probar conexión con Siigo». Para cambiar el modo no hace falta escribirlas.
       </Alert>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void handleTest(); } }}>
         {FIELD_ORDER.map((id) => {
           const isSecret = SECRET_FIELDS.has(id);
           const shown = showSecret[id];
@@ -96,7 +95,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
               error={error}
               help={configuredMap[id] ? (
                 <span className="inline-flex items-center gap-1 font-semibold text-status-accepted-text">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Configurada en el servidor
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Ya está en el servidor
                 </span>
               ) : undefined}
             >
@@ -159,7 +158,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
         tone={toProduction ? "primary" : "danger"}
         summary={<ModeChangeSummary toProduction={toProduction} />}
         consequence={toProduction ? undefined : (
-          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si el área que corresponde se lo pidió.</>
+          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Las notas crédito seguirán yendo a la DIAN. Aplica a todos los puestos. Úselo solo si Administración se lo pidió.</>
         )}
         confirmLabel={toProduction ? "Pasar a Producción" : "Volver a Pruebas"}
         busyLabel="Guardando…"

@@ -56,9 +56,9 @@ describe("menús de la barra de la cola", () => {
   it("marcar una casilla avisa y deja el menú abierto; una opción apagada no hace nada", () => {
     click(trigger("Estado"));
     const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')];
-    click(items.find((b) => b.textContent?.includes("Falta mapear"))!);
-    click(items.find((b) => b.textContent?.includes("Sin finalizar"))!);
-    expect(calls.state).toEqual(["unmapped"]);
+    click(items.find((b) => b.textContent?.includes("Revisar en Siigo"))!);
+    click(items.find((b) => b.textContent?.includes("En edición"))!);
+    expect(calls.state).toEqual(["siigoCheck"]);
     expect(menus()).toBe(1);
   });
   it("elegir una vista de Otras cambia la vista y cierra el menú", () => {
@@ -68,7 +68,7 @@ describe("menús de la barra de la cola", () => {
     expect(menus()).toBe(0);
   });
   it("«Quitar filtros» limpia y está a la derecha de ambos botones", () => {
-    act(() => root.render(bar(["ready"], ["venta"])));
+    act(() => root.render(bar(["emitting"], ["venta"])));
     const clear = [...host.querySelectorAll("button")].find((b) => b.textContent === "Quitar filtros")!;
     expect(clear.compareDocumentPosition(trigger("Tipo")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     click(clear);

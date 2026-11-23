@@ -31,10 +31,9 @@ import {
   type InvoiceHistoryRow,
 } from "@/mappers/invoiceHistory";
 import type { HistoryPageSize, HistorySortColumn } from "@/mappers/invoiceHistoryPage";
-import {
-  formatCOP,
-  type ConsultationQueueRow,
-} from "@/mappers/consultationQueue";
+import { HISTORY_NO_DATA_SUBTITLE, historyHasNoData } from "@/mappers/uxEstados";
+import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 
 const COLUMNS = 10;
 const TH = TH_CLASS;
@@ -126,7 +125,7 @@ export function formatHistoryDate(value: Date): string {
  * lugar de mostrar el total de otra cosa.
  */
 export function historyTotalText(r: Pick<InvoiceHistoryRow, "total" | "documentKind">): string {
-  if (r.documentKind === "partial_credit_note") return "—";
+  if (r.documentKind === "partial_credit_note") return "Ver en Siigo";
   return `${r.documentKind === "credit_note" ? "− " : ""}${formatCOP(r.total)}`;
 }
 
@@ -324,19 +323,18 @@ export function InvoiceHistory({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-
   // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML.
   const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
   const initialLoading = isLoading && slice.length === 0;
-  const stale = loadError !== null && slice.length > 0;
+  const stale = loadError !== null && slice.length > 0, noData = historyHasNoData(loadError, slice.length);
 
   const subtitle = initialLoading ? (
     <>
       <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
       Cargando…
     </>
-  ) : (
+  ) : noData ? <>{HISTORY_NO_DATA_SUBTITLE}</> : (
     <>
       {total} {total === 1 ? "documento" : "documentos"}
       {isRefreshing && (
@@ -392,7 +390,7 @@ export function InvoiceHistory({
               return (
                 <li key={r.invoiceId} className="flex flex-col gap-1.5 border-b border-grid-line px-4 py-3">
                   <div className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="font-semibold text-slate-text">{r.invoiceNumber ?? r.invoiceId} <span className="font-normal text-muted">· {documentKindLabel(r.documentKind)}</span></span>
+                    <span className="font-semibold text-slate-text">{siigoDocLabel(r.invoiceNumber)} <span className="font-normal text-muted">· {documentKindLabel(r.documentKind)}</span></span>
                     <span className="whitespace-nowrap font-medium tabular-nums text-slate-text">{historyTotalText(r)}</span>
                   </div>
                   <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
@@ -447,7 +445,7 @@ export function InvoiceHistory({
                 return [
                   <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
-                      {r.invoiceNumber ?? r.invoiceId}
+                      {siigoDocLabel(r.invoiceNumber)}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
                       <div className={XL_NOTE}>{formatHistoryDate(r.emittedAt)}</div>
                       {r.emittedByName && <div className={XL_NOTE}><StaffName name={r.emittedByName} size="sm" prefix="Emitió:" /></div>}
@@ -460,7 +458,7 @@ export function InvoiceHistory({
                     </td>
                     <td className={`${TD} ${LG_ONLY} text-slate-text`}>{r.patientName}</td>
                     <td
-                      className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}
+                      className={`${TD} whitespace-nowrap text-right font-medium tabular-nums ${r.documentKind === "partial_credit_note" ? "text-muted" : "text-slate-text"}`}
                       title={r.documentKind === "partial_credit_note" ? "El valor de esta nota crédito parcial está en Siigo Nube." : undefined}
                     >
                       {historyTotalText(r)}
@@ -482,10 +480,10 @@ export function InvoiceHistory({
                           </>
                         );
                         return receiptButtons
-                          ? <ReceiptRowActions invoiceNumber={r.invoiceNumber ?? r.invoiceId} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
+                          ? <ReceiptRowActions invoiceNumber={siigoDocLabel(r.invoiceNumber)} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
                           : <div className="flex items-center justify-end gap-1">{buttons}</div>;
                       })()}
-                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
+                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted sm:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
                     </td>
                   </tr>,
                   reasonOpen && (
@@ -524,7 +522,7 @@ export function InvoiceHistory({
           )
         )}
       </div>
-      <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPageChange} onPageSizeChange={(n) => onPageSizeChange(n as HistoryPageSize)} />
+      {!noData && <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPageChange} onPageSizeChange={(n) => onPageSizeChange(n as HistoryPageSize)} />}
     </section>
   );
 }

@@ -395,7 +395,7 @@ export function defaultPaymentMapping(methods: string[], siigoPaymentTypes: Siig
 export class UnmappedPaymentMethodError extends Error {
   readonly paymentMethod: string;
   constructor(paymentMethod: string) {
-    super(`Método de pago sin mapeo en el catálogo: "${paymentMethod}". Configúrelo en Ajustes → Mapeo de catálogos.`);
+    super(`Método de pago sin mapeo en el catálogo: "${paymentMethod}". Configúrelo en Ajustes → Catálogo.`);
     this.name = "UnmappedPaymentMethodError";
     this.paymentMethod = paymentMethod;
   }

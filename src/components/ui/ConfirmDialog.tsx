@@ -28,6 +28,8 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   tone?: ConfirmTone;
   confirmDisabled?: boolean;
+  /** N-07: selector del campo que recibe el foco al abrir (diálogo no destructivo con un campo); sin él, «Cancelar». */
+  focusSelector?: string;
   busy?: boolean;
   /** Botón X en el encabezado (con `cancelLabel` como nombre); se oculta mientras se envía. */
   showClose?: boolean;
@@ -66,11 +68,12 @@ export function ConfirmDialog({
   acknowledgeLabel,
   onConfirm,
   onCancel,
+  focusSelector,
 }: ConfirmDialogProps) {
   const titleId = useId();
   const bodyId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const ref = useDialogBehavior<HTMLDivElement>({ open, busy, onClose: onCancel, initialFocus: cancelRef });
+  const ref = useDialogBehavior<HTMLDivElement>({ open, busy, onClose: onCancel, initialFocus: focusSelector ? undefined : cancelRef, initialFocusSelectors: focusSelector ? [focusSelector] : undefined });
   const acknowledging = acknowledgeLabel !== undefined;
   // El botón con el foco se deshabilita al enviar o desaparece al pasar a «solo cerrar»: el foco no sale de la ventana.
   useEffect(() => {

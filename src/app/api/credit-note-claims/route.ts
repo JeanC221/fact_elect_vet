@@ -25,7 +25,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const claims = await listOpenCreditNoteClaims();
     return NextResponse.json({ claims, count: claims.length });
   } catch (err) {
-    return opaqueError("credit-note-claims", err, 500, "default", "No se pudo consultar las notas crédito bloqueadas. Reintente en un momento.");
+    return opaqueError("credit-note-claims", err, 500, "default", "No se pudieron consultar las notas crédito bloqueadas. Reintente en un momento.");
   }
 }
 

@@ -49,7 +49,7 @@ export class MissingEmissionSettingError extends Error {
   constructor(setting: "documentTypeId" | "sellerId" | "creditPaymentTypeId", stale = false) {
     const label = { documentTypeId: "el tipo de comprobante (Factura de Venta)", sellerId: "el vendedor", creditPaymentTypeId: "la forma de pago de crédito" }[setting];
     const what = stale ? `${label[0].toUpperCase()}${label.slice(1)} configurada ya no está activa con vencimiento en el catálogo` : `Falta configurar ${label}`;
-    super(`${what} de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de emitir.`);
+    super(`${what} de Siigo. Vaya a Ajustes → Catálogo y sincronice/seleccione el valor antes de emitir.`);
     this.name = "MissingEmissionSettingError";
     this.setting = setting;
   }
@@ -75,7 +75,7 @@ export class EmptyConsultationError extends Error {
     super(
       reason === "no_fallback_configured"
         ? "Esta consulta no tiene ítems facturables en Provet y no hay un código de producto de respaldo configurado. " +
-          "Registre los ítems en Provet, o configure el código de respaldo en Ajustes → Mapeo de Catálogo."
+          "Registre los ítems en Provet, o configure el código de respaldo en Ajustes → Catálogo."
         : "Esta consulta no tiene ítems facturables en Provet y su total es $0. " +
           "No se puede emitir una factura sin monto: registre los ítems o el valor de la consulta en Provet.",
     );
@@ -238,7 +238,7 @@ export class UnmappedItemError extends Error {
       `No se emite: ${items.length === 1 ? "este ítem no tiene" : "estos ítems no tienen"} un producto de Siigo ` +
         `válido: ${items.map((i) => `"${i.name}" (${unmappedItemDetail(i)})`).join(", ")}. Sin ese producto la factura ` +
         `saldría sin IVA o con un código que Siigo no reconoce. Mapee cada ítem y sincronice el catálogo de Siigo en ` +
-        `Ajustes → Mapeo de Catálogo antes de emitir.`,
+        `Ajustes → Catálogo antes de emitir.`,
     );
     this.name = "UnmappedItemError";
     this.items = items;

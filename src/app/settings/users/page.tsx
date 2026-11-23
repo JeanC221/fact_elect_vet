@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { UsersPanel } from "@/components/UsersPanel";
+import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
+import { USERS_SUBTITLE } from "@/mappers/uxPulido";
 import { verifySession } from "@/services/auth";
 import { sessionUserId } from "@/services/sessionToken";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
@@ -25,9 +27,15 @@ export default async function UsersPage() {
       <div className="flex flex-1 flex-col items-center gap-3 overflow-y-auto p-4">
         <header className="w-full max-w-[1040px]">
           <h1 className="text-lg font-semibold text-slate-text">Usuarios</h1>
-          <p className="text-[13px] text-muted">Cree cuentas, restablezca contraseñas y desactive o reactive al equipo, sin terminal.</p>
+          <p className="text-[13px] text-muted">{USERS_SUBTITLE}</p>
         </header>
-        <UsersPanel selfId={sessionUserId(payload)} />
+        <DesktopOnlyNotice compact title="Se administra desde un computador">
+          Usuarios y contraseñas se administran desde un computador o una tablet.
+        </DesktopOnlyNotice>
+        {/* U-04: la tabla no cabe en 375 px (Estado y Acciones quedaban fuera); bajo 640 px solo el aviso, como Credenciales y Catálogo. */}
+        <div className="hidden w-full flex-col items-center sm:flex">
+          <UsersPanel selfId={sessionUserId(payload)} />
+        </div>
       </div>
     </div>
   );

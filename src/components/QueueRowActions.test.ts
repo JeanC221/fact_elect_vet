@@ -53,7 +53,11 @@ const TODAY_ROWS = (): ConsultationQueueRow[] => [
 
 describe("QueueRowActions — marcado de hoy cuando el directo está apagado", () => {
   it("sin `direct` la celda de acción es, carácter por carácter, la de antes del Plan D", () => {
-    expect(queueCells(TODAY_ROWS(), { disableActions: false })).toEqual(TODAY_CELLS.cells);
+    // UX6 · C-14: la única diferencia deliberada: un botón deshabilitado con motivo lo muestra bajo el botón (no solo en `title`).
+    const why = (c: string) => c.replace("<button", '<span class="inline-flex flex-col items-end gap-1"><button').replace(/ title="([^"]*)">Facturar<\/button><\/td>$/, (_m, t: string) => ` title="${t}">Facturar</button><span class="max-w-[16rem] text-right text-xs text-muted">${t}</span></span></td>`);
+    const expected = TODAY_CELLS.cells.map((c) => (c.includes('disabled=""') ? why(c) : c));
+    expect(expected.filter((c, i) => c !== TODAY_CELLS.cells[i])).toHaveLength(3);
+    expect(queueCells(TODAY_ROWS(), { disableActions: false })).toEqual(expected);
     expect(queueCells([queued("ok")], { disableActions: true })).toEqual(TODAY_CELLS.dis);
   });
 });
@@ -92,7 +96,7 @@ describe("QueueRowActions — fila no lista: los tres controles; «Facturar» gr
     const one = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 1, note: null, noteReasons: [], reasons: ["«X» no tiene producto en Siigo"], focus: { target: "qe-unmapped" } }));
     expect(labels(one)).toEqual(["Facturar", "Revisar y facturar", "Falta mapear 1 producto"]);
     const many = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 3, note: null, noteReasons: [], focus: { target: "qe-unmapped" } }));
-    expect(labels(many)[2]).toBe("Faltan mapear 3 productos");
+    expect(labels(many)[2]).toBe("Falta mapear 3 productos");
   });
   it("sin nada que decir (los motivos los da el estado) no hay aviso", () => {
     const quiet = cell(queued("a"), withReading({ ...BLOCKED, unmappedCount: 0, note: null, noteReasons: [], focus: undefined }));

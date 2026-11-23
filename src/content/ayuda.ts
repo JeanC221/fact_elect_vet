@@ -53,7 +53,7 @@ export const REGLA_DE_ORO =
 export const DIA_RECEPCION: string[] = [
   "Entre con su correo y contraseña.",
   "En **Por facturar**, deje el filtro en **Listas por facturar**.",
-  "Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).",
+  "Busque al cliente y pulse **Facturar** o **Revisar y facturar**, el que muestre la fila. Si la fila pide **Sí, emitir $…**, lea el cliente, el correo y el total y confirme. Si se abre el panel, revise y emita desde allí.",
   "Una vez al día, mire la pestaña **Notas crédito**.",
 ];
 
@@ -79,12 +79,12 @@ export const PANTALLAS: AyudaPantalla[] = [
     pasos: [
       "Busque por cliente, paciente o número de factura.",
       "Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Lista**.",
-      "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
+      "Pulse **Facturar** (o **Revisar y facturar**, si es el único botón). Si la fila cambia a **Sí, emitir $…**, lea el cliente, el correo y el total y confirme: la factura sale sin abrir el panel. Si se abre el panel, revise y emita desde allí.",
       "Si **Facturar** está gris, falta algo: la nota amarilla de abajo dice qué (por ejemplo, cuántos productos faltan por mapear). Púlsela y el panel se abre en ese campo.",
-      "**Revisar y facturar** abre el panel siempre, esté lista o no.",
+      "**Revisar y facturar** abre el panel, esté lista o no. Si está gris, esa fila no se puede facturar ahora.",
     ],
     fallas: [
-      "Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.",
+      "Una fila no está en **Listas por facturar**: búsquela en **Todas** (o en **Otras**, si aparece) y pulse el ojo para ver el motivo.",
       "En **Ya facturadas en Siigo**: no la emita, ya existe en Siigo Nube. En **Sin finalizar en Provet**: pida que la finalicen; pasa sola a **Listas por facturar**.",
       "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise al área que corresponde.",
     ],
@@ -110,7 +110,7 @@ export const PANTALLAS: AyudaPantalla[] = [
   {
     id: "facturar",
     audiencia: "recepcion",
-    titulo: "Facturar consulta",
+    titulo: "Emitir factura",
     // Plan CF · CF7: el cajón cambió (opción B). Aprobado por Jean el 2026-11-22.
     estado: "aprobado",
     fiscal: true,
@@ -139,7 +139,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     pasos: [
       "Busque por cliente, documento o número.",
       "Mire **Estado en la DIAN**.",
-      "Pulse **Descargar PDF** o **Ver lo que se envió**.",
+      "Pulse **PDF** o el ojo (**Ver lo que se envió**).",
       "Si sigue en **Esperando respuesta**, espere: la app vuelve a preguntar sola.",
     ],
     fallas: [
@@ -158,7 +158,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     fiscal: true,
     paraQue: "Cancelar entera una factura aceptada. No se puede deshacer.",
     pasos: [
-      "En el **Historial**, pulse **Anular** en la fila.",
+      "En el **Historial**, abra **⋯** en la fila y elija **Anular factura**.",
       "Revise cliente y valor.",
       "Elija el motivo.",
       "Pulse **Anular factura**.",
@@ -218,7 +218,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     estado: "aprobado",
     fiscal: false,
     paraQue: "Mostrar si Provet y Siigo responden.",
-    pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que ambos responden."],
+    pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que Provet, Siigo y la DIAN responden."],
     fallas: [
       "Provet o Siigo dicen «No responde»: avise al área que corresponde.",
       "«DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.",
@@ -251,7 +251,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     titulo: "Credenciales y modo",
     estado: "aprobado",
     fiscal: true,
-    paraQue: "Elegir si se factura en **Pruebas** (no vale) o **Producción** (va a la DIAN y vale).",
+    paraQue: "Elegir si se factura en **Pruebas** (facturas sin valor; las notas crédito sí van a la DIAN) o **Producción** (todo va a la DIAN).",
     pasos: [
       "Elija el modo. Para cambiarlo no hace falta escribir las llaves de Siigo.",
       "Si quiere probar la conexión, escriba las 3 llaves (no se guardan) y pulse **Probar conexión con Siigo**.",
@@ -281,7 +281,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Dice «Otro equipo guardó antes»: vuelva a elegir sus cambios.",
       "**Código de respaldo**: producto para consultas sin ítems. Debe existir en Siigo con ese código exacto.",
     ],
-    nota: "Formas de pago: pendiente (no se escribe hasta decidir C1/C2).",
+    nota: "Métodos de pago: conecte cada medio de pago de Provet con su tipo de pago en Siigo y pulse **Guardar**.",
     terminos: ["sincronizar", "codigo-respaldo"],
   },
   {
@@ -298,7 +298,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "**Emisiones bloqueadas**: rescatar una consulta trabada por una emisión que falló a medias.",
       "**Reparar historial**: agregar al historial un documento ya emitido que no aparece. No emite ni anula nada.",
       "**Facturas revertidas en Provet y vigentes aquí**: avisar devoluciones totales cuya factura sigue vigente. Si es de contado, anule desde el **Historial**; si no, en Siigo Nube con el área que corresponde.",
-      "**Pendientes antiguos** y **Auditoría**: solo consulta (emisiones sin confirmar; quién hizo qué y cuándo).",
+      "**Pendientes antiguos**: ventas viejas que nunca se facturaron aquí. **Auditoría**: quién hizo qué y cuándo. Ambos solo consultan.",
     ],
     fallas: [
       "Peligro. En **Emisiones bloqueadas**, busque primero la factura en Siigo Nube. Si existe y desbloquea, sale duplicada ante la DIAN. No se deshace.",
@@ -315,7 +315,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Elegir si las facturas salen de contado o a crédito, con recibo de abono en Siigo Nube.",
     pasos: [
       "En **Ajustes**, abra **Catálogo** y pulse **Sincronizar catálogos**.",
-      "En **Forma de pago de la factura**, elija **Crédito, con abono posterior en Siigo Nube** y pulse **Confirmar cambio**.",
+      "En **Forma de pago de la factura**, elija **Crédito, con abono posterior en Siigo Nube**.",
       "En **Forma de pago de crédito en Siigo**, elija «Clientes Nacionales» y pulse **Guardar**.",
       "Pida que recarguen la app en todos los computadores.",
       "Cada día, haga en Siigo Nube un recibo de abono por factura. Luego pulse **Recibo hecho** en el **Historial**.",
@@ -377,7 +377,7 @@ export const GLOSARIO: AyudaTermino[] = [
   // Plan CE · CE7 — aprobado por Jean el 2026-11-22 (docs/ayuda/TEXTOS.md).
   { id: "solo-documento", termino: "La factura sale con los datos de Siigo", globo: "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.", estado: "aprobado", fiscal: true },
   { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
-  { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
+  { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: las facturas no van a la DIAN y no valen, pero **las notas crédito sí se envían a la DIAN**.", estado: "aprobado", fiscal: true },
   { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "codigo-respaldo", termino: "Código de respaldo", globo: "Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código.", estado: "aprobado", fiscal: true },
   { id: "sincronizar", termino: "Sincronizar catálogos", globo: "Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**.", estado: "aprobado", fiscal: false },
@@ -386,9 +386,9 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Cambia la insignia a «Recibo hecho» y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
   { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise al área que corresponde.", estado: "aprobado", fiscal: true },
-  // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16.
-  { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
-  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
+  // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16. Plan UX · UX3 (C-01, Y-03): reescritos y aprobados por Jean el 2026-11-23.
+  { id: "facturar-directo", termino: "Facturar", globo: "Si la fila cambia a **Sí, emitir $…**, emite al confirmar; Esc cancela. Si se abre el panel, revise y emita allí; si está gris, pulse la nota amarilla.", estado: "aprobado", fiscal: true },
+  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Abre el panel para revisar y emitir.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
   // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Aprobado por Jean el 2026-11-18.
   // Plan PC · PC3 — aprobado por Jean el 2026-11-19.
@@ -451,3 +451,8 @@ export function trozosDeTexto(s: string): TrozoTexto[] {
 
 /** Texto plano (sin marcas), para `aria-label` y pruebas. */
 export const textoPlano = (s: string): string => s.replaceAll("**", "");
+
+/** Y-01: «Ver la guía completa» abre la guía de la audiencia de la pantalla, en su sección. */
+export function guiaHref(p: AyudaPantalla): string {
+  return p.audiencia === "admin" ? `/ayuda?guia=admin#${p.id}` : `/ayuda#${p.id}`;
+}

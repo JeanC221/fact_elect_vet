@@ -23,16 +23,16 @@ export interface CreditModeBlockView {
 
 const CREDIT: CreditModeBlockView = {
   label: "Factura a crédito",
-  annulShort: "A crédito: anúlela en Siigo Nube con el área que corresponde.",
-  annul: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con el área que corresponde.",
-  creditNote: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. La nota crédito se hace en Siigo Nube con el área que corresponde.",
+  annulShort: "A crédito: anúlela en Siigo Nube con Administración.",
+  annul: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. Anúlela en Siigo Nube con Administración.",
+  creditNote: "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. La nota crédito se hace en Siigo Nube con Administración.",
 };
 
 const UNKNOWN: CreditModeBlockView = {
   label: "Forma de pago sin confirmar",
-  annulShort: "Forma de pago sin confirmar: anúlela en Siigo Nube con el área que corresponde.",
-  annul: "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con el área que corresponde, o pida al área que corresponde reparar el historial.",
-  creditNote: "No se pudo confirmar cómo se emitió esta factura. Haga la nota crédito en Siigo Nube con el área que corresponde, o pida al área que corresponde reparar el historial.",
+  annulShort: "Forma de pago sin confirmar: anúlela en Siigo Nube con Administración.",
+  annul: "No se pudo confirmar cómo se emitió esta factura. Anúlela en Siigo Nube con Administración, o pida a Administración reparar el historial.",
+  creditNote: "No se pudo confirmar cómo se emitió esta factura. Haga la nota crédito en Siigo Nube con Administración, o pida a Administración reparar el historial.",
 };
 
 /** `null` only for `contado`; `credito` and an absent mode (`undefined`/`null`) block, as the server does (fail-closed). */

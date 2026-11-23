@@ -1,9 +1,8 @@
 "use client";
-
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, ChevronRight, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { externalPairNotes } from "@/mappers/externalMatchView";
 import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
@@ -14,6 +13,8 @@ import { directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowA
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { QueueFilterBar } from "@/components/QueueFilterBar";
+import { QueueFilterNote, QueueFiltersToggle } from "@/components/QueuePhoneFilters";
+import { phoneFiltersCount, phoneHidden } from "@/mappers/uxMovil";
 import { QueueEmpty } from "@/components/QueueEmptyState";
 import { QueueFacetEmpty } from "@/components/QueueFacetEmpty";
 import { NO_KINDS, NO_STATES, applyFacets, facetCounts as computeFacetCounts, toggleIn, type KindFacet, type StateFacet } from "@/mappers/queueFacets";
@@ -25,6 +26,7 @@ import { documentNumberLabel, matchesDocumentSearch } from "@/mappers/documentNu
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { NO_UNMAPPED, countByQueueFilter, filterByQueueFilter, isUnmappedBillable, type QueueFilter } from "@/mappers/queueFilters";
+import { QUEUE_NO_DATA_SUBTITLE, queueHasNoData } from "@/mappers/uxEstados";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -114,7 +116,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
   const [facetStates, setFacetStates] = useState<ReadonlySet<StateFacet>>(NO_STATES);
   const [facetKinds, setFacetKinds] = useState<ReadonlySet<KindFacet>>(NO_KINDS);
-  const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT);
+  const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT), [filtersOpen, setFiltersOpen] = useState(false);
 
   // Provet sends «Pendiente» until the payment is registered (the real method is chosen when billing): a column of only that says nothing.
   const showPayment = useMemo(() => rows.some((r) => r.paymentMethod !== "" && r.paymentMethod !== "Pendiente"), [rows]);
@@ -148,10 +150,9 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     return sorted.slice(startIdx, startIdx + pageSize);
   }, [sorted, page, pageSize]);
 
-  const handleSort = (column: SortColumn) => { setSort((s) => nextQueueSort(s, column)); setPage(1); };
-  const loadingEmpty = pagedRows.length === 0 && isInitialLoading;
-  const showEmpty = pagedRows.length === 0 && !isInitialLoading;
-  const clearSearch = () => { setSearch(""); setPage(1); };
+  const handleSort = (column: SortColumn) => { setSort((s) => nextQueueSort(s, column)); setPage(1); }, clearSearch = () => { setSearch(""); setPage(1); };
+  const loadingEmpty = pagedRows.length === 0 && isInitialLoading, showEmpty = pagedRows.length === 0 && !isInitialLoading;
+  const noData = queueHasNoData(connectionIssue, rows.length); // C-02: sin filas y sin Provet no hay cuentas que mostrar
   // T16 (Q3): en el celular la cola solo consulta: tarjetas sin «Facturar» y el estado de la consulta en solo lectura.
   const readOnly = useIsReadOnlyViewport();
   const [viewId, setViewId] = useState<string | null>(null);
@@ -162,14 +163,14 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       {direct && <span className="sr-only" aria-live="polite">{directAnnouncement(direct.state, direct.readings)}</span>}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Cola de facturas</h2>
+        <h2 className="text-base font-semibold text-slate-text">Ventas por facturar</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           {loadingEmpty ? (
             <>
               <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Trayendo consultas de Provet…
             </>
-          ) : (
+          ) : noData ? QUEUE_NO_DATA_SUBTITLE : (
             queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays, listAsOf)
           )}
         </span>
@@ -188,7 +189,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         <AyudaBoton pantalla="cola" />
         {onRefresh && (
           <Button variant="secondary" className="max-lg:h-9" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar desde Provet
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> <span className="max-sm:sr-only">Actualizar desde Provet</span>
           </Button>
         )}
       </div>
@@ -196,11 +197,11 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       {readOnly && (
         <div role="status" className="flex shrink-0 items-start gap-1.5 border-b border-info-border bg-info-bg px-4 py-1.5 text-[13px] text-info-text">
           <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span><b className="font-semibold">Solo consulta.</b> Para facturar, use un computador o una tablet.</span>
+          <span><b className="font-semibold">Solo consulta.</b> <span className="max-sm:hidden">Para facturar, use un computador o una tablet.</span><span className="sm:hidden">Facture en un computador.</span></span>
         </div>
       )}
 
-      {stateUnverified && (
+      {stateUnverified && !noData && (
         <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs font-medium text-status-draft-text">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           No se pudo verificar el estado de facturación. Se muestra la lista según el historial; revise antes de facturar.
@@ -215,32 +216,10 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       )}
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
-        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} />
-        {queueFilter === "pending" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas por facturar».
-          </span>
-        )}
-        {queueFilter === "zero" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Finalizadas en Provet con total $ 0 (p. ej. controles de cortesía). No se facturan. Si alguna debía cobrarse, corríjala en Provet.
-          </span>
-        )}
-        {queueFilter === "siigo" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Ya existen en Siigo Nube. No se emiten desde aquí.
-          </span>
-        )}
-        {queueFilter === "outside" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Se facturan en Siigo Nube. Desde la fecha de inicio de la app (Ajustes), se factura aquí.
-          </span>
-        )}
-        <label className="relative ml-auto max-sm:w-full max-sm:basis-full">
+        <QueueFiltersToggle open={filtersOpen} count={phoneFiltersCount(queueFilter, facetStates.size, facetKinds.size)} onToggle={() => setFiltersOpen((v) => !v)} />
+        <div className={`${phoneHidden(filtersOpen)} max-sm:w-full sm:contents`}><QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty && !noData} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} /></div>
+        <QueueFilterNote filter={queueFilter} pending={counts.pending} />
+        <label className={`relative ml-auto max-sm:w-full max-sm:basis-full ${phoneHidden(filtersOpen)}`}>
           <span className="sr-only">Ordenar por</span>
           <ArrowUpDown className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
           <select

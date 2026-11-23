@@ -103,11 +103,11 @@ export function rowActions(user: StaffUserRow, selfId: string, now: Date = new D
   const self = user.id === selfId;
   return [
     ...(isLocked(user, now) ? [{ id: "unlock" as const, label: "Quitar bloqueo" }] : []),
-    ...(self ? [] : [{ id: "setPassword" as const, label: "Elegir contraseña" }, { id: "reset" as const, label: "Restablecer contraseña" }]),
+    ...(self ? [] : [{ id: "setPassword" as const, label: "Escribir contraseña…" }, { id: "reset" as const, label: "Restablecer contraseña" }]),
     self
       ? { id: "deactivate" as const, label: "Desactivar", disabledReason: "No puede desactivar su propia cuenta" }
       : { id: "deactivate" as const, label: "Desactivar" },
-    { id: "revoke", label: "Cerrar sesiones" },
+    { id: "revoke", label: self ? "Cerrar mis sesiones" : "Cerrar sesiones" },
     { id: "rename", label: "Editar nombre" },
   ];
 }

@@ -223,7 +223,7 @@ describe("EditLockNotice", () => {
   it("lost and unknown: informative, dismissable, no takeover", () => {
     expect(render("lost")).toContain("tomó esta consulta");
     expect(render("unknown")).toContain("No se pudo comprobar");
-    expect(render("unknown")).toContain("Puede seguir; si ve dudas, pregunte en recepción.");
+    expect(render("unknown")).toContain("Puede seguir; si tiene dudas, pregunte a sus compañeros antes de emitir.");
     expect(render("unknown")).not.toContain("La facturo yo");
   });
   it("held and idle render nothing", () => {

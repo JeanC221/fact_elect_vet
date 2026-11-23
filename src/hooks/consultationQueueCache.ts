@@ -1,5 +1,6 @@
 import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
+import { QUEUE_MISSING_PARTY_HINT } from "@/mappers/uxPulido";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 /**
@@ -265,13 +266,13 @@ export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined
       severity: "warning",
       message:
         `Provet no devolvió consultas de los últimos ${meta.syncWindowDays} días. ` +
-        "Si esperaba ver consultas, avise al área que corresponde.",
+        "Si esperaba ver consultas, avise a Administración.",
     };
   }
   return {
     severity: "warning",
     message:
-      `Provet devolvió ${meta.provetConsultations} consultas, pero ninguna llegó a la cola de facturación. ` +
-      "Revise que tengan cliente y paciente asociados en Provet.",
+      `Provet devolvió ${meta.provetConsultations} consultas, pero ninguna llegó a la lista de ventas por facturar. ` +
+      QUEUE_MISSING_PARTY_HINT,
   };
 }

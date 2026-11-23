@@ -13,7 +13,7 @@ export class MissingCustomerAddressError extends Error {
     super(
       field === "city"
         ? "Falta la ciudad del cliente: la de Provet no está en la lista y no hay ciudad por defecto. Elíjala en el " +
-            "formulario o configure la ciudad por defecto en Ajustes → Mapeo de Catálogo."
+            "formulario o configure la ciudad por defecto en Ajustes → Catálogo."
         : "Falta la dirección del cliente. Escríbala en el formulario o complétela en Provet antes de emitir.",
     );
     this.name = "MissingCustomerAddressError";

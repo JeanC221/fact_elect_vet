@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowLeft, CircleHelp } from "lucide-react";
 import { formatDate, sumQuickEditItems } from "@/mappers/consultationQueue";
-import { documentRefText } from "@/mappers/documentNumberView";
+import { drawerTitleText } from "@/mappers/uxPulido";
 import { emissionBlockers, isBalanced } from "@/mappers/emissionEligibility";
 import { useQuickEditForm } from "@/hooks/useQuickEditForm";
 import { isCustomerField, useDrawerCustomer } from "@/hooks/useDrawerCustomer";
@@ -11,6 +11,7 @@ import { detailSignature, drawerRowStatus, providerChangedUnderPanel } from "@/m
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 import { pantallaPorId } from "@/content/ayuda";
 import { Drawer } from "./ui/Drawer";
+import { useDiscardGuard } from "./ui/useDiscardGuard";
 import { Button } from "./ui/Button";
 import { AyudaContenido } from "./AyudaContenido";
 import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
@@ -39,6 +40,7 @@ const FISCAL_FIELDS = new Set(["address", "cityKey", "fiscalResponsibility"]);
 export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null, initialFocus, customerIdOnly = false }: QuickEditDrawerProps) {
   const f = useQuickEditForm(detail, { defaultCity, defaultFiscalResponsibility }, paymentMode, initialFocus);
   const { values } = f;
+  const discard = useDiscardGuard(f.dirty && !emissionBlocked, onClose); // UX2 (F-05); a held emission closes as before
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);
   const revealed = f.editingDocument ? new Set([...f.revealed, ...DOCUMENT_FIELDS]) : f.revealed;
@@ -64,7 +66,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   if (detail === null) return null;
 
   const itemsTotal = sumQuickEditItems(detail.items);
-  const payError = (f.attempted || f.touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
+  const payError = (f.attempted || f.touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija el medio de pago" : undefined;
   // E-02: what keeps the button off and a form edit can fix, from the same blockers as `canSubmit` (one link per label).
   const reasons = (blockers ?? []).filter((b, i, all) => b.label && b.target && all.findIndex((o) => o.label === b.label) === i) as DrawerReason[];
   // D13 has no link of its own; with the footer summary gone (CF7), it still says why the button is off and opens «Pagado».
@@ -84,15 +86,15 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const footer = (
     <DrawerFooter held={held} isSubmitting={isSubmitting} retryAttempt={retryAttempt} maxRetries={maxRetries} blockedLabel={drawerBlockedLabel({ rowStatus, rejected, providerChanged, gate })}
       reasons={reasons} zeroTotal={zeroTotal} canSubmit={canSubmit} createsCustomer={customer.view.state === "new"} retrying={errorMessage !== null && !held && !rejected}
-      gate={gate} onGoTo={goTo} onSubmit={() => onSubmit(values, customerRef)} onClose={onClose} />
+      gate={gate} onGoTo={goTo} onSubmit={() => onSubmit(values, customerRef)} onClose={discard.requestClose} />
   );
   const helpPanel = pantallaPorId("facturar");
   const helpFooter = <Button variant="secondary" size="lg" block onClick={() => setShowHelp(false)}>Volver al formulario</Button>;
 
-  return (
+  return (<>
     <Drawer
-      open width="xl" busy={isSubmitting} onClose={onClose} footer={showHelp ? helpFooter : footer}
-      title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
+      open width="xl" focusFirstError busy={isSubmitting} onClose={discard.requestClose} footer={showHelp ? helpFooter : footer}
+      title={<>{drawerTitleText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>
           <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -115,7 +117,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         rejected={rejected} held={held} outcomeUnknown={outcomeUnknown} quickFix={quickFix} onFix={fixField} lock={lock} rowStatus={rowStatus}
         providerChanged={providerChanged} onProviderReviewed={() => f.setReviewedSignature(currentSignature)} gate={gate} isRetryingMode={isRetryingMode} onRetryMode={onRetryMode}
         missingFallback={!pending && detail.items.length === 0 && !fallbackItemCode} unmappedItems={unmappedItems} missingSiigoSettings={!documentTypeId || !sellerId} documentTypeId={documentTypeId} sellerId={sellerId}
-        itemsTotal={itemsTotal} netConfirmed={values.netConfirmed} onClose={onClose} paymentMode={paymentMode}
+        itemsTotal={itemsTotal} netConfirmed={values.netConfirmed} onClose={discard.requestClose} paymentMode={paymentMode}
         // Without the auto-fill, checking the box does nothing visible: «Valor pagado» still defaults to Provet's raw header and `balanced` compares it against the items (C-3(a)). Unchecking never overwrites a retyped value.
         onNetConfirmed={(checked) => f.update({ netConfirmed: checked, ...(checked ? { paidAmount: itemsTotal } : {}) })}
       />
@@ -139,5 +141,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       </div>
       </div>
     </Drawer>
-  );
+    {discard.dialog}
+  </>);
 }

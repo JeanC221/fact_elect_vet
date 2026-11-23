@@ -114,7 +114,7 @@ export function HistoryRepairPanel() {
         <PanelFailureAlert
           failure={failure}
           sessionText="Vuelva a entrar para buscar; no se agregó nada."
-          forbiddenText="Si necesita agregar un documento al historial, pídaselo al área que corresponde."
+          forbiddenText="Si necesita agregar un documento al historial, pídaselo a Administración."
         />
       )}
 

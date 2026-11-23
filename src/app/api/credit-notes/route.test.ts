@@ -508,7 +508,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(res.status).toBe(502);
         expect(json.error.code).toBe("annulment_created_unreadable");
         expect(json.error.message).toMatch(/SÍ existe/);
-        expect(json.error.message).toContain("NC-CREATED");
+        // UX5 (G-05): el id de Siigo no llega a la pantalla.
+        expect(json.error.message).not.toContain("NC-CREATED");
         const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
         expect(releaseCall).toBeUndefined();
         expect(annulCalls()).toEqual([]);
@@ -1635,7 +1636,7 @@ describe("P4/A2 T4 — credit-mode block", () => {
     expect(res.status).toBe(409);
     const json = await res.json();
     expect(json.error.code).toBe(code);
-    expect(json.error.message).toMatch(/Anúlela en Siigo Nube con el área que corresponde/);
+    expect(json.error.message).toMatch(/Anúlela en Siigo Nube con Administración/);
     expect(submitMirroredCreditNote).not.toHaveBeenCalled();
     expect(movedToAnnulling()).toBe(false);
     expect(txQueryMock.mock.calls.some(([sql]) => String(sql) === "ROLLBACK")).toBe(true);

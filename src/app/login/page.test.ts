@@ -346,3 +346,34 @@ describe("loginAction — rate-limit reservation (task 8.5)", () => {
     expect(authenticate).not.toHaveBeenCalled();
   });
 });
+
+describe("UX11 · L-02 — volver a la pantalla donde estaba", () => {
+  const withParams = async (params: { motivo?: string; volver?: string }) => {
+    const action = findAction(await LoginPage({ searchParams: Promise.resolve(params) }));
+    if (!action) throw new Error("LoginForm action not found");
+    authenticate.mockResolvedValue({ token: "tok", admin: true, userId: "u1", displayName: "Ana" });
+    try {
+      await action(VALUES);
+      return null;
+    } catch (err) {
+      return (err as { digest?: string }).digest;
+    }
+  };
+
+  it("entra y vuelve a una ruta interna", async () => {
+    expect(await withParams({ motivo: "expirada", volver: "/settings/mapping" })).toBe("NEXT_REDIRECT;/settings/mapping");
+  });
+  it("una ruta externa o rara se ignora: va a «/»", async () => {
+    for (const volver of ["//evil.com", "https://evil.com", "/\\evil.com", "/login"]) {
+      expect(await withParams({ volver }), volver).toBe("NEXT_REDIRECT;/");
+    }
+  });
+  it("sin «volver» va a «/», como siempre", async () => {
+    expect(await withParams({})).toBe("NEXT_REDIRECT;/");
+  });
+  it("con motivo=expirada dice por qué se pide entrar", async () => {
+    const out = JSON.stringify(await LoginPage({ searchParams: Promise.resolve({ motivo: "expirada" }) }));
+    expect(out).toContain("Su sesión se cerró");
+    expect(out).toContain("Inicie sesión de nuevo.");
+  });
+});

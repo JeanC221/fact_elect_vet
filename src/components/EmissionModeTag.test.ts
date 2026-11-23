@@ -11,10 +11,14 @@ describe("EmissionModeStrip (Q-09)", () => {
     expect(render(emissionModeTag("production"))).toBe("");
     expect(render(null)).toBe("");
   });
-  it("en Pruebas avisa que nada llega a la DIAN", () => {
+  it("en Pruebas avisa que las facturas no van a la DIAN y que las notas crédito sí (UX1a · G-06)", () => {
     const html = render(emissionModeTag("sandbox"));
     expect(html).toContain("Modo Pruebas:");
-    expect(html).toContain("nada de lo que emita llega a la DIAN");
+    expect(html).toContain("las facturas no van a la DIAN y no valen.");
+    expect(html).toContain("Las notas crédito sí se envían a la DIAN");
+    expect(html).toContain("tienen efecto real: no las practique aquí");
+    expect(html).not.toContain("anulan de verdad");
+    expect(html).not.toContain("nada de lo que emita");
     expect(html).toContain('role="status"');
   });
   it("sin confirmar lo dice", () => {
@@ -35,14 +39,14 @@ describe("EmissionModeBadge (MD2)", () => {
     expect(html).not.toContain("<svg");
     expect(html).toContain('title="Las facturas se envían a la DIAN');
   });
-  it("Pruebas: chip sólido con ícono, texto y «sin DIAN»; sigue diciendo que no llega a la DIAN", () => {
+  it("Pruebas: chip sólido con ícono y el texto «Pruebas»; el tooltip dice que las facturas no llegan a la DIAN y las notas crédito sí", () => {
     const html = badge("sandbox");
     expect(html).toContain('data-mode="sandbox"');
     expect(html).toContain("<svg");
     expect(html).toContain("Pruebas");
-    expect(html).toContain("sin DIAN");
+    expect(html).not.toContain("sin DIAN");
     expect(html).toContain("bg-mode-test");
-    expect(html).toContain("NO llegan a la DIAN");
+    expect(html).toContain("Las facturas NO llegan a la DIAN, pero las notas crédito sí");
   });
   it("sin confirmar: chip rojo sólido con ícono y texto", () => {
     const html = badge(null);

@@ -1,5 +1,6 @@
 "use client";
 
+import { submittingTitle } from "@/mappers/uxPulido";
 import { Loader2, Send } from "lucide-react";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { Alert } from "./ui/Alert";
@@ -22,6 +23,8 @@ export function drawerBlockedLabel(i: { rowStatus: { tone: string } | null; reje
   if (gate.reason === "catalog_loading") return "Cargando el catálogo de Siigo…";
   return gate.reason === "catalog_missing" || gate.reason === "catalog_unconfirmed" ? "Bloqueado: catálogo de Siigo sin confirmar" : "Bloqueado hasta confirmar el modo";
 }
+
+const ALERT_TARGETS: ReadonlySet<string> = new Set(["qe-unmapped", "qe-fallback", "qe-settings"]);
 
 export interface DrawerReason { label: string; target: string; fiscal?: boolean }
 
@@ -54,7 +57,7 @@ export function DrawerFooter(p: DrawerFooterProps) {
   if (p.held) return <Button variant="primary" size="lg" block onClick={p.onClose}>Cerrar el panel</Button>;
   if (p.isSubmitting) return (
     <>
-      <Alert tone="info" icon={<Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />} title="Emitiendo la factura a la DIAN…">
+      <Alert tone="info" icon={<Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />} title={submittingTitle(p.gate.modeConfirmed && p.gate.mode === "production")}>
         {p.retryAttempt > 0 && <>Siigo está ocupado. Reintentando: intento {p.retryAttempt} de {p.maxRetries}. </>}
         Puede tardar hasta 2 minutos. No cierre el panel ni recargue.
       </Alert>
@@ -62,17 +65,21 @@ export function DrawerFooter(p: DrawerFooterProps) {
     </>
   );
   const { gate } = p;
-  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas · sin DIAN";
+  // Reasons whose alert sits at the top of the drawer (unmapped items, fallback, Siigo settings) are not listed twice.
+  const reasons = p.reasons.filter((r) => !ALERT_TARGETS.has(r.target));
+  // «Modo sin verificar» is already the blocked button label and the mode banner: show the footer mode only when it adds something.
+  const showMode = gate.modeConfirmed;
+  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas";
   const modeTone = !gate.modeConfirmed ? TONE.red : gate.mode === "production" ? TONE.green : TONE.amber;
   const label = p.retrying ? "Reintentar emisión" : p.createsCustomer ? "Crear cliente y emitir" : "Emitir factura";
   return (
     <>
-      {!p.blockedLabel && (p.reasons.length > 0 || p.zeroTotal) && (
+      {!p.blockedLabel && (reasons.length > 0 || p.zeroTotal) && (
         <div role="status" data-testid="missing-reasons" className={`rounded-md border px-2.5 py-2 text-[13px] ${TONE.amber}`}>
           <div className="font-semibold">Para emitir falta:</div>
           <div className="text-xs">
-            {p.zeroTotal && <span>Total $ 0 · nada que facturar{p.reasons.length > 0 && " · "}</span>}
-            {p.reasons.map((r, i) => (
+            {p.zeroTotal && <span>Total $ 0 · nada que facturar{reasons.length > 0 && " · "}</span>}
+            {reasons.map((r, i) => (
               <span key={r.label}>{i > 0 && " · "}<button type="button" onClick={() => p.onGoTo(r)} className="underline">{r.label}</button></span>
             ))}
           </div>
@@ -81,9 +88,11 @@ export function DrawerFooter(p: DrawerFooterProps) {
       <Button variant="primary" size="lg" block data-testid="emit-button" onClick={() => p.canSubmit && p.onSubmit()} disabled={!p.canSubmit}>
         {p.blockedLabel ?? <><Send className="h-4 w-4" aria-hidden="true" />{label}</>}
       </Button>
-      <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted">
-        Modo: <span data-testid="footer-mode" className={`rounded-md border px-1.5 py-0.5 font-semibold ${modeTone}`}>{modeText}</span>
-      </div>
+      {showMode && (
+        <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted">
+          Modo: <span data-testid="footer-mode" className={`rounded-md border px-1.5 py-0.5 font-semibold ${modeTone}`}>{modeText}</span>
+        </div>
+      )}
     </>
   );
 }

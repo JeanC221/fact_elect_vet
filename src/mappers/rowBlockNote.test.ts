@@ -4,10 +4,10 @@ import { blockNote, mappingText } from "@/mappers/rowBlockNote";
 describe("rowBlockNote — qué dice bajo el «Facturar» gris", () => {
   it("mapeo: singular y plural", () => {
     expect(mappingText(1)).toBe("Falta mapear 1 producto");
-    expect(mappingText(3)).toBe("Faltan mapear 3 productos");
+    expect(mappingText(3)).toBe("Falta mapear 3 productos");
   });
   it("solo mapeo: el aviso es el del mapeo", () => {
-    expect(blockNote({ unmappedCount: 2, note: null })).toBe("Faltan mapear 2 productos");
+    expect(blockNote({ unmappedCount: 2, note: null })).toBe("Falta mapear 2 productos");
   });
   it("solo un campo: el motivo tal como lo dice la regla", () => {
     expect(blockNote({ unmappedCount: 0, note: "Correo del cliente vacío o inválido" })).toBe("Correo del cliente vacío o inválido");

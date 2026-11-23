@@ -26,10 +26,10 @@ describe("EmissionModeCards (MD3)", () => {
     expect(cards("sandbox", "production").indexOf("Modo actual")).toBeGreaterThan(cards("sandbox", "production").indexOf("Pruebas"));
   });
 
-  it("responde «¿Llega a la DIAN?» y «¿Tiene validez legal?» con Sí/No, sin depender del color", () => {
+  it("responde «¿Las facturas llegan a la DIAN?» y «¿Las facturas tienen validez legal?» con Sí/No, sin depender del color (UX1a)", () => {
     const html = cards("sandbox", "sandbox");
-    expect(html.match(/¿Llega a la DIAN\?/g)).toHaveLength(2);
-    expect(html.match(/¿Tiene validez legal\?/g)).toHaveLength(2);
+    expect(html.match(/¿Las facturas llegan a la DIAN\?/g)).toHaveLength(2);
+    expect(html.match(/¿Las facturas tienen validez legal\?/g)).toHaveLength(2);
     expect(html.match(/>No</g)).toHaveLength(2);
     expect(html.match(/>Sí</g)).toHaveLength(2);
     expect(html).not.toContain("status-rejected");

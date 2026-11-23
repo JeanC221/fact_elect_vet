@@ -57,9 +57,9 @@ export function DrawerPaymentLedger(p: DrawerPaymentLedgerProps) {
       {!credit && !needsMethod && <Line label="Medio">{p.paymentMethod}</Line>}
       {needsMethod && (
         <div className="flex flex-col gap-1">
-          <label htmlFor="qe-paymentMethod" className="text-[13px] font-semibold text-slate-text">Forma de pago</label>
+          <label htmlFor="qe-paymentMethod" className="text-[13px] font-semibold text-slate-text">Medio de pago</label>
           <select id="qe-paymentMethod" value={p.paymentMethod} disabled={p.disabled} aria-invalid={p.methodError ? true : undefined} onChange={(e) => p.onMethodChange(e.target.value)} onBlur={p.onMethodBlur} className={INPUT}>
-            <option value="">Elija la forma de pago…</option>
+            <option value="">Elija el medio de pago…</option>
             {p.methodOptions.map((m) => (<option key={m} value={m}>{m}</option>))}
           </select>
           {p.methodError && <p className="flex items-center gap-1 text-xs font-semibold text-status-rejected-text"><AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />{p.methodError}</p>}
@@ -68,7 +68,7 @@ export function DrawerPaymentLedger(p: DrawerPaymentLedgerProps) {
       {showPaid && (
         p.editingAmount ? (
           <div className="flex items-center gap-1">
-            <input id="qe-paidAmount" type="number" min={0} step="0.01" value={p.paid} disabled={p.disabled} onChange={(e) => p.onPaidChange(Math.round(Number(e.target.value) * 100) / 100)} className={INPUT} />
+            <input id="qe-paidAmount" aria-label="Valor pagado" type="number" min={0} step="0.01" value={p.paid} disabled={p.disabled} onChange={(e) => p.onPaidChange(Math.round(Number(e.target.value) * 100) / 100)} className={INPUT} />
             <Button variant="ghost" size="md" onClick={() => p.onEditAmount(false)} disabled={p.disabled} className="shrink-0"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Listo</Button>
           </div>
         ) : (

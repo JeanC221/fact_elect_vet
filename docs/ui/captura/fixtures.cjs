@@ -208,6 +208,7 @@ function entry(n, i, o = {}) {
     status: o.status ?? "Accepted",
     consultationId: String(48100 + i),
     paymentMethod: PAY[i % 4],
+    paymentMode: o.paymentMode ?? "contado", // sin modo, «Anular» sale bloqueado («forma de pago sin confirmar»)
     emittedAt: o.emittedAt ?? daysAgo(Math.floor(i / 3), 9 + (i % 8)),
     patientName: PEOPLE[i % PEOPLE.length][2],
     formSnapshot: snap(i, o.snap ?? {}),
@@ -248,7 +249,7 @@ function historyPage(url, entries = HISTORY) {
     total: list.length,
     page,
     pageSize,
-    counts: { rejected: entries.filter((e) => e.status === "Rejected").length },
+    counts: { rejected: entries.filter((e) => e.status === "Rejected").length, receipts: 0, receiptsTotal: 0, receiptsDone: 0 }, // el esquema actual (`historyPageSchema`) exige las tres cuentas de recibos
     skipped: 0,
   };
 }
@@ -262,8 +263,10 @@ const CN_QUEUE = {
     { provetCreditNoteId: "7740", consultationId: "48203", state: "unknown", message: "No se pudo confirmar si la nota crédito se creó en Siigo. Verifique en Siigo Nube.", siigoInvoiceId: guid(2048), totalCents: 3800000, lines: [], suggestedReason: null, detectedAt: daysAgo(2), businessDaysPending: 2, alert: "pending" },
     { provetCreditNoteId: "7742", consultationId: "48205", state: "full_reversal", message: "La nota crédito revierte la factura completa: use «Anular factura» en el Historial.", siigoInvoiceId: guid(2046), totalCents: 8500000, lines: [], suggestedReason: null, detectedAt: minsAgo(30), businessDaysPending: 0, alert: "pending" },
   ],
-  meta: { alertBusinessDays: 3, overdue: 2 },
+  meta: { alertBusinessDays: 3, overdue: 2, currentPaymentMode: "contado" },
 };
+// Campos que el esquema actual (`creditNoteQueueView.ts`) exige y las filas de arriba no traían.
+CN_QUEUE.items = CN_QUEUE.items.map((it, i) => ({ documentKey: `1126000${4500 + i}`, originKind: "consultation", invoicePaymentMode: "contado", creditNoteNumber: `1126000${6100 + i}`, ...it }));
 const ORIGINAL_FOR_CN = (id) => ({ entry: { ...entry(2047, 15), invoiceId: id, paymentMethod: "Efectivo" } });
 
 // ---- Settings: health + admin panels ------------------------------------------------

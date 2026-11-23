@@ -24,6 +24,7 @@ import {
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { loadCatalog, writeLocalCatalog } from "@/hooks/emissionOptionsStorage";
 import { FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { CATALOG_WARNING_MESSAGES, type CatalogLoad, type CatalogWarning, type ServerCatalog } from "@/mappers/siigoCatalogSnapshot";
@@ -448,6 +449,8 @@ export default function MappingPage() {
   const saveBlocked = paymentModeBlocksSave(mapping.invoicePaymentMode, mapping.creditPaymentTypeId, siigoPaymentTypes);
 
   const status = savedStatus({ loaded, isSaving, dirty, changes: touched.size });
+  // CA-02: recargar, cerrar o salir por el menú con cambios sin guardar pide confirmar.
+  useUnsavedChangesGuard(dirty && !isSaving, Math.max(touched.size, 1));
   const statusStyle = { loading: "text-muted", saving: "text-muted", dirty: "text-status-draft-text", saved: "text-status-accepted-text" }[status.kind];
   const StatusIcon = { loading: Loader2, saving: Loader2, dirty: Pencil, saved: CheckCircle2 }[status.kind];
 

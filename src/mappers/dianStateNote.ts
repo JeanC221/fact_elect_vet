@@ -22,8 +22,8 @@ export function dianPendingNote(r: PendingRow, now: Date): StateNote | null {
   // No stamp requested: the refresher never reads this row, so «la app pregunta sola» would be false. Keep the old note.
   if (r.stampRequested !== true) return checked ? { tone: "muted", text: `consultada ${checked}` } : null;
   const age = now.getTime() - new Date(r.emittedAt).getTime();
-  if (age >= PENDING_STOP_MS) return { tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con el área que corresponde." };
-  if (age > HOUR_MS) return { tone: "warn", text: "Más de 1 h sin respuesta · avise al área que corresponde" };
+  if (age >= PENDING_STOP_MS) return { tone: "warn", text: "Más de 72 h sin respuesta. La app dejó de preguntar: revise la factura en Siigo Nube con Administración." };
+  if (age > HOUR_MS) return { tone: "warn", text: "Más de 1 h sin respuesta · avise a Administración" };
   if (checked) return { tone: "muted", text: `Consultada ${checked} · la app vuelve a preguntar sola` };
   return { tone: "muted", text: "Aún sin consultar · la app pregunta sola en pocos minutos" };
 }

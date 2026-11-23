@@ -12,6 +12,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
 import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 import { annulmentInvoiceLabel, formatAnnulmentDate } from "@/components/CreditNoteModal";
+import { SandboxCreditNoteNote } from "@/components/SandboxCreditNoteNote";
+import type { CreditNoteModeNote } from "@/mappers/emissionModeCopy";
 
 /**
  * C-19 — confirm a PARTIAL credit note mirrored from Provet. One required
@@ -31,6 +33,7 @@ interface Props {
   fallbackClient?: { clientName: string; patientName: string } | null;
   isSubmitting: boolean;
   error: CreditNoteErrorView | null;
+  modeNote?: CreditNoteModeNote; // UX1a
   onClose: () => void;
   onConfirm: (reason: number, observations: string) => void;
 }
@@ -59,7 +62,7 @@ export function hasClientDoc(doc: string | undefined): doc is string {
   return !!doc && /\d/.test(doc);
 }
 
-export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubmitting, error, onClose, onConfirm }: Props) {
+export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubmitting, error, modeNote = null, onClose, onConfirm }: Props) {
   const [reason, setReason] = useState<number>(PARTIAL_DEFAULT_DIAN_REASON);
   const [observations, setObservations] = useState("");
 
@@ -103,11 +106,7 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
           {original && (<><dt className="text-muted">Factura</dt><dd>{invoiceLabel} · {formatCOP(original.total)} · {formatAnnulmentDate(original.emittedAt)}</dd></>)}
         </dl>
       }
-      consequence={
-        <>
-          <b>Esto no se puede deshacer.</b> La nota crédito va a la DIAN y descuenta {total} de la factura{invoiceLabel ? ` ${invoiceLabel}` : ""}.
-        </>
-      }
+      consequence={<><SandboxCreditNoteNote mode={modeNote} /><b>Esto no se puede deshacer.</b> La nota crédito va a la DIAN y descuenta {total} de la factura{invoiceLabel ? ` ${invoiceLabel}` : ""}.</>}
       notice={error ? <CreditNoteErrorNotice view={error} /> : undefined}
       confirmLabel={`Emitir nota crédito de ${total}`}
       busyLabel="Emitiendo…"
@@ -149,8 +148,8 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
         <p id="nc-reason-help" className="mt-1 text-xs text-muted">Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.</p>
       </div>
       <div>
-        <label htmlFor="nc-obs" className={LABEL}>Observaciones (opcional)</label>
-        <textarea id="nc-obs" value={observations} onChange={(e) => setObservations(e.target.value.slice(0, 400))} rows={2} className={`${FIELD} py-1.5`} disabled={isSubmitting} />
+        <label htmlFor="nc-obs" className={LABEL}>Observaciones (opcional) <span className="font-normal text-muted">{observations.length}/400</span></label>
+        <textarea id="nc-obs" value={observations} maxLength={400} onChange={(e) => setObservations(e.target.value)} rows={2} className={`${FIELD} py-1.5`} disabled={isSubmitting} />
       </div>
     </ConfirmDialog>
   );

@@ -380,7 +380,7 @@ describe("UnmappedItemError — unmapped lines are blocked in the mapper", () =>
     const err = thrown(withMapping([{ provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }]));
     expect(err.items).toEqual([{ name: "Consulta General", code: "SERV-CG-01", reason: "no_mapping" }]);
     expect(err.message).toContain("Consulta General");
-    expect(err.message).toContain("Ajustes → Mapeo de Catálogo");
+    expect(err.message).toContain("Ajustes → Catálogo");
   });
 
   it("an item mapped to null (explicitly unmapped in Ajustes) is refused", () => {

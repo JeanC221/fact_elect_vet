@@ -63,8 +63,7 @@ OUT_DIR=../despues/14.8 node capture.cjs drawer   # «después» de una microtar
 ```
 
 Grupos: `login cola drawer historial notas ajustes credenciales mapeo perfil otros movil` (`movil` solo con `VIEW_W` < 640: cola e historial en tarjetas). Cada captura queda descrita en
-`manifest.json` (pantalla, estado, cómo se forzó); `docs/ui/antes/INDICE.md` se generó de ahí. Chromium:
-`/opt/pw-browsers/chromium-1194` (ajustar `executablePath` en `lib.cjs` si cambia la versión).
+`manifest.json` (pantalla, estado, cómo se forzó); `docs/ui/antes/INDICE.md` se generó de ahí. Chromium: `lib.cjs` busca el más nuevo en `/opt/pw-browsers/chromium-*` (o `CHROMIUM_PATH`) y Playwright en `node_modules` o en `/opt/node-tools`.
 
 Cuando una microtarea cambia un texto o un rol que el script espera (`waitText`, `getByRole`), se actualiza el selector en
 `capture.cjs` en la misma microtarea.

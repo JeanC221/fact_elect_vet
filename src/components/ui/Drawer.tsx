@@ -11,6 +11,8 @@ export function drawerClasses(width: DrawerWidth = "md"): string {
   return `relative flex h-full max-w-full flex-col sm:border-l sm:border-grid-line bg-pure-white shadow-[-8px_0_24px_rgba(26,32,44,0.12)] ${WIDTH[width]}`;
 }
 
+const FIRST_ERROR_THEN_TITLE = ["[aria-invalid=\"true\"]", "h2[tabindex=\"-1\"]"] as const;
+
 interface DrawerProps {
   open: boolean;
   title: ReactNode;
@@ -27,12 +29,14 @@ interface DrawerProps {
   overlay?: ReactNode;
   /** Botones junto a la X (p. ej. «¿Cómo funciona?»). */
   headerActions?: ReactNode;
+  /** UX6 · F-01: al abrir, el foco va al primer campo con error y, si no hay, al título (no al botón de ayuda). */
+  focusFirstError?: boolean;
 }
 
 /** Panel lateral: encabezado fijo · cuerpo con scroll · pie fijo. Esc cierra; el foco queda dentro y se devuelve al cerrar. */
-export function Drawer({ open, title, onClose, children, footer, width = "md", busy = false, closeLabel = "Cerrar", overlay, headerActions }: DrawerProps) {
+export function Drawer({ open, title, onClose, children, footer, width = "md", busy = false, closeLabel = "Cerrar", overlay, headerActions, focusFirstError = false }: DrawerProps) {
   const titleId = useId();
-  const ref = useDialogBehavior<HTMLElement>({ open, busy, onClose });
+  const ref = useDialogBehavior<HTMLElement>({ open, busy, onClose, initialFocusSelectors: focusFirstError ? FIRST_ERROR_THEN_TITLE : undefined });
   if (!open) return null;
   return (
     <div
@@ -44,7 +48,7 @@ export function Drawer({ open, title, onClose, children, footer, width = "md", b
       <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={drawerClasses(width)}>
         {overlay}
         <header className="flex flex-none items-start gap-2 border-b border-grid-line px-4 py-3">
-          <h2 id={titleId} className="min-w-0 flex-1 text-base font-semibold text-slate-text">{title}</h2>
+          <h2 id={titleId} tabIndex={focusFirstError ? -1 : undefined} className="min-w-0 flex-1 text-base font-semibold text-slate-text">{title}</h2>
           {headerActions}
           <button
             type="button"

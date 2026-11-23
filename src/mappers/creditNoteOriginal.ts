@@ -34,7 +34,7 @@ export function indexInvoicesById(invoices: readonly ProvetInvoiceRaw[]): Map<st
 export function resolveCreditNoteOriginal(nc: ProvetInvoiceRaw, byId: ReadonlyMap<string, ProvetInvoiceRaw>): CreditNoteOriginal {
   const ncId = invoiceIdOf(nc);
   const originalInvoiceId = originalInvoiceIdOf(nc);
-  const unresolved = (why: string): CreditNoteOriginal => ({ kind: "unresolved", originalInvoiceId, message: `NC Provet #${ncId}: ${why}` });
+  const unresolved = (why: string): CreditNoteOriginal => ({ kind: "unresolved", originalInvoiceId, message: `Devolución #${ncId}: ${why}` });
   if (!nc.credit_note) return unresolved("el documento no es una nota crédito.");
   if (!originalInvoiceId) return unresolved("no trae el enlace a su factura original (credit_note_original_invoice).");
   const original = byId.get(originalInvoiceId);

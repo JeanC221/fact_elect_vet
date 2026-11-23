@@ -6,9 +6,9 @@ import type { InvoicePaymentMode } from "@/mappers/paymentMode";
  * Siigo Nube y se marca «Ya la hice en Siigo». Modo sin leer: neutro, no afirma quién la emite. Pura.
  */
 export function partialCreditNoteAlertText(mode: InvoicePaymentMode | undefined): string {
-  const first = "Se emite la factura ordinaria (arriba) por su valor completo; ";
+  const first = "Se emite la factura ordinaria por su valor completo; ";
   const last = " Confirme abajo antes de emitir.";
-  if (mode === "contado") return `${first}la nota crédito se emite después, aparte, desde «Notas crédito pendientes».${last}`;
-  if (mode === "credito") return `${first}la nota crédito de la devolución se hace después en Siigo Nube con el área que corresponde, y se marca «Ya la hice en Siigo» en la pestaña «Notas crédito».${last}`;
+  if (mode === "contado") return `${first}la nota crédito se emite después, aparte, desde la pestaña «Notas crédito».${last}`;
+  if (mode === "credito") return `${first}la nota crédito de la devolución se hace después en Siigo Nube con Administración, y se marca «Ya la hice en Siigo» en la pestaña «Notas crédito».${last}`;
   return `${first}la nota crédito de la devolución se gestiona después desde la pestaña «Notas crédito».${last}`;
 }

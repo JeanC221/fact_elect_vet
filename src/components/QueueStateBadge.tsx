@@ -42,7 +42,7 @@ function sinceNote(queueState: QueueStateWire): string | null {
   return at ? `desde las ${at}` : null;
 }
 
-const ASK_ADMIN = "Avise al área que corresponde";
+const ASK_ADMIN = "Avise a Administración";
 
 /**
  * The words reception reads for a row's billing state. Pure presentation over the server's `state`/`reason`;
@@ -81,7 +81,7 @@ export function queueStatusView(queueState: QueueStateWire | null | undefined): 
         : { label: "Sin fecha de finalización en Provet", tone: "warn", icon: "question", note: ASK_ADMIN, technical: null };
     case "DESCARTADA":
       // V3.2 — «Ya está en Siigo»: quién y cuándo vienen del servidor (`message`, `since`).
-      return { label: "Ya está en Siigo", tone: "neutral", icon: "archive", note: [message, sinceNote(queueState)].filter(Boolean).join(" · ") || null, technical: null };
+      return { label: "Descartada · ya en Siigo", tone: "neutral", icon: "archive", note: [message, sinceNote(queueState)].filter(Boolean).join(" · ") || null, technical: null };
     case "FACTURADO":
       return { label: "Facturada", tone: "ok", icon: "check", note: reason === "dian_pending" ? message : null, technical: reason === "legacy_history" || reason === "history_missing" ? technical : null };
     case "ERROR":

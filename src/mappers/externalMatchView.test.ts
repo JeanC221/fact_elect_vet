@@ -94,7 +94,7 @@ describe("externalPairNotes (consultas vs FV)", () => {
   });
   it("más consultas que FV ⇒ puede faltar facturar alguna", () => {
     const notes = externalPairNotes([many("a", AB), many("b", AB), many("c", AB)]);
-    expect(notes.get("a")).toBe("3 consultas y solo 2 FV del mismo valor: FV-3-20841, 20842 · puede faltar facturar alguna");
+    expect(notes.get("a")).toBe("3 consultas y solo 2 facturas de Siigo del mismo valor: FV-3-20841, 20842 · puede faltar facturar alguna");
   });
   it("las FV deben ser las mismas: otro conjunto es otro grupo; filas sin «many» no cuentan", () => {
     const rows = [

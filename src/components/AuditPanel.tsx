@@ -124,7 +124,7 @@ export function AuditPanel() {
         <PanelFailureAlert
           failure={failure}
           sessionText="Vuelva a entrar para ver la auditoría."
-          forbiddenText="Si necesita ver la auditoría, pídaselo al área que corresponde."
+          forbiddenText="Si necesita ver la auditoría, pídaselo a Administración."
         />
       )}
 

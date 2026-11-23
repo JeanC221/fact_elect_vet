@@ -42,9 +42,10 @@ describe("ConsultationReadOnlySummary — motivo (V5.2b)", () => {
     for (const t of ["Cliente y pago", "Creada", "Finalizada", "Total"]) expect(m).toContain(t);
     for (const t of ["Fechas", ">Cliente</h3>", ">Pago</h3>"]) expect(m).not.toContain(t);
   });
-  it("A (cajón): las líneas llevan encabezado, contador y fila de total", () => {
+  it("A (cajón): las líneas llevan encabezado y contador; el total va solo arriba (UX10 · C-15)", () => {
     const m = html(mk("DESCARTADA", { items: [{ code: "a", name: "VACUNA", quantity: 1, lineTotal: 83000 }, { code: "b", name: "JERINGA", quantity: 2, lineTotal: 3600 }] } as never));
-    for (const t of ["Líneas (2)", "Ítem", "Cant.", "Valor", "<tfoot"]) expect(m).toContain(t);
+    for (const t of ["Líneas (2)", "Ítem", "Cant.", "Valor"]) expect(m).toContain(t);
+    expect(m).not.toContain("<tfoot");
   });
   it("A (cajón): Ya facturada en Siigo en tono verde y con «Copiar» de la FV", () => {
     const m = html(mk("PENDIENTE", { externalMatch: { kind: "one", name: "FV-3-20790" } }));

@@ -1,7 +1,6 @@
-import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, LogOut, User } from "lucide-react";
+import { LogOut, User } from "lucide-react";
 import { buttonClasses } from "@/components/ui/Button";
 import { PasswordChangeForm } from "@/components/PasswordChangeForm";
 import { logoutAction } from "@/app/actions";
@@ -85,14 +84,15 @@ export default async function PasswordPage() {
   // L-08: con quién se entró (PC compartido). Un fallo de lectura solo quita el nombre.
   const displayName = session.mcp ? await findStaffUserById(sessionUserId(session)).then((u) => u?.displayName ?? null, () => null) : null;
 
+  // P-01: con la contraseña temporal (mcp) la página va sola, sin barra ni menú (sus enlaces llevarían de vuelta aquí).
+  // El cambio voluntario va dentro del marco de Ajustes (lo pone el layout): la barra trae «Cerrar sesión» y el menú, el camino de vuelta.
+  const Frame = session.mcp ? "main" : "div";
+  const frameClass = session.mcp
+    ? "flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4"
+    : "flex min-h-0 flex-1 items-start justify-center overflow-y-auto p-4";
   return (
-    <main className="flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4">
+    <Frame className={frameClass}>
       <section className="w-full max-w-sm space-y-3.5 rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
-        {!session.mcp && (
-          <Link href="/settings" className={`${buttonClasses({ variant: "secondary", size: "sm" })} self-start`}>
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Ajustes
-          </Link>
-        )}
         <header className="space-y-0.5">
           <h1 className="text-lg font-semibold text-slate-text">{session.mcp ? "Cree su contraseña" : "Cambiar contraseña"}</h1>
           <p className="text-[13px] text-muted">
@@ -118,12 +118,14 @@ export default async function PasswordPage() {
 
         <PasswordChangeForm email={session.email} action={changePasswordAction} />
 
-        <form action={logoutAction}>
-          <button type="submit" className={buttonClasses({ variant: "secondary", block: true })}>
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
-          </button>
-        </form>
+        {session.mcp && (
+          <form action={logoutAction}>
+            <button type="submit" className={buttonClasses({ variant: "secondary", block: true })}>
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
+            </button>
+          </form>
+        )}
       </section>
-    </main>
+    </Frame>
   );
 }

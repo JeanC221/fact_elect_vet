@@ -1,16 +1,11 @@
 import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
+import { INVOICE_CLAIM_STATE_TEXT } from "@/mappers/invoiceClaimStateText";
 import { businessDaysElapsed } from "@/mappers/creditNoteBusinessDays";
 import { isInvoicedBeforeAppStart } from "@/mappers/creditNoteOutsideApp";
 import {
-  creditNoteDate,
-  creditNoteInScope,
-  indexInvoicesById,
-  originLabel,
-  outsideAppMessage,
-  resolveCreditNoteOriginal,
-  type CreditNoteOriginal,
-  type CreditNoteOriginKind,
+  creditNoteDate, creditNoteInScope, indexInvoicesById, originLabel, outsideAppMessage, resolveCreditNoteOriginal,
+  type CreditNoteOriginal, type CreditNoteOriginKind,
 } from "@/mappers/creditNoteOriginal";
 import { analyzeProvetCreditNote, type PartialCreditLine } from "@/mappers/partialCreditNote";
 import { findFullReversalOfInvoice } from "@/mappers/creditNoteReversal";
@@ -193,16 +188,16 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       items.push(applyRowPolicy({ ...base, state, message, ...extra }, outsideMarked, input.invoicePaymentModes));
 
     if (claim?.status === "pending") {
-      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise al área que corresponde (Ajustes → Emisiones bloqueadas).");
+      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise a Administración (Ajustes → Herramientas → Emisiones bloqueadas).");
       continue;
     }
     if (claim?.status === "unknown" && claim.siigoCreditNoteId) {
       // Task 4.10 — the document exists in Siigo: not releasable (the server refuses too).
-      push("unknown", `${claim.lastError ?? `Siigo devolvió la nota crédito ${claim.siigoCreditNoteId} sin confirmar que la DIAN la aceptara.`} No se desbloquea desde Emisiones Bloqueadas: el documento existe en Siigo.`);
+      push("unknown", "Siigo devolvió la nota crédito sin confirmar que la DIAN la aceptara. No se desbloquea desde Emisiones bloqueadas: el documento existe en Siigo. Avise a Administración.");
       continue;
     }
     if (claim?.status === "unknown") {
-      push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y avise al área que corresponde (Ajustes → Emisiones bloqueadas).`);
+      push("unknown", "Resultado sin confirmar del último intento. Verifique en Siigo Nube y avise a Administración (Ajustes → Herramientas → Emisiones bloqueadas).");
       continue;
     }
     if (claim?.status === "rejected") {
@@ -220,7 +215,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (invoiceClaim.status !== "emitted") {
-      push("invoice_blocked", `La factura de ${originLabel(resolved)} está en estado «${invoiceClaim.status}». Resuélvalo antes de emitir la nota crédito.`);
+      push("invoice_blocked", `La factura de ${originLabel(resolved)} está ${INVOICE_CLAIM_STATE_TEXT[invoiceClaim.status] ?? "en un estado sin confirmar"}. Resuélvalo antes de emitir la nota crédito.`);
       continue;
     }
     if (analysis.kind === "full") {

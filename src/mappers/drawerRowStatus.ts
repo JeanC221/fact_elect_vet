@@ -22,7 +22,7 @@ export interface DrawerRowStatus {
 }
 
 const UNKNOWN_TEXT =
-  "No sabemos todavía si la factura se creó. La app lo está comprobando con Siigo; no la emita de nuevo. Si en 30 min sigue así, avise al área que corresponde.";
+  "No sabemos todavía si la factura se creó. La app lo está comprobando con Siigo; no la emita de nuevo. Si en 30 min sigue así, avise a Administración.";
 
 export function drawerRowStatus(
   queueState: QueueStateWire | null | undefined,
@@ -42,7 +42,7 @@ export function drawerRowStatus(
         text:
           reason === "before_billing_start"
             ? "Esta consulta se finalizó en Provet antes del inicio de la app. Se factura en Siigo Nube, no aquí."
-            : "Provet no informa cuándo se finalizó esta consulta. No la emita aquí; avise al área que corresponde.",
+            : "Provet no informa cuándo se finalizó esta consulta. No la emita aquí; avise a Administración.",
         blocksEmit: true,
         offerClose: true,
       };
@@ -85,7 +85,7 @@ export function drawerRowStatus(
       if (reason === "orphan_annulling") {
         return {
           tone: "amber",
-          text: "Hay una anulación sin confirmar en esta consulta. No la emita de nuevo; avise al área que corresponde.",
+          text: "Hay una anulación sin confirmar en esta consulta. No la emita de nuevo; avise a Administración.",
           blocksEmit: true,
           offerClose: false,
         };
@@ -93,7 +93,7 @@ export function drawerRowStatus(
       if (reason === "unknown_status") {
         return {
           tone: "red",
-          text: "El estado de esta consulta no se reconoce. No la emita; avise al área que corresponde.",
+          text: "El estado de esta consulta no se reconoce. No la emita; avise a Administración.",
           blocksEmit: true,
           offerClose: false,
         };

@@ -9,7 +9,7 @@ const ROW = "48213"; // happy-path consultation
 const rowBtn = (page, id) => page.locator("tr", { hasText: id }).getByRole("button", { name: "Facturar" });
 
 
-/** T16: bajo 1024 px XML, «Preguntar a la DIAN» y «Anular» están en el menú «⋯ Más acciones» de la fila. */
+/** T16: «Ver» y «PDF» quedan a la vista; «Descargar XML» y «Anular factura» están en el menú «⋯ Más acciones» de la fila. */
 async function rowAction(page, doc, name) {
   const row = page.locator("tr", { hasText: doc });
   const inline = row.getByRole("button", { name, exact: true });
@@ -444,23 +444,12 @@ async function groupHistorial() {
     await page.keyboard.press("Escape");
     await page.mouse.click(50, 400);
     await sleep(500);
-    await rowAction(page, "FV-1-2060", "Preguntar a la DIAN");
-    await sleep(1200);
-    await shot(page, "04-historial", "consulta-dian-toast", { pantalla: "Historial de Facturas", estado: "Consulta DIAN: aceptada (toast)", como: "POST /api/invoices/{id}/dian-status → outcome accepted" });
     await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Descargar PDF" }).click();
     await sleep(1200);
     await shot(page, "04-historial", "descarga-pdf-toast", { pantalla: "Historial de Facturas", estado: "Descarga de PDF (toast)", como: "GET /api/invoices/{id}/pdf con PDF ficticio" });
     await ctx.close();
   });
-  await run("historial dian throttled", async () => {
-    const { page, ctx } = await open("admin", { api: { "POST /api/invoices/*/dian-status": () => ({ json: { result: "throttled", entry: null } }) } });
-    await gotoHistory(page);
-    await waitText(page, "FV-1-2061");
-    await rowAction(page, "FV-1-2059", "Preguntar a la DIAN");
-    await sleep(1000);
-    await shot(page, "04-historial", "consulta-dian-limitada", { pantalla: "Historial de Facturas", estado: "Consulta DIAN repetida antes de 1 min", como: "dian-status responde result=throttled" });
-    await ctx.close();
-  });
+  // «Preguntar a la DIAN» ya no existe en la fila del historial (la consulta a la DIAN es automática): se retiró la captura «consulta-dian-limitada» (UX0).
   await run("historial vacío", async () => {
     const { page, ctx } = await open("admin", { api: { "GET /api/invoice-history": (r, url) => ({ json: F.historyPage(url, []) }) } });
     await gotoHistory(page);
@@ -518,7 +507,7 @@ async function groupNotas() {
   await run("nc lista", async () => {
     const { page, ctx } = await open("admin");
     await gotoCn(page);
-    await waitText(page, "Devolución #7731");
+    await waitText(page, "Devolución 11260006100");
     await shot(page, "05-notas-credito", "lista-con-vencidas", { pantalla: "Notas crédito pendientes", estado: "Lista con vencidas, listas, sin factura, inciertas", como: "Fixture de 5 notas crédito de Provet" }, { hd: true });
     await page.getByRole("button", { name: "Emitir nota crédito" }).first().click();
     await sleep(600);
@@ -538,7 +527,7 @@ async function groupNotas() {
     await run("nc " + slug, async () => {
       const { page, ctx } = await open("admin", { api });
       await gotoCn(page);
-      await waitText(page, "Devolución #7731");
+      await waitText(page, "Devolución 11260006100");
       await page.getByRole("button", { name: "Emitir nota crédito" }).first().click();
       await sleep(500);
       await page.locator("#nc-obs").fill("Devolución parcial acordada con el cliente (prueba).");
@@ -558,7 +547,7 @@ async function groupNotas() {
     const { page, ctx } = await open("admin", { api: { "GET /api/credit-note-queue": () => err(502, "requests_limit", "Provet /invoice/ falló (HTTP 429).") } });
     await gotoCn(page);
     await shot(page, "05-notas-credito", "error", { pantalla: "Notas crédito pendientes", estado: "Error al cargar", como: "502 con mensaje real de Provet 429" });
-    await page.getByRole("tab", { name: /Cola de consultas/ }).click();
+    await page.getByRole("tab", { name: /Por facturar/ }).click();
     await sleep(500);
     await shot(page, "05-notas-credito", "error-badge-en-cola", { pantalla: "Cola de Consultas", estado: "Badge «sin datos» en la pestaña Notas crédito", como: "Mismo error, vista desde la cola" });
     await ctx.close();
@@ -1133,7 +1122,9 @@ async function groupMovil() {
     const { page, ctx } = await open("admin");
     await gotoQueue(page);
     await shot(page, "12-movil", "cola-tarjetas", { pantalla: "Cola de Consultas (celular)", estado: "Tarjetas de solo lectura", como: "Fixture normal; viewport < 640" });
-    await page.getByRole("radio", { name: /Todas/ }).click();
+    await page.getByRole("button", { name: "Filtros" }).click(); // UX11 · C-05: bajo 640 px las vistas van tras «Filtros»
+    await shot(page, "12-movil", "cola-filtros-abiertos", { pantalla: "Cola de Consultas (celular)", estado: "Botón «Filtros» abierto", como: "Clic en «Filtros»" });
+    await page.getByRole("button", { name: /Todas/ }).click();
     await sleep(400);
     await shot(page, "12-movil", "cola-filtro-todas", { pantalla: "Cola de Consultas (celular)", estado: "Filtro «Todas»", como: "Clic en «Todas»" });
     await page.getByRole("button", { name: /48213/ }).first().click();

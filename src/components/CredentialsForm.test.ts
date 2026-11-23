@@ -20,7 +20,7 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).not.toContain("stamp.send");
     expect(html).not.toContain(".env");
     expect(html).not.toContain("dejar en blanco");
-    expect(html).toContain("Las llaves de Siigo las configura el área que corresponde en el servidor.");
+    expect(html).toContain("Las llaves de Siigo las configura Administración en el servidor.");
     expect(html).toContain("Para cambiar el modo no hace falta escribirlas.");
     expect(html).not.toContain("Escriba las 3 llaves para guardar");
     expect(html).toContain("Guardar modo de emisión");
@@ -35,7 +35,8 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).not.toMatch(/value="sandbox"[^>]*checked/);
     expect(html).toContain("Usar Pruebas");
     expect(html).toContain("Usar Producción");
-    expect(html).not.toContain("no van a la DIAN");
+    expect(html).not.toContain("no llegarán a la DIAN"); // el aviso de «Volver a Pruebas» no va en la vista de Producción
+    expect(html).toContain("Las notas crédito sí se envían a la DIAN"); // UX1a: la tarjeta Pruebas lo dice
     expect(html).not.toContain("facturas reales");
     expect(html).not.toContain("status-rejected");
   });
@@ -45,9 +46,9 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(render("production")).toMatch(/Producción<span id="emission-mode-current-production"/);
   });
 
-  it("llaves ya puestas: «Configurada en el servidor»; sin ellas, nada", () => {
-    expect(render("sandbox", true)).toContain("Configurada en el servidor");
-    expect(render("sandbox", false)).not.toContain("Configurada en el servidor");
+  it("llaves ya puestas: «Ya está en el servidor»; sin ellas, nada", () => {
+    expect(render("sandbox", true)).toContain("Ya está en el servidor");
+    expect(render("sandbox", false)).not.toContain("Ya está en el servidor");
   });
 
   it("la confirmación del cambio de modo no se pinta hasta pedirla", () => {
@@ -55,7 +56,7 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
   });
 
   it("O4: tras una prueba verde avisa que no se guardó; con rechazo o sin respuesta, no", () => {
-    const aviso = "Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy";
+    const aviso = "Las llaves funcionan. Esta pantalla no las guarda: si son nuevas, envíelas a soporte técnico";
     expect(renderToStaticMarkup(createElement(TestResult, { outcome: "ok" }))).toContain(aviso);
     expect(renderToStaticMarkup(createElement(TestResult, { outcome: "rejected" }))).not.toContain("Redeploy");
     expect(renderToStaticMarkup(createElement(TestResult, { outcome: "unavailable" }))).not.toContain("Redeploy");

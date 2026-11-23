@@ -17,7 +17,7 @@ import {
   type ItemFilter,
   type ItemStatusFilter,
 } from "./mappingSearch";
-import { suggestionSummary, unmappedSummary } from "./catalogMappingView";
+import { suggestionSummary, taxLabel, unmappedSummary } from "./catalogMappingView";
 import { provetTypeLabel } from "./unmappedExport";
 import { buildUnmappedExportRows, unmappedBreakdown, unmappedBreakdownText, unmappedCsv, unmappedCsvFilename } from "./unmappedExport";
 import { Alert } from "@/components/ui/Alert";
@@ -126,14 +126,6 @@ const COLUMNS = [
   "Impuesto",
   "Estado",
 ] as const;
-
-const TAX_LABELS: Record<string, string> = {
-  IVA_19: "IVA 19 %",
-  IVA_5: "IVA 5 %",
-  EXCLUIDO: "Excluido",
-  EXENTO: "Exento",
-  INC: "INC",
-};
 
 const NOTE = "mt-0.5 block text-xs text-muted";
 
@@ -414,7 +406,7 @@ export function CatalogMapping({
                         )}
                       </td>
                       <td className="border-l border-grid-line px-3 py-2 text-muted">
-                        {row.siigoTaxClassification ? TAX_LABELS[row.siigoTaxClassification] ?? row.siigoTaxClassification : "—"}
+                        {taxLabel(row.siigoTaxClassification)}
                       </td>
                       <td className="border-l border-grid-line px-3 py-2">
                         {row.mapped ? (

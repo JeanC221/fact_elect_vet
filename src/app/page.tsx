@@ -1,6 +1,7 @@
 "use client";
 
 import { awaitingLiveVerdict } from "@/mappers/queueAwaitingVerdict";
+import { syncedToastText } from "@/mappers/uxOrtografia";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
@@ -53,6 +54,7 @@ import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
 import { ExternalInvoiceMatchDialog } from "@/components/ExternalInvoiceMatchDialog";
 import { annulmentErrorView, partialCreditNoteErrorView, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
+import { creditNoteModeNote } from "@/mappers/emissionModeCopy";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { resolvePollMs, useConsultationQueue } from "@/hooks/useConsultationQueue";
@@ -67,10 +69,11 @@ import { partitionQueueRows } from "@/mappers/queueStateWire";
 import { rowEmitReadiness, type EmitReadiness } from "@/mappers/quickEmitReadiness";
 import { IDLE, stepDirectConfirm, type DirectConfirmAction, type DirectConfirmState } from "@/mappers/directConfirmState";
 import type { QueueDirect, RowFocus } from "@/components/QueueRowActions";
+import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 
 type Tab = "queue" | "history" | "creditNotes";
 
-const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Por facturar" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
+const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Por facturar" }, { id: "history", label: "Historial" }, { id: "creditNotes", label: "Notas crédito" }];
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
   const cls = "mt-0.5 h-4 w-4 shrink-0";
@@ -227,7 +230,7 @@ export default function HomePage() {
   // logic, persistence & fallback live in useConsultationQueue).
   const handleRefreshConsultations = useCallback(async () => {
     const r = await handleRefresh();
-    if (r.ok) showToast(`${r.count} consultas sincronizadas desde Provet`, "ok");
+    if (r.ok) showToast(syncedToastText(r.count), "ok");
   }, [handleRefresh, showToast]);
 
   // `isRefreshing` is deliberately NOT here. The poll (every 20 s) and the manual refresh both set it, and with
@@ -476,11 +479,11 @@ export default function HomePage() {
       );
       const creditNoteStatus = (server?.entry ?? local.creditNoteEntry).status;
       void reloadHistory();
-      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${siigoDocLabel((server?.entry ?? local.creditNoteEntry).invoiceNumber)}`);
       setAnnulTarget(null);
       // M-24: el número visible (NC-1-322 / FV-1-2061), no el GUID de Siigo; sin número conocido, el id.
-      const creditNoteLabel = (server?.entry ?? local.creditNoteEntry).invoiceNumber ?? response.id;
-      const invoiceLabel = history.find((e) => e.invoiceId === annulTarget.invoiceId)?.invoiceNumber ?? annulTarget.invoiceId;
+      const creditNoteLabel = (server?.entry ?? local.creditNoteEntry).invoiceNumber ?? siigoDocLabel(null);
+      const invoiceLabel = history.find((e) => e.invoiceId === annulTarget.invoiceId)?.invoiceNumber ?? siigoDocLabel(null);
       showToast(annulmentToastMessage(creditNoteLabel, invoiceLabel, creditNoteStatus), annulmentToastTone(creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) {
@@ -528,9 +531,9 @@ export default function HomePage() {
       }
       const server = parseHistoryResult(data);
       void reloadHistory();
-      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${data.id}`);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${siigoDocLabel(server?.entry?.invoiceNumber)}`);
       setCnTarget(null);
-      showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`, "ok");
+      showToast(`Nota crédito ${siigoDocLabel(server?.entry?.invoiceNumber)} emitida para la devolución #${cnTarget.provetCreditNoteId}`, "ok");
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);
@@ -612,7 +615,7 @@ export default function HomePage() {
           <ConsultationQueue rows={awaitingVerdict ? [] : queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading || awaitingVerdict} disableActions={disableActions || awaitingVerdict} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={isConnectionNotice(queueFetchError) ? lastOkAt : null} connectionIssue={isConnectionNotice(queueFetchError)} />
         )}
         {tab === "creditNotes" && (
-          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} onMarkOutside={outsideMark.open} onUnmarkOutside={(item) => void outsideMark.undo(item)} unmarkingId={outsideMark.unmarkingId} loadedAt={cnLoadedAt} />
+          <CreditNoteQueuePanel isAdmin={isAdmin} data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} onMarkOutside={outsideMark.open} onUnmarkOutside={(item) => void outsideMark.undo(item)} unmarkingId={outsideMark.unmarkingId} loadedAt={cnLoadedAt} />
         )}
         {tab === "history" && (
           <InvoiceHistory onGoToQueue={() => setTab("queue")} entries={history} rows={rows} receipts={historyPage.receipts} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} />
@@ -625,8 +628,8 @@ export default function HomePage() {
           onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
         <CreditNoteOutsideDialog item={outsideMark.target} clientPatient={outsideMark.target ? [cnRowContext(outsideMark.target).client, cnRowContext(outsideMark.target).patient].filter(Boolean).join(" · ") : undefined} siigoNumber={outsideMark.siigoNumber} onSiigoNumberChange={outsideMark.setSiigoNumber} busy={outsideMark.busy} error={outsideMark.error} onConfirm={() => void outsideMark.confirm()} onCancel={outsideMark.close} />
-        {!readOnly && <CreditNoteModal row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
-        {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
+        {!readOnly && <CreditNoteModal modeNote={creditNoteModeNote(options.gate)} row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
+        {!readOnly && <PartialCreditNoteDrawer modeNote={creditNoteModeNote(options.gate)} item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         <ToastRegion>
           {toast && (

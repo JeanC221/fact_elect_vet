@@ -27,7 +27,7 @@ const CARDS: Record<EnvironmentMode, CardInfo> = {
     icon: <FlaskConical className={ICON} aria-hidden="true" />,
     llega: false,
     head: "bg-mode-test-soft text-mode-test-ink",
-    foot: "Solo para practicar. Las facturas quedan en Siigo.",
+    foot: "Solo para practicar facturas. Las facturas quedan en Siigo y no van a la DIAN. Las notas crédito sí se envían a la DIAN.",
     radio: "Usar Pruebas",
   },
   production: {
@@ -69,8 +69,8 @@ export function EmissionModeCards({ mode, initialMode, disabled, onChange }: Emi
               {initialMode === m && <span id={`emission-mode-current-${m}`} className="ml-auto rounded-sm bg-pure-white px-1.5 py-0.5 text-xs font-semibold text-slate-text">Modo actual</span>}
             </span>
             <span className="flex flex-col gap-1 px-3 py-2">
-              <Answer question="¿Llega a la DIAN?" yes={c.llega} />
-              <Answer question="¿Tiene validez legal?" yes={c.llega} />
+              <Answer question="¿Las facturas llegan a la DIAN?" yes={c.llega} />
+              <Answer question="¿Las facturas tienen validez legal?" yes={c.llega} />
             </span>
             <span className="px-3 pb-2 text-[13px] text-muted">{c.foot}</span>
             <span className="mt-auto flex items-center gap-2 border-t border-grid-line px-3 py-2 text-sm font-medium text-slate-text">

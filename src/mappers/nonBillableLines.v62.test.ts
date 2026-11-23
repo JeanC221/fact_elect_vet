@@ -126,7 +126,7 @@ describe("V6.2 — every line is a $0 non-billable item: nothing to invoice, nev
     expect(queueReasonView(queueRow(rows, 0))).toMatchObject({ title: "Sin cobro · total $ 0", lines: ["No hay nada que facturar."] });
     expect(queueReasonView(queueRow(rows, 40000))).toMatchObject({
       title: "Sin cobro",
-      lines: ["Solo trae ítems que no se facturan (Control y corte de puntos).", "La cabecera de Provet dice $ 40000.00: revise la factura en Provet."],
+      lines: ["Solo trae ítems que no se facturan (Control y corte de puntos).", "La cabecera de Provet dice $40.000: revise la factura en Provet."],
     });
   });
 });

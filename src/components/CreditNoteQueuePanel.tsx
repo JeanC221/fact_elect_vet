@@ -11,6 +11,7 @@ import { CreditNoteQueueHead } from "@/components/CreditNoteQueueHead";
 import { EMPTY_FILTERS, filterCreditNotes, type CreditNoteFilters } from "@/mappers/creditNoteQueueFilter";
 import { useNow } from "@/hooks/useNow";
 import { useState } from "react";
+import { CN_LOAD_ERROR_BODY, CN_LOAD_ERROR_TITLE } from "@/mappers/uxEstados";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
@@ -55,6 +56,8 @@ interface Props {
   loadedAt?: number | null;
   /** Tests (static markup): the filters the tab starts with. */
   defaultFilters?: CreditNoteFilters;
+  /** N-01: el detalle técnico del fallo solo lo ve administración. */
+  isAdmin?: boolean;
 }
 
 const COLUMNS = 8;
@@ -62,7 +65,7 @@ const COLUMNS = 8;
 // Re-exported: the tests and the page import them from here.
 export { creditNoteAmount, creditNoteBadgeTone };
 
-export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null, defaultFilters = EMPTY_FILTERS }: Props) {
+export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null, defaultFilters = EMPTY_FILTERS, isAdmin = false }: Props) {
   const all = data?.items ?? [];
   const items = all.filter((i) => !i.outsideMarked);
   const marked = all.filter((i) => i.outsideMarked);
@@ -91,15 +94,15 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
           <Alert
             tone="err"
             icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-            title="No se pudo consultar Provet"
+            title={CN_LOAD_ERROR_TITLE}
             actions={
               <Button variant="secondary" size="sm" onClick={onRefresh} disabled={isLoading}>
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Reintentar
               </Button>
             }
-            detail={<p className="mt-1 break-words">{loadError}</p>}
+            detail={isAdmin ? <p className="mt-1 break-words">{loadError}</p> : undefined}
           >
-            No sabemos si hay devoluciones por emitir. No se perdió nada. Intente de nuevo en un minuto; si sigue igual, revise en Provet.
+            {CN_LOAD_ERROR_BODY}
           </Alert>
         </div>
       )}

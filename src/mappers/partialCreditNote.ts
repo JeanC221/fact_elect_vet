@@ -154,7 +154,7 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
   const invalid = (code: InvalidCreditNoteCode, message: string): PartialCreditNoteAnalysis => ({
     kind: "invalid",
     code,
-    message: `NC Provet #${provetCreditNoteId}: ${message}`,
+    message: `Devolución #${provetCreditNoteId}: ${message}`,
     consultationId,
     provetCreditNoteId,
   });

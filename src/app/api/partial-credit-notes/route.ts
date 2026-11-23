@@ -165,7 +165,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // An unread, unfinished or numberless original, or an NC of an NC (Q7: manual, outside the app): refused before any claim.
     if (link.kind === "unresolved") return fail(409, "credit_note_invalid", link.message);
     if (link.kind === "credit_note") {
-      return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: revierte otra nota crédito. Ese caso se resuelve a mano, fuera de la app.`);
+      return fail(409, "credit_note_invalid", `Devolución #${provetCreditNoteId}: revierte otra nota crédito. Ese caso se resuelve a mano, fuera de la app.`);
     }
     documentKey = link.documentKey;
     const originalInvoice = link.original;
@@ -175,7 +175,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     invoiceTotalCents = originalInvoice.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
     // V8.4 — a link whose id is not numeric is the NC's own defect, not a Provet outage.
-    if (err instanceof ProvetApiError && err.code === "invalid_invoice_id") return fail(409, "credit_note_invalid", `NC Provet #${provetCreditNoteId}: ${err.message} Revísela en Provet.`);
+    if (err instanceof ProvetApiError && err.code === "invalid_invoice_id") return fail(409, "credit_note_invalid", `Devolución #${provetCreditNoteId}: ${err.message} Revísela en Provet.`);
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
     }
@@ -331,19 +331,19 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       // deadline, not by Siigo's own 120 s: same `unknown` claim, honest code.
       // F-03 — Siigo answered 2xx: the credit note exists, only its body was unreadable.
       if (err instanceof SiigoResponseUnreadableError) {
-        return fail(502, "credit_note_created_unreadable", `${err.message} Quedó bloqueada: resuélvala en el panel de Emisiones Bloqueadas.`);
+        return fail(502, "credit_note_created_unreadable", `${err.message} Quedó bloqueada: resuélvala en el panel de Emisiones bloqueadas.`);
       }
       if (postTimeoutMs < SIIGO_POST_TIMEOUT_MS && err instanceof SiigoApiError && err.code === "request_timeout") {
         return fail(
           504,
           "credit_note_time_budget_exhausted",
-          "Se agotó el tiempo de la petición antes de que Siigo confirmara la nota crédito; pudo haberse creado igualmente. Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones Bloqueadas antes de reintentar.",
+          "Se agotó el tiempo de la petición antes de que Siigo confirmara la nota crédito; pudo haberse creado igualmente. Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones bloqueadas antes de reintentar.",
         );
       }
       return fail(
         502,
         "credit_note_unknown",
-        `No se pudo confirmar si Siigo creó la nota crédito (${reason}). Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones Bloqueadas antes de reintentar.`,
+        `No se pudo confirmar si Siigo creó la nota crédito (${reason}). Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones bloqueadas antes de reintentar.`,
       );
     }
     if (err instanceof SiigoApiError) return fail(err.status ?? 502, err.code, err.message);

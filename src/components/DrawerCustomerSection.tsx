@@ -72,8 +72,8 @@ export function DrawerCustomerSection({ customer, values, provet, errors, editin
       </div>
       {fold && <DrawerCustomerFold view={view} open={open} name={values.personType === "Company" ? values.name : joinNames(values.firstName, values.lastName)} documentLabel={`${values.identificationType} ${values.identificationNumber}`} onToggle={() => onCustomerOpen(!open)} />}
       <div id="qe-customer-body" data-testid={fold ? "customer-fold-body" : undefined} hidden={fold && !open}>
-        <DrawerCustomerBlock view={view} editingDocument={editingDocument} disabled={disabled} onRetry={retry} onEditDocument={editDocument} onDocumentChange={changeDocument} onRestoreProvet={restore}>
-          <DrawerCustomerFields view={view} values={values} errors={errors} warnings={warnings} origins={view.state === "new" || view.state === "unconfirmed" ? origins : {}} disabled={disabled} onChange={change} onTouch={onTouch} />
+        <DrawerCustomerBlock view={view} editingDocument={editingDocument} disabled={disabled} onRetry={retry} onEditDocument={editDocument} onDocumentChange={changeDocument} onRestoreProvet={restore} folded={fold}>
+          <DrawerCustomerFields view={view} values={values} errors={errors} warnings={warnings} origins={view.state === "new" || view.state === "unconfirmed" ? origins : {}} disabled={disabled} onChange={change} onTouch={onTouch} folded={fold} />
         </DrawerCustomerBlock>
       </div>
     </>

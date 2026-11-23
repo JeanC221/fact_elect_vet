@@ -54,3 +54,19 @@ export function suggestionSummary(byCode: number, byName: number, review: number
     text: "Aún no se guardó nada. Revise las filas marcadas «Sugerido» —el producto decide IVA, cuenta e inventario en Siigo— y pulse «Guardar».",
   };
 }
+
+const TAX_LABELS: Record<string, string> = {
+  Taxed: "Gravado",
+  Exempt: "Exento",
+  Excluded: "Excluido",
+  IVA_19: "IVA 19 %",
+  IVA_5: "IVA 5 %",
+  EXCLUIDO: "Excluido",
+  EXENTO: "Exento",
+  INC: "INC",
+};
+
+/** Clasificación de impuesto de Siigo en español (CA-01). Un valor desconocido se muestra tal cual. */
+export function taxLabel(classification: string | null | undefined): string {
+  return classification ? TAX_LABELS[classification] ?? classification : "—";
+}

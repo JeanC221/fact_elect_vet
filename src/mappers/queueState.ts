@@ -232,7 +232,7 @@ function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, sta
       return {
         state: "ERROR",
         reason: "unknown_status",
-        message: "Estado desconocido: no la facture; avise al área que corresponde",
+        message: "Estado desconocido: no la facture; avise a Administración",
       };
   }
 }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { CircleHelp } from "lucide-react";
-import { pantallaPorId } from "@/content/ayuda";
+import { guiaHref, pantallaPorId } from "@/content/ayuda";
 import { AyudaContenido } from "@/components/AyudaContenido";
 import { Drawer } from "@/components/ui/Drawer";
 import { buttonClasses } from "@/components/ui/Button";
@@ -31,7 +31,7 @@ export function AyudaPanel({ pantalla, open, onClose, soloConsulta = false }: Pa
     <Drawer open={open} onClose={onClose} title={<>Cómo funciona: {p.titulo}</>} closeLabel="Cerrar la ayuda"
       footer={
         <div className="flex items-center justify-between gap-2">
-          <Link href="/ayuda" className="text-[13px] font-semibold text-clinical-blue underline underline-offset-2 hover:text-clinical-blue-hover">Ver la guía completa</Link>
+          <Link href={guiaHref(p)} className="text-[13px] font-semibold text-clinical-blue underline underline-offset-2 hover:text-clinical-blue-hover">Ver la guía completa</Link>
           <button type="button" onClick={onClose} className={buttonClasses({ variant: "secondary", size: "md" })}>Cerrar</button>
         </div>
       }
@@ -42,7 +42,8 @@ export function AyudaPanel({ pantalla, open, onClose, soloConsulta = false }: Pa
 }
 
 /** «¿Cómo funciona?» (en celular «Ayuda»): abre el panel de ayuda de la pantalla. */
-export function AyudaBoton({ pantalla, className }: { pantalla: string; className?: string }) {
+/** AJ-02: `label` distingue dos botones en la misma pantalla (cada uno abre un texto distinto). */
+export function AyudaBoton({ pantalla, className, label = "¿Cómo funciona?" }: { pantalla: string; className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const soloConsulta = useIsReadOnlyViewport();
   if (!pantallaPorId(pantalla)) return null;
@@ -50,7 +51,7 @@ export function AyudaBoton({ pantalla, className }: { pantalla: string; classNam
     <>
       <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={(e) => { e.currentTarget.focus(); setOpen(true); }} className={className ? `${AYUDA_BOTON_CLASSES} ${className}` : AYUDA_BOTON_CLASSES}>
         <CircleHelp className="h-4 w-4" aria-hidden="true" />
-        <span className="max-sm:hidden">¿Cómo funciona?</span>
+        <span className="max-sm:hidden">{label}</span>
         <span className="sm:hidden">Ayuda</span>
       </button>
       <AyudaPanel pantalla={pantalla} open={open} onClose={() => setOpen(false)} soloConsulta={soloConsulta} />

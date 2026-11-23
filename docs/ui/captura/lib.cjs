@@ -1,7 +1,22 @@
 // Capture framework: sessions, API interception, screenshots, manifest.
 const fs = require("fs");
 const path = require("path");
-const { chromium } = require("/home/user/fact_elect_vet/node_modules/playwright-core");
+// Playwright: the repo's own copy if installed, else the container's global one (`/opt/node-tools`, pre-installed).
+const loadChromium = () => {
+  for (const id of ["/home/user/fact_elect_vet/node_modules/playwright-core", "playwright", "/opt/node-tools/node_modules/playwright"]) {
+    try { return require(id).chromium; } catch { /* try the next */ }
+  }
+  throw new Error("No hay Playwright: instale playwright-core o use el global de /opt/node-tools");
+};
+const chromium = loadChromium();
+/** `CHROMIUM_PATH` wins; otherwise the newest `/opt/pw-browsers/chromium-*` (its folder is `chrome-linux` or `chrome-linux64`). */
+const chromiumPath = () => {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const root = "/opt/pw-browsers";
+  const dirs = fs.readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => parseInt(b.slice(9), 10) - parseInt(a.slice(9), 10));
+  for (const d of dirs) for (const sub of ["chrome-linux64", "chrome-linux"]) { const f = path.join(root, d, sub, "chrome"); if (fs.existsSync(f)) return f; }
+  throw new Error("No se encontró Chromium en " + root);
+};
 const F = require("./fixtures.cjs");
 
 const BASE = process.env.BASE_URL || "http://localhost:3100";
@@ -26,7 +41,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let browser;
 async function getBrowser() {
-  if (!browser) browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
+  if (!browser) browser = await chromium.launch({ executablePath: chromiumPath(), args: ["--no-sandbox"] });
   return browser;
 }
 

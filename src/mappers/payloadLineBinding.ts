@@ -106,7 +106,7 @@ export function checkPayloadLinesAgainstRows(
       code: "unmapped_item",
       message:
         `Filas de la factura de Provet sin un producto de Siigo con código e impuestos en el mapeo guardado: ${listed(unmapped)}. ` +
-        `Un administrador debe mapear el ítem en Ajustes → Mapeo de catálogos («Sincronizar» y «Guardar»). ${NOTHING_SENT}`,
+        `Un administrador debe mapear el ítem en Ajustes → Catálogo («Sincronizar» y «Guardar»). ${NOTHING_SENT}`,
     };
   }
 

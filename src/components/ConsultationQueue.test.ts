@@ -281,7 +281,7 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("Q-05: «Todas» and «Sin finalizar» empty states never claim «Sin consultas pendientes»", () => {
     expect(html([])).not.toContain("Sin consultas pendientes");
     expect(html([], { refreshSeconds: 20 })).toContain("La lista se actualiza sola cada 20 segundos.");
-    expect(html([], { refreshSeconds: 20 })).toContain("avise al área que corresponde");
+    expect(html([], { refreshSeconds: 20 })).toContain("avise a Administración");
   });
 
   it("14.6: con aviso de conexión y sin filas, el vacío no dice «todo facturado»", () => {
@@ -378,7 +378,7 @@ describe("Columnas de la cola — Documento y Finalizada (sin Creada)", () => {
 
   it("orden y títulos: Factura, Cliente, Documento, Paciente, Total, Finalizada y Estado; sin columna Creada", () => {
     const out = html([closed]);
-    for (const t of ["Factura", "Cliente", "Documento", "Paciente", "Total", "Finalizada", "Estado"]) expect(out).toContain(t);
+    for (const t of ["N.º Provet", "Cliente", "Documento", "Paciente", "Total", "Finalizada", "Estado"]) expect(out).toContain(t);
     expect(out.indexOf("Documento")).toBeLessThan(out.indexOf("Paciente"));
     expect(out.indexOf("Total")).toBeLessThan(out.indexOf("Finalizada"));
     expect(out).not.toContain(">Creada<");
@@ -540,13 +540,13 @@ describe("«Ver consulta» (ojo) en el escritorio", () => {
 
 describe("V2.5 — número de factura en la cola", () => {
   const num = (id: string) => ({ ...row(id, S("PENDIENTE", null, null)) });
-  it("la columna se llama «Factura», muestra el número sin «#» y el buscador lo dice", () => {
+  it("la columna se llama «N.º Provet», muestra el número sin «#» y el buscador lo dice", () => {
     const m = html([num("11260004512")]);
-    expect(m).toContain(">Factura<");
+    expect(m).toContain(">N.º Provet<");
     expect(m).toContain("11260004512");
     expect(m).not.toContain("#11260004512");
     expect(m).toContain('placeholder="Cliente, paciente o n.º de factura"');
-    expect(m).toContain("Cola de facturas");
+    expect(m).toContain("Ventas por facturar");
   });
 });
 

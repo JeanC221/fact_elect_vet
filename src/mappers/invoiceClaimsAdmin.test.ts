@@ -138,6 +138,8 @@ describe("interpretReleaseResponse", () => {
   it("reports success on 200", () => {
     const out = interpretReleaseResponse(200, { released: true, consultationId: "CON-1" }, "CON-1");
     expect(out.kind).toBe("released");
+    // UX5 (T-02): el identificador va con el nombre del documento, no «Consulta CON-1» crudo.
+    expect(out.kind === "released" && out.message).toMatch(/^Consulta #CON-1 desbloqueada/);
     expect(out.message).toContain("CON-1");
   });
 
@@ -294,7 +296,7 @@ describe("Task 6.11 — reconciliation status", () => {
     it("14.20d (AD-03): the stale notice has no «cron», «workflow» or «GitHub»; the scheduled task name is a last line for support", () => {
       const stale = heartbeatNotice(ok(ago(HEARTBEAT_STALE_MS + 60_000)), NOW)?.text ?? "";
       expect(stale).toContain("Revisar ahora en Siigo");
-      expect(stale).toContain("área que corresponde");
+      expect(stale).toContain("Administración");
       for (const t of [stale, heartbeatNotice({ status: "none" }, NOW)?.text, heartbeatNotice({ status: "unreadable" }, NOW)?.text, heartbeatNotice(ok("not a date"), NOW)?.text]) {
         expect(t).not.toMatch(/\bcron\b|workflow|GitHub|reconciliaci/i);
       }
@@ -499,5 +501,11 @@ describe("M.3 — release availability and wording", () => {
     const cn = inFlightMessage(2, 6, "credit_note");
     expect(cn).toContain("Siigo Nube");
     expect(cn).not.toContain("revisión automática");
+  });
+});
+
+describe("UX5 (T-02) — no development note on screen", () => {
+  it("the annulled credit-note claim has no «Reservado…» line", () => {
+    expect(JSON.stringify(creditNoteClaimPresentation("annulled"))).not.toContain("Reservado");
   });
 });

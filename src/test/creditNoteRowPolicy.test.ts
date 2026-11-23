@@ -10,11 +10,11 @@ import type { Queryable } from "@/services/db";
  */
 type Expected = Pick<CreditNoteRowPolicy, "emit" | "goToInvoice" | "markOutside" | "modeBlock" | "label" | "note">;
 const CREDIT_NOTE_CREDIT =
-  "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. La nota crédito se hace en Siigo Nube con el área que corresponde.";
+  "Esta factura se emitió a crédito y tiene (o tendrá) un recibo de abono en Siigo. La nota crédito se hace en Siigo Nube con Administración.";
 const CREDIT_NOTE_UNKNOWN =
-  "No se pudo confirmar cómo se emitió esta factura. Haga la nota crédito en Siigo Nube con el área que corresponde, o pida al área que corresponde reparar el historial.";
-const ANNUL_CREDIT = "A crédito: anúlela en Siigo Nube con el área que corresponde.";
-const ANNUL_UNKNOWN = "Forma de pago sin confirmar: anúlela en Siigo Nube con el área que corresponde.";
+  "No se pudo confirmar cómo se emitió esta factura. Haga la nota crédito en Siigo Nube con Administración, o pida a Administración reparar el historial.";
+const ANNUL_CREDIT = "A crédito: anúlela en Siigo Nube con Administración.";
+const ANNUL_UNKNOWN = "Forma de pago sin confirmar: anúlela en Siigo Nube con Administración.";
 const MESSAGE = "mensaje del servidor";
 
 const off = { emit: false, goToInvoice: false, markOutside: false, modeBlock: null } as const;
@@ -34,7 +34,7 @@ const TABLE: Array<[string, CreditNoteQueueState, unknown, Expected]> = [
 
 const UNCHANGED: Array<[CreditNoteQueueState, string]> = [
   ["in_progress", "Emisión en curso"],
-  ["unknown", "Resultado incierto"],
+  ["unknown", "Resultado sin confirmar"],
   ["rejected", "Rechazada por la DIAN"],
   ["invoice_blocked", "Factura bloqueada"],
   ["invalid", "Revisar en Provet"],

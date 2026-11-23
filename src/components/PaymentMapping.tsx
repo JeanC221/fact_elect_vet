@@ -19,7 +19,7 @@ interface PaymentMappingProps {
 }
 
 const COLUMNS = [
-  "Método de pago de la app",
+  "Medio de pago en Provet",
   "Tipo de pago en Siigo",
   "Categoría",
   "Estado",
@@ -27,7 +27,7 @@ const COLUMNS = [
 
 const CATEGORY_LABELS: Record<string, string> = {
   Cartera: "Cartera (venta)",
-  CarteraProveedor: "Cartera/Proveedor (venta y compra)",
+  CarteraProveedor: "Cartera/Proveedor (cuentas por cobrar y por pagar)",
 };
 
 interface PaymentPickerProps {
@@ -95,7 +95,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
   return (
     <section className="flex flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Métodos de pago</h2>
+        <h2 className="text-base font-semibold text-slate-text">Medios de pago</h2>
         <span className="text-[13px] text-muted">{mappedCount} de {rows.length} listos</span>
       </div>
       {disabled && (
@@ -144,7 +144,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                     {row.mapped && row.siigoPaymentActive === false ? (
                       <>
                         <Badge tone="err" icon={<OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />}>Inactivo en Siigo</Badge>
-                        <span className="mt-0.5 block text-xs text-muted">Está inactiva en Siigo Nube: emitir con ella fallará.</span>
+                        <span className="mt-0.5 block text-xs text-muted">Está inactivo en Siigo Nube: emitir con él fallará.</span>
                       </>
                     ) : row.mapped ? (
                       <Badge tone="ok" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}>Listo</Badge>

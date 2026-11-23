@@ -136,9 +136,19 @@ describe("PasswordPage — render", () => {
     expect(find(page, (el) => el.props.href === "/settings")).toBeNull();
   });
 
-  it("without mcp the page links back to settings", async () => {
+  it("without mcp the frame (SettingsShell) draws the way back: no own back link, logout button or <main> (UX11 · P-01)", async () => {
     verifySession.mockResolvedValue({ ...PERSON, mcp: false });
-    expect(find(await PasswordPage(), (el) => el.props.href === "/settings")).not.toBeNull();
+    const page = await PasswordPage();
+    expect(find(page, (el) => el.props.href === "/settings")).toBeNull();
+    expect(find(page, (el) => el.type === "main")).toBeNull();
+    expect(find(page, (el) => el.type === "form")).toBeNull();
+    expect(find(page, isForm)?.props.email).toBe("ana@clinica.co");
+  });
+
+  it("with mcp the page keeps its own bare frame and its way out", async () => {
+    const page = await PasswordPage();
+    expect(find(page, (el) => el.type === "main")).not.toBeNull();
+    expect(find(page, (el) => el.type === "form")).not.toBeNull();
   });
 
   it("staff_users unreadable ⇒ the error propagates to error.tsx (neither /login nor the form)", async () => {

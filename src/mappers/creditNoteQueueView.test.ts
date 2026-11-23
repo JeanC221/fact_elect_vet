@@ -128,6 +128,8 @@ describe("buildPartialPayloadFromQueueItem", () => {
 
   it("refuses when the original invoice is not in the local history — never guesses a payment method", () => {
     expect(() => buildPartialPayloadFromQueueItem(item(), { ...ctx, history: [] })).toThrow(OriginalInvoiceNotInHistoryError);
+    // UX5 (G-05): el id de Siigo no llega a la pantalla.
+    expect(() => buildPartialPayloadFromQueueItem(item(), { ...ctx, history: [] })).toThrow(/factura original/);
   });
 
   it("an unmapped payment method throws by name (no silent fallback)", () => {

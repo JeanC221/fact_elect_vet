@@ -16,7 +16,7 @@ describe("DESCARTADA in the client (V3.2)", () => {
 
   it("the badge says «Ya está en Siigo» with who dismissed it", () => {
     const v = queueStatusView(DISMISSED);
-    expect(v.label).toBe("Ya está en Siigo");
+    expect(v.label).toBe("Descartada · ya en Siigo");
     expect(v.note).toMatch(/^Descartada por Andrea/);
     expect(v.technical).toBeNull();
   });

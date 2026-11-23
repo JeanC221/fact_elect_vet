@@ -12,7 +12,9 @@ const mk = (id: string, extra: Partial<ConsultationQueueRow> = {}): Consultation
   patientName: "Toby", total: 1000, paymentMethod: "Efectivo", provetStatus: "closed", createdAt: new Date("2026-10-05T12:00:00Z"), finalizedAt: "2026-10-05T13:00:00Z",
   totalMismatch: null, fullyReversed: false, hasCreditNote: false, queueState: { state: "PENDIENTE", reason: null, message: null }, ...extra,
 } as never);
-const ROWS = [mk("R1"), mk("R2", { consultationId: null }), mk("M1"), mk("M2", { consultationId: null }), mk("P1", { provetStatus: "pending", consultationId: null, finalizedAt: null })];
+// UX10 (C-03): «Lista», «Falta mapear» y «Sin finalizar» son vistas; el menú Estado solo ofrece Revisar en Siigo, Nota crédito, En edición y Emitiendo.
+const ROWS = [mk("R1"), mk("R2", { consultationId: null }), mk("M1"), mk("M2", { consultationId: null }), mk("N1", { hasCreditNote: true }), mk("N2", { hasCreditNote: true, consultationId: null }),
+  mk("E1", { provetStatus: "pending", consultationId: null, finalizedAt: null, queueState: { state: "EN_EDICION", reason: null, message: null } as never })];
 const UNMAPPED = new Map([["M1", 1], ["M2", 2]]);
 
 let host: HTMLDivElement, root: Root;
@@ -30,54 +32,54 @@ const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[ro
 const pick = (menu: string, option: string) => { click(btn(menu)); click(item(option)); };
 
 describe("ConsultationQueue — filtros de Estado y Tipo", () => {
-  it("sin filtros: Listas con sus 4 filas y sin «Quitar filtros»", () => {
-    expect(shown()).toEqual(["R1", "R2", "M1", "M2"]);
-    expect(btn("Listas por facturar").textContent).toBe("Listas por facturar (4)");
+  it("sin filtros: Listas con sus 6 filas y sin «Quitar filtros»", () => {
+    expect(shown()).toEqual(["R1", "R2", "M1", "M2", "N1", "N2"]);
+    expect(btn("Listas por facturar").textContent).toBe("Listas por facturar (6)");
     expect(btn("Quitar filtros")).toBeUndefined();
   });
   it("un estado filtra dentro de la vista y las cuentas lo siguen", () => {
-    pick("Estado", "Falta mapear");
-    expect(shown().sort()).toEqual(["M1", "M2"]);
+    pick("Estado", "Nota crédito");
+    expect(shown().sort()).toEqual(["N1", "N2"]);
     expect(btn("Listas por facturar").textContent).toBe("Listas por facturar (2)");
     expect(btn("Estado (1)")).toBeDefined();
     expect(btn("Quitar filtros")).toBeDefined();
   });
   it("Tipo se cruza con Estado", () => {
-    pick("Estado", "Falta mapear");
+    pick("Estado", "Nota crédito");
     pick("Tipo", "Venta de mostrador");
-    expect(shown()).toEqual(["M2"]);
+    expect(shown()).toEqual(["N2"]);
     expect(btn("Listas por facturar").textContent).toBe("Listas por facturar (1)");
   });
   it("«Quitar filtros» borra los dos", () => {
-    pick("Estado", "Falta mapear");
+    pick("Estado", "Nota crédito");
     pick("Tipo", "Consulta");
     click(btn("Quitar filtros"));
-    expect(shown()).toEqual(["R1", "R2", "M1", "M2"]);
+    expect(shown()).toEqual(["R1", "R2", "M1", "M2", "N1", "N2"]);
     expect(btn("Estado (")).toBeUndefined();
     expect(btn("Quitar filtros")).toBeUndefined();
   });
-  it("«Sin finalizar en Provet» está apagada en Listas y se enciende en Todas", () => {
+  it("«En edición» está apagada en Listas y se enciende en Todas", () => {
     click(btn("Estado"));
-    expect(item("Sin finalizar en Provet").disabled).toBe(true);
+    expect(item("En edición").disabled).toBe(true);
     click(btn("Todas"));
     click(btn("Estado"));
-    expect(item("Sin finalizar en Provet").disabled).toBe(false);
-    click(item("Sin finalizar en Provet"));
-    expect(shown()).toEqual(["P1"]);
+    expect(item("En edición").disabled).toBe(false);
+    click(item("En edición"));
+    expect(shown()).toEqual(["E1"]);
   });
   it("sin filas con esos filtros: lo dice y ofrece quitarlos, no «No hay consultas por facturar»", () => {
     click(btn("Todas"));
-    pick("Estado", "Sin finalizar en Provet");
+    pick("Estado", "En edición");
     click(btn("Listas por facturar"));
     expect(shown()).toEqual([]);
     expect(host.textContent).toContain("Ninguna consulta con esos filtros");
     expect(host.textContent).not.toContain("No hay consultas por facturar");
     click([...host.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "Quitar filtros").pop()!);
-    expect(shown()).toEqual(["R1", "R2", "M1", "M2"]);
+    expect(shown()).toEqual(["R1", "R2", "M1", "M2", "N1", "N2"]);
   });
   it("una opción que daría 0 filas con el otro filtro puesto queda apagada", () => {
     click(btn("Todas"));
-    pick("Estado", "Sin finalizar en Provet");
+    pick("Estado", "En edición");
     click(btn("Tipo"));
     const consulta = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')].find((b) => b.textContent?.includes("Consulta"))!;
     expect(consulta.disabled).toBe(true);
@@ -85,7 +87,7 @@ describe("ConsultationQueue — filtros de Estado y Tipo", () => {
   it("cambiar de vista conserva los filtros marcados", () => {
     pick("Tipo", "Venta de mostrador");
     click(btn("Todas"));
-    expect(shown().sort()).toEqual(["M2", "P1", "R2"]);
+    expect(shown().sort()).toEqual(["E1", "M2", "N2", "R2"]);
     expect(btn("Tipo (1)")).toBeDefined();
   });
 });

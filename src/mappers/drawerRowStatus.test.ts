@@ -29,7 +29,7 @@ describe("drawerRowStatus", () => {
     expect(before?.text).toContain("Siigo Nube");
     const unknown = drawerRowStatus(row("FUERA_DE_CORTE", "finalized_at_unknown"), "ok");
     expect(unknown).toMatchObject({ tone: "amber", blocksEmit: true, offerClose: true });
-    expect(unknown?.text).toContain("avise al área que corresponde");
+    expect(unknown?.text).toContain("avise a Administración");
   });
 
   it("EN_PROCESO emitting → amber, blocks, no close", () => {

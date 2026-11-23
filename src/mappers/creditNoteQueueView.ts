@@ -75,7 +75,7 @@ const STATES: Record<CreditNoteQueueState, StatePresentation> = {
   full_reversal: { label: "Es devolución total", tone: "warning", actionable: false },
   invalid: { label: "Revisar en Provet", tone: "danger", actionable: false },
   in_progress: { label: "Emisión en curso", tone: "neutral", actionable: false },
-  unknown: { label: "Resultado incierto", tone: "danger", actionable: false },
+  unknown: { label: "Resultado sin confirmar", tone: "danger", actionable: false },
   rejected: { label: "Rechazada por la DIAN", tone: "danger", actionable: false },
 };
 
@@ -100,9 +100,9 @@ export function reasonOptionsForPartial(): { code: number; label: string; disabl
 }
 
 export class OriginalInvoiceNotInHistoryError extends Error {
-  constructor(invoiceId: string) {
+  constructor(readonly invoiceId: string) {
     super(
-      `No se encontró la factura ${invoiceId} en el historial local, y de ella sale el medio de pago de la nota crédito. ` +
+      "No se encontró la factura original en el historial local, y de ella sale el medio de pago de la nota crédito. " +
         "Recargue la página; si persiste, revise el historial de facturas.",
     );
     this.name = "OriginalInvoiceNotInHistoryError";
