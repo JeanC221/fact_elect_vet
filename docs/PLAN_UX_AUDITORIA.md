@@ -56,4 +56,5 @@
 
 | Tarea | Estado |
 | :--- | :--- |
-| UX0 … UX11 | ⏳ pendientes |
+| UX0 | ✅ 2026-11-23 (31 capturas, 0 fallos; gates en verde) |
+| UX1a … UX11 | ⏳ pendientes |

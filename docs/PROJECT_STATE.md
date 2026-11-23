@@ -2576,8 +2576,8 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 
 ## Last Update
 
-### Plan UX: plan escrito, aprobación pendiente (2026-11-23)
-- `docs/PLAN_UX_AUDITORIA.md` (UX0…UX11) a partir de `docs/audits/AUDITORIA_UX_2026-11-23.md`. Solo documentación; sin código. Prefijo `UX` registrado en `.claude/skills/subtarea/SKILL.md`. El primero es UX1a (G-06, la franja de Pruebas dice que nada llega a la DIAN y las notas crédito sí).
+### Plan UX: UX0 ✅ arnés de capturas al día (2026-11-23)
+- Plan `docs/PLAN_UX_AUDITORIA.md` **aprobado por Jean el 2026-11-23** (defaults de §3). UX0: `docs/ui/captura/lib.cjs` ya no depende de `chromium-1194` ni de `node_modules/playwright-core` (busca el Chromium más nuevo de `/opt/pw-browsers`, o `CHROMIUM_PATH`, y Playwright en el repo o en `/opt/node-tools`); las fixtures de historial (`counts` de recibos, `paymentMode`) y de la cola de notas crédito (`documentKey`, `originKind`, `invoicePaymentMode`, `creditNoteNumber`, `meta.currentPaymentMode`) pasan el parseo actual; `capture.cjs` con los selectores vigentes y sin la captura de «Preguntar a la DIAN» (ya no existe). Corrida `historial notas`: 31 capturas, 0 fallos; se ve en pantalla «Laconsulta» del modal de anulación (A-01). Sin código de la app. Gates: `tsc` ✔, `vitest` 7373 ✔, `next build` ✔. **Siguiente: UX1a** (G-06; necesita el texto exacto de Jean).
 
 ### Plan CP: CP13 ✅ aviso de nota crédito parcial del cajón: sin «(arriba)» y con el nombre real de la pestaña (2026-11-23)
 - Solo texto del aviso. Gates: `tsc` ✔, `vitest` 7373 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
