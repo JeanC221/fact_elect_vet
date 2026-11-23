@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
 import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 import { annulmentInvoiceLabel, formatAnnulmentDate } from "@/components/CreditNoteModal";
+import { SandboxCreditNoteNote } from "@/components/SandboxCreditNoteNote";
 
 /**
  * C-19 — confirm a PARTIAL credit note mirrored from Provet. One required
@@ -31,6 +32,7 @@ interface Props {
   fallbackClient?: { clientName: string; patientName: string } | null;
   isSubmitting: boolean;
   error: CreditNoteErrorView | null;
+  sandbox?: boolean; // UX1a: server-confirmed Pruebas
   onClose: () => void;
   onConfirm: (reason: number, observations: string) => void;
 }
@@ -59,7 +61,7 @@ export function hasClientDoc(doc: string | undefined): doc is string {
   return !!doc && /\d/.test(doc);
 }
 
-export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubmitting, error, onClose, onConfirm }: Props) {
+export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubmitting, error, sandbox = false, onClose, onConfirm }: Props) {
   const [reason, setReason] = useState<number>(PARTIAL_DEFAULT_DIAN_REASON);
   const [observations, setObservations] = useState("");
 
@@ -103,11 +105,7 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
           {original && (<><dt className="text-muted">Factura</dt><dd>{invoiceLabel} · {formatCOP(original.total)} · {formatAnnulmentDate(original.emittedAt)}</dd></>)}
         </dl>
       }
-      consequence={
-        <>
-          <b>Esto no se puede deshacer.</b> La nota crédito va a la DIAN y descuenta {total} de la factura{invoiceLabel ? ` ${invoiceLabel}` : ""}.
-        </>
-      }
+      consequence={<><SandboxCreditNoteNote sandbox={sandbox} /><b>Esto no se puede deshacer.</b> La nota crédito va a la DIAN y descuenta {total} de la factura{invoiceLabel ? ` ${invoiceLabel}` : ""}.</>}
       notice={error ? <CreditNoteErrorNotice view={error} /> : undefined}
       confirmLabel={`Emitir nota crédito de ${total}`}
       busyLabel="Emitiendo…"

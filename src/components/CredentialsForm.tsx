@@ -159,7 +159,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
         tone={toProduction ? "primary" : "danger"}
         summary={<ModeChangeSummary toProduction={toProduction} />}
         consequence={toProduction ? undefined : (
-          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si el área que corresponde se lo pidió.</>
+          <><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Las notas crédito seguirán yendo a la DIAN. Aplica a todos los puestos. Úselo solo si el área que corresponde se lo pidió.</>
         )}
         confirmLabel={toProduction ? "Pasar a Producción" : "Volver a Pruebas"}
         busyLabel="Guardando…"

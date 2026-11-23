@@ -169,7 +169,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 ---
 
 ## Credenciales y modo ⚑
-**Para qué sirve:** elegir si se factura en **Pruebas** (no vale) o **Producción** (va a la DIAN y vale).
+**Para qué sirve:** elegir si se factura en **Pruebas** (facturas sin valor; las notas crédito sí van a la DIAN) o **Producción** (todo va a la DIAN).
 
 **Cómo se usa**
 1. Escriba las 3 llaves de Siigo. No se guardan; solo se validan.
@@ -291,7 +291,7 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 | **Vencida** ⚑ | Ya pasó el plazo de 3 días hábiles para emitir la nota crédito. Es una alerta interna de la clínica. |
 | **Cuadra** | Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa. |
 | **Dirección, ciudad y responsabilidad fiscal** | Solo cuentan si el cliente es nuevo en Siigo. Si ya existe, se usan los datos de Siigo Nube. |
-| **Pruebas / Producción** ⚑ | **Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen. |
+| **Pruebas / Producción** ⚑ | **Producción**: las facturas van a la DIAN y valen. **Pruebas**: las facturas no van a la DIAN y no valen, pero **las notas crédito sí se envían a la DIAN**. |
 | **Inicio de la app** ⚑ | Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube. |
 | **Código de respaldo** ⚑ | Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código. |
 | **Sincronizar catálogos** | Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**. |

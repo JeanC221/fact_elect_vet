@@ -29,7 +29,7 @@ export function modeBarClass(tag: Tag | null): string {
 /** Lo que significa cada modo, para el cursor y los lectores de pantalla. */
 const MEANING: Record<Tag["kind"], string> = {
   production: "Las facturas se envían a la DIAN y tienen validez legal.",
-  sandbox: "Las facturas NO llegan a la DIAN. Solo para practicar.",
+  sandbox: "Las facturas NO llegan a la DIAN, pero las notas crédito sí. Solo para practicar facturas.",
   unknown: "No se pudo confirmar si la app emite en Pruebas o en Producción.",
 };
 
@@ -95,7 +95,7 @@ export function EmissionModeStrip({ tag }: { tag: Tag | null }) {
       {unknown ? (
         <span className="min-w-0 flex-1"><b>No se pudo confirmar el modo.</b> La emisión queda bloqueada hasta confirmarlo. Recargue la página.</span>
       ) : (
-        <span className="min-w-0 flex-1"><b>Modo Pruebas:</b> nada de lo que emita llega a la DIAN ni tiene validez legal. Úselo solo para practicar.</span>
+        <span className="min-w-0 flex-1"><b>Modo Pruebas:</b> las facturas no van a la DIAN y no valen. <b>Las notas crédito sí se envían a la DIAN</b> y anulan de verdad: no las practique aquí.</span>
       )}
       {unknown && (
         <button type="button" onClick={() => window.location.reload()} className="ml-auto h-[26px] shrink-0 rounded-md border border-danger bg-pure-white px-2.5 text-xs font-semibold text-danger hover:bg-status-rejected-bg">

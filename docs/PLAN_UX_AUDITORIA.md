@@ -57,4 +57,5 @@
 | Tarea | Estado |
 | :--- | :--- |
 | UX0 | ✅ 2026-11-23 (31 capturas, 0 fallos; gates en verde) |
-| UX1a … UX11 | ⏳ pendientes |
+| UX1a | ✅ 2026-11-23 (4 puntos abiertos para Jean en `PROJECT_STATE.md`) |
+| UX1b … UX11 | ⏳ pendientes |

@@ -625,8 +625,8 @@ export default function HomePage() {
           onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
         <CreditNoteOutsideDialog item={outsideMark.target} clientPatient={outsideMark.target ? [cnRowContext(outsideMark.target).client, cnRowContext(outsideMark.target).patient].filter(Boolean).join(" · ") : undefined} siigoNumber={outsideMark.siigoNumber} onSiigoNumberChange={outsideMark.setSiigoNumber} busy={outsideMark.busy} error={outsideMark.error} onConfirm={() => void outsideMark.confirm()} onCancel={outsideMark.close} />
-        {!readOnly && <CreditNoteModal row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
-        {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
+        {!readOnly && <CreditNoteModal sandbox={options.gate.modeConfirmed && options.gate.mode === "sandbox"} row={annulTarget} kind={annulKind} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
+        {!readOnly && <PartialCreditNoteDrawer sandbox={options.gate.modeConfirmed && options.gate.mode === "sandbox"} item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         <ToastRegion>
           {toast && (

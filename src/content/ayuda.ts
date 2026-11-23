@@ -251,7 +251,7 @@ export const PANTALLAS: AyudaPantalla[] = [
     titulo: "Credenciales y modo",
     estado: "aprobado",
     fiscal: true,
-    paraQue: "Elegir si se factura en **Pruebas** (no vale) o **Producción** (va a la DIAN y vale).",
+    paraQue: "Elegir si se factura en **Pruebas** (facturas sin valor; las notas crédito sí van a la DIAN) o **Producción** (todo va a la DIAN).",
     pasos: [
       "Elija el modo. Para cambiarlo no hace falta escribir las llaves de Siigo.",
       "Si quiere probar la conexión, escriba las 3 llaves (no se guardan) y pulse **Probar conexión con Siigo**.",
@@ -377,7 +377,7 @@ export const GLOSARIO: AyudaTermino[] = [
   // Plan CE · CE7 — aprobado por Jean el 2026-11-22 (docs/ayuda/TEXTOS.md).
   { id: "solo-documento", termino: "La factura sale con los datos de Siigo", globo: "Siigo ya tiene a este cliente: la factura se envía solo con su documento y Siigo usa su nombre y su correo. El panel no pide dirección.", estado: "aprobado", fiscal: true },
   { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
-  { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
+  { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: las facturas no van a la DIAN y no valen, pero **las notas crédito sí se envían a la DIAN**.", estado: "aprobado", fiscal: true },
   { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "codigo-respaldo", termino: "Código de respaldo", globo: "Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código.", estado: "aprobado", fiscal: true },
   { id: "sincronizar", termino: "Sincronizar catálogos", globo: "Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**.", estado: "aprobado", fiscal: false },

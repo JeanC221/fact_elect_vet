@@ -35,7 +35,8 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).not.toMatch(/value="sandbox"[^>]*checked/);
     expect(html).toContain("Usar Pruebas");
     expect(html).toContain("Usar Producción");
-    expect(html).not.toContain("no van a la DIAN");
+    expect(html).not.toContain("no llegarán a la DIAN"); // el aviso de «Volver a Pruebas» no va en la vista de Producción
+    expect(html).toContain("Las notas crédito sí se envían a la DIAN"); // UX1a: la tarjeta Pruebas lo dice
     expect(html).not.toContain("facturas reales");
     expect(html).not.toContain("status-rejected");
   });
