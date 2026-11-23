@@ -1,7 +1,7 @@
 # Plan UX: correcciones de la auditoría de UX del 2026-11-23
 
-- **Fecha:** 2026-11-23. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **pendiente de aprobación de Jean**. Sin código aún.
-  Prefijo **UX**. Esta línea pasa a «aprobado por Jean el AAAA-MM-DD» solo cuando Jean lo escriba.
+- **Fecha:** 2026-11-23. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** **aprobado por Jean el 2026-11-23, con los defaults de §3**. Sin código aún.
+  Prefijo **UX**. 
 - **Origen:** `docs/audits/AUDITORIA_UX_2026-11-23.md` (79 hallazgos: 1 bloqueante, 3 altos, 28 medios, 47 bajos). Ese informe no es fuente de
   verdad: cada tarea **vuelve a leer el código** y confirma el hallazgo antes de cambiarlo. Si ya no se reproduce, se anota y se pasa a la siguiente.
 - **Alcance:** solo UX (textos, ortografía, duplicados, entradas, estados, flujo, accesibilidad). **La UI visual no se toca** (paleta, radios, sombras).
