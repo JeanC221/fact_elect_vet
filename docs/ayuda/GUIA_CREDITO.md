@@ -33,8 +33,8 @@ siempre.
   que corresponde: se hace en Siigo Nube.
 - En **Notas crédito**, sus devoluciones dicen **Factura a crédito** y no tienen **Emitir nota crédito** ni **Ir a la
   factura**. La nota (o la anulación) la hace el área que corresponde en Siigo Nube; cuando esté hecha, pulse **Ya la
-  hice en Siigo** para sacarla de la lista. Si la tiene a mano, anote el número de la nota en Siigo (opcional). Con la
-  clínica en crédito, el aviso sobre la tabla dice «Modo actual: crédito» *(Plan NP, 2026-11-21)*.
+  hice en Siigo** para sacarla de la lista. Si la tiene a mano, anote el número de la nota en Siigo (opcional). La
+  columna **Pago** dice si cada factura fue de contado o a crédito, y el filtro **Pago** deja ver solo una *(2026-11-23)*.
 
 **No haga**
 - Recibos de anticipo en Siigo Nube para consultas que se facturan en la app: el pago quedaría registrado dos veces.

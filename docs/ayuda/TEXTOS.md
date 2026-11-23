@@ -227,11 +227,7 @@ Plan `docs/PLAN_NC_SEGUN_MODO_PAGO.md`. La regla de cada fila sale de la forma d
 (`creditNoteRowPolicy.ts`); el selector de Ajustes solo decide el aviso. Términos reutilizados, ya aprobados: «Factura a
 crédito», «Forma de pago sin confirmar», «Hacer en Siigo Nube», `annulShort` y `creditNote` de `creditModeView.ts`.
 
-**Aviso sobre la tabla** (NP4, `creditNoteQueueNotice`, solo con el selector en crédito; aprobado en NP7):
-«Hay que emitir la nota crédito antes de N días hábiles. Modo actual: crédito. Las notas de facturas a crédito se hacen en
-Siigo Nube con el área que corresponde; márquelas con «Ya la hice en Siigo».»
-
-**Chip** (NP4): «N a crédito: hacer en Siigo Nube».
+**Retirados el 2026-11-23, a pedido de Jean:** el aviso azul sobre la tabla («…Modo actual: crédito…») y los chips de conteo del encabezado (incluido «N a crédito: hacer en Siigo Nube»). El resumen por estado y por forma de pago está ahora en los menús «Estado» y «Pago» de la pestaña, con el conteo de cada opción.
 
 **Diálogo «Ya la hice en Siigo» por motivo** (NP5, `outsideMarkDialogCopy`; aprobado por Jean el 2026-11-21):
 

@@ -23,6 +23,8 @@ const lineSchema = z.object({
 
 const itemSchema = z.object({
   provetCreditNoteId: z.string().min(1),
+  /** The number shown in Provet's «Devoluciones»; absent/null ⇒ the label says «sin número» (`creditNoteLabel`). */
+  creditNoteNumber: z.string().nullable().optional(),
   consultationId: z.string().min(1).nullable(),
   documentKey: z.string().min(1).nullable(),
   originKind: z.enum(["consultation", "counter_sale"]).nullable(),

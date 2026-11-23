@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
+import { creditNoteLabel } from "@/mappers/creditNoteLabel";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { DIAN_CREDIT_NOTE_REASONS, PARTIAL_DEFAULT_DIAN_REASON } from "@/mappers/partialCreditNote";
 import { reasonOptionsForPartial } from "@/mappers/creditNoteQueueView";
@@ -72,7 +73,7 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
   const total = formatCOP((item.totalCents ?? 0) / 100);
   const invoiceLabel = original ? annulmentInvoiceLabel(original) : null;
   const title = invoiceLabel ? `Nota crédito parcial para ${invoiceLabel}` : `Nota crédito parcial para ${creditNoteOriginView(item).text}`;
-  const subtitle = `Devolución #${item.provetCreditNoteId} registrada en Provet`;
+  const subtitle = `${creditNoteLabel(item)} registrada en Provet`;
   const client = original ?? fallbackClient ?? null;
   const origin = creditNoteOriginView(item);
   if (creditNoteErrorBlocksRetry(error) && error) {

@@ -2544,7 +2544,41 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
 - **`wc -l`:** `DrawerDataAlerts.tsx` 99 → 103, `DrawerAlerts.tsx` 123 → 125, `QuickEditDrawer.tsx` 143 → 143.
 
+#### CP10 ✅ pestaña «Notas crédito»: columna «Pago» y filtros (2026-11-23)
+- **Qué:** columna **«Pago»** (Contado · Crédito · Sin confirmar; «—» donde el modo no aplica: falta la factura, hecha fuera de la app; oculta bajo 1024 px porque la insignia de «Estado» ya lo dice) y barra con dos menús multiselección, **«Estado ▾»** (Vencidas · Lista para emitir · Hacer en Siigo Nube · Falta la factura · Por revisar) y **«Pago ▾»** (Contado · Crédito · Sin confirmar), con el número de cada opción, «Mostrando N de M» y «Quitar filtros». Dentro de un menú es «o», entre menús «y»; una fila sin modo nunca coincide con una opción de «Pago» (no se trata como contado). Los criterios de estado son los de los chips. Un filtro sin coincidencias dice «Ninguna devolución coincide con el filtro», nunca «No hay devoluciones por emitir». Solo pantalla: servidor, emisión, `creditNoteRowPolicy.ts` y los chips de resumen (cuentan todas las filas) no cambian. Mapper nuevo `creditNoteQueueFilter.ts` (62), `CreditNoteQueueFilters.tsx` (38), `CreditNoteQueueHead.tsx` (21; el encabezado salió del panel); reutiliza `QueueFilterMenu`.
+- **Refresco:** el filtro es estado local del panel y sobrevive a «Actualizar»; los datos siguen el refresco de la cola (al abrir, tras escribir, «Actualizar»; sin sondeo, H-15).
+- **Tests:** `creditNoteQueueFilter.test.ts` (8) y `CreditNoteQueue.filtros.test.ts` (5), RED confirmado. Navegador (Chromium, app arrancada, cola simulada): «Pago ▾ → Crédito» deja 2 de 5 con «Mostrando 2 de 5»; «Estado ▾ → Lista para emitir» encima ⇒ aviso de sin coincidencias; «Quitar filtros» vuelve a 5; 0 errores de página.
+- **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
+- **`wc -l`:** `CreditNoteQueuePanel.tsx` 149 → 146; `CreditNoteQueueRow.tsx` 87 → 90.
+- **Límite conocido:** los números de las opciones cuentan todas las filas, no las ya filtradas: combinar dos filtros puede dar cero.
+
+#### CP11 ✅ pestaña «Notas crédito»: sin aviso azul ni chips (2026-11-23)
+- **Qué (pedido de Jean):** se quitan el aviso azul sobre la tabla («Son devoluciones que alguien registró en Provet… Modo actual: crédito…», NP4 decisión 5) y los chips de conteo del encabezado («N vencidas», «N listas para emitir», «N a crédito: hacer en Siigo Nube», «N esperan la factura», «N por revisar»). El resumen vive solo en los menús **«Estado»** y **«Pago»**, con el conteo de cada opción (CP10). Se eliminan del código `creditNoteQueueSummary()` y `creditNoteQueueNotice()` (sin uso) y sus tests; `creditNoteQueueFilter.ts` conserva los mismos criterios de estado. El plazo de cada devolución sigue en su fila (insignia roja «Vencida…» y «Vence …») y la insignia roja de la pestaña (`cn-tab-badge`) sigue contando las vencidas.
+- **Tests:** `CreditNoteQueuePanel.test.ts` (bloque «Encabezado sin aviso azul ni chips», RED confirmado: 3 fallaban; se ajustan los asserts que buscaban chips y el del aviso con el umbral), `CreditNoteQueue.filtros.test.ts`, y se quitan los de `creditNoteQueueSummary.test.ts` que probaban chips y aviso.
+- **Documentación:** `docs/ayuda/TEXTOS.md` (aviso y chip NP4 marcados como retirados), `GUIA_CREDITO.md` y `GUIA_NOTAS_CREDITO.html` (pregunta «¿contado o a crédito?» ahora cita la columna y el filtro «Pago»). Los dibujos de ejemplo de la guía HTML conservan chips: son ilustraciones, no se tocaron.
+- **Navegador (Chromium, app arrancada):** encabezado solo con el título, «Actualizado…», «¿Cómo funciona?» y «Actualizar»; barra «Estado ▾ / Pago ▾»; 0 errores de página.
+- **Gates:** `tsc` ✔, `vitest` 343 archivos / 7366 ✔, `next build` ✔.
+- **`wc -l`:** `CreditNoteQueuePanel.tsx` 146 → 136.
+- **Costo conocido:** ya no se ve «a la vista» cuántas están vencidas o listas sin abrir el menú «Estado». Es lo pedido.
+
+#### CP12 ✅ el número de la devolución es el de Provet (2026-11-23)
+- **Qué:** la pestaña «Notas crédito» mostraba «Devolución #7731» con `provetCreditNoteId`, el id interno de la URL de Provet, que el personal no ve. Medición en producción (`scripts/medir-numero-devolucion.ts`, solo lectura; `EVIDENCIA_APIS.md` §2.16): las 212 notas crédito traen `invoice_number` de 11 dígitos, sin prefijo, y `id` nunca coincide. Ahora el ítem de la cola lleva `creditNoteNumber` (`invoice_number` de la nota, con `invoice_prefix-` si hubiera; `null` sin número, nunca cae al id) y se muestra «Devolución 11240000134» en la fila, la lista de marcadas, el diálogo «Ya la hice en Siigo» y el cajón de nota crédito parcial (`creditNoteLabel`, mapper puro nuevo). Sin número: «Devolución sin número (Provet #id)». `provetCreditNoteId` sigue siendo la clave técnica de claims, marcas y emisión: nada de eso cambia.
+- **Sin cambio (anotado):** `InvoiceClaimsPanel` (Ajustes → Herramientas) todavía rotula con el id interno (`Devolución #id de Provet`): sus datos salen de la tabla de claims, que solo guarda el id.
+- **Falta confirmar a ojo (Jean):** que ese número coincide con el de la pantalla «Devoluciones» de Provet. Los datos lo dicen (única columna con forma de número de documento), no se vio en pantalla.
+- **Tests:** `creditNoteLabel.test.ts` (2), `creditNoteQueue.test.ts` (+3: número de la nota, prefijo, borrador), `CreditNoteQueuePanel.test.ts` (+2), RED confirmado (módulo inexistente y 3 fallos). Se actualizan los tests que fijaban «Devolución #id».
+- **Refresco:** sin dato nuevo de servidor más allá del campo en la misma respuesta de la cola (al abrir, tras escribir, «Actualizar»).
+- **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
+
 ## Last Update
+
+### Plan CP: CP12 ✅ el número de la devolución es el de Provet (2026-11-23)
+- La pestaña «Notas crédito» muestra el `invoice_number` de la nota (medido: 11 dígitos en las 212), no el id interno de la URL. Jean: confirme a ojo que coincide con «Devoluciones» en Provet. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP` y `EVIDENCIA_APIS.md` §2.16.
+
+### Plan CP: CP11 ✅ pestaña «Notas crédito» sin aviso azul ni chips (2026-11-23)
+- Se quitan el aviso azul y los chips de conteo del encabezado; el resumen queda en los menús «Estado» y «Pago» con el conteo de cada opción. Gates: `tsc` ✔, `vitest` 7366 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
+
+### Plan CP: CP10 ✅ pestaña «Notas crédito»: columna «Pago» y filtros (2026-11-23)
+- La pestaña gana la columna «Pago» y los menús «Estado» y «Pago» (con conteos, «Mostrando N de M» y «Quitar filtros»); solo pantalla. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP9 ✅ aviso de nota crédito parcial según la forma de pago (2026-11-23)
 - El aviso del cajón ya no dice que la app emite la nota crédito parcial cuando la factura es a crédito: dice que se hace en Siigo Nube y se marca «Ya la hice en Siigo». Pestaña «Notas crédito» revisada en navegador (crédito: sin «Emitir», con «Ya la hice en Siigo»). Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Jean: revise la redacción. Detalle en `### Resolved — Plan CP`.

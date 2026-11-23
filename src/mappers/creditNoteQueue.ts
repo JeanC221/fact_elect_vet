@@ -51,7 +51,10 @@ export type CreditNoteQueueState =
 export type CreditNoteAlert = "pending" | "overdue";
 
 export interface CreditNoteQueueItem {
+  /** The note's internal Provet key (the URL's id): claims and marks. NOT the number the staff sees. */
   provetCreditNoteId: string;
+  /** The number shown in Provet's «Devoluciones»: the note's `invoice_number` (with its prefix when it has one); `null` without it (a draft). */
+  creditNoteNumber?: string | null;
   /** V8.3 — the original's consultation; `null` for a counter sale or an unresolved original. */
   consultationId: string | null;
   /** V8.3 — the original's invoice number (D-1), the key of its `invoice_claims` row; `null` if unresolved. */
@@ -137,6 +140,14 @@ export function creditNoteToAnalyse(creditNote: ProvetInvoiceRaw, byId: Readonly
   return link;
 }
 
+/** `invoice_number`, with `invoice_prefix` + «-» when Provet gives one (API guide §2.1); `null` without a number. Never falls back to `id`. */
+function provetDisplayNumber(inv: { invoice_number?: string | null; invoice_prefix?: string | null }): string | null {
+  const number = inv.invoice_number?.trim();
+  if (!number) return null;
+  const prefix = inv.invoice_prefix?.trim();
+  return prefix ? `${prefix}-${number}` : number;
+}
+
 export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQueueItem[] {
   const claimByNc = new Map(input.creditNoteClaims.map((c) => [c.provetCreditNoteId, c]));
   const invoiceClaimByKey = new Map(input.invoiceClaims.map((c) => [c.consultationId, c]));
@@ -165,6 +176,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
     const businessDaysPending = detectedAt ? businessDaysElapsed(new Date(detectedAt), input.now) : null;
     const base = {
       provetCreditNoteId,
+      creditNoteNumber: provetDisplayNumber(creditNote),
       consultationId,
       documentKey: resolved?.documentKey ?? null,
       originKind: resolved?.kind ?? null,

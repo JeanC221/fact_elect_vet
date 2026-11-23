@@ -1435,6 +1435,23 @@ campo disponible, no uno garantizado. Riesgo R-F1 de §19.4, rebajado a 🟠.
 
 ---
 
+### 2.16 OBSERVADO (clase A) — El número visible de una nota crédito es `invoice_number`, no `id` (2026-11-23)
+
+Medición de solo lectura en producción (`scripts/medir-numero-devolucion.ts`: `GET /invoice/?credit_note__is=true`, 5 páginas, en serie, sin 429; la salida queda fuera de git).
+
+| Dato | Resultado (212 notas crédito) |
+| :--- | :--- |
+| `invoice_number` | **11 dígitos en las 212** (misma forma que las facturas: `11240000002`…) |
+| `invoice_prefix` | vacío en las 212 |
+| `reference_number` | vacío en las 212 |
+| `status` | `3` (finalizada) en las 212 |
+| `id` (clave de la URL) | nunca igual a `invoice_number` (0 de 212): p. ej. `id` 18 ⇒ `invoice_number` 11240000002 |
+| Factura original | su `invoice_number` es el de 11 dígitos de la factura; una nota puede acreditar otra nota (p. ej. `id` 29 ⇒ original `id` 28, que también es nota) |
+
+**Consecuencia:** la pestaña «Notas crédito» y sus diálogos muestran `invoice_number` (con `invoice_prefix-` si Provet da prefijo); `id` queda como clave técnica de claims y marcas. Sin número (borrador) la pantalla dice «Devolución sin número (Provet #id)». **Falta confirmar a ojo** que es el número que la clínica ve en la pantalla «Devoluciones» de Provet (en datos, es el único candidato con la forma de número de documento).
+
+Observación aparte, una sola vez: con `ordering=-invoice_date` junto a `credit_note__is=true`, la lista llegó de la más antigua (2024-09) a la más reciente, es decir, el orden pedido no se respetó. No concluyente; nada de la app depende de ese orden.
+
 ## 3. Entorno y despliegue — **clase B, todo caduca**
 
 > Nada de esta sección gana a la documentación fuera de su ventana de vigencia.

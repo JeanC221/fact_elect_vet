@@ -375,3 +375,19 @@ describe("businessDaysElapsed (Bogotá calendar, Mon–Fri)", () => {
     expect(businessDaysElapsed(new Date("2026-10-01T00:00:00Z"), new Date("2026-09-22T00:00:00Z"))).toBe(0);
   });
 });
+
+describe("creditNoteNumber: el número visible de la devolución en Provet", () => {
+  const items = (note: ProvetInvoiceRaw) => buildCreditNoteQueue(input({ invoices: [ORIGINAL, note] }));
+  it("es invoice_number de la NOTA (no su id ni el de la factura original)", () => {
+    const [item] = items(nc(-100, { invoice_number: "11240000134" }));
+    expect(item.provetCreditNoteId).toBe("60");
+    expect(item.creditNoteNumber).toBe("11240000134");
+  });
+  it("con prefijo: «prefijo-número»", () => {
+    expect(items(nc(-100, { invoice_number: "134", invoice_prefix: "NC" }))[0].creditNoteNumber).toBe("NC-134");
+  });
+  it("sin número (borrador) ⇒ null; nunca cae al id", () => {
+    expect(items(nc(-100, { invoice_number: null }))[0].creditNoteNumber).toBeNull();
+  });
+});
+
