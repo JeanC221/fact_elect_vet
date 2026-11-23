@@ -152,6 +152,6 @@ describe.skipIf(!url)("PUT /api/emission-mode on a real Postgres (Plan PC · PC4
     await seed("sandbox");
     const saved = await (await put("production", "sandbox")).json();
     const read = await (await GET(requestWithCookie("http://localhost/api/emission-mode", cookie))).json();
-    expect(read).toEqual({ mode: "production", configured: CONFIGURED, updatedAt: saved.updatedAt });
+    expect(read).toEqual({ mode: "production", configured: CONFIGURED, updatedAt: saved.updatedAt, customerIdOnly: false });
   });
 });

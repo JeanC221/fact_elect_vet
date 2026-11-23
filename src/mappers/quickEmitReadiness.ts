@@ -33,13 +33,15 @@ export interface EmitReadiness {
   summary: EmitSummary;
   /** §4.1: a confirmation is valid only while this string is unchanged. */
   signature: string;
+  /** «Solo documento» on and only D22 blocks: the row cannot know if Siigo has the customer, so it shows just «Revisar y facturar», no note, no grey «Facturar». */
+  reviewOnly?: true;
   /** The detail and untouched form the rule checked: what the direct emission must send (§2), never rebuilt elsewhere. */
   detail: QuickEditDetail;
   values: QuickEditFormValues;
 }
 
 /** Same inputs as the drawer and the direct rule. `unmappedItems` is required (from `findUnmappedItems`, §2.1): omitting it must not read as «all mapped». */
-export type ReadinessContext = DirectContext & { unmappedItems: NonNullable<DirectContext["unmappedItems"]> };
+export type ReadinessContext = DirectContext & { unmappedItems: NonNullable<DirectContext["unmappedItems"]>; customerIdOnly?: boolean };
 
 /** Fixed one-line cap of the note (§5); calibrated at 1366 px in D5. The «+N» suffix counts. */
 export const NOTE_MAX_CHARS = 72;
@@ -82,8 +84,9 @@ export function rowEmitReadiness(row: ConsultationQueueRow, ctx: ReadinessContex
     detailSignature(detail), detail.clientName, values, row.queueState?.state ?? null, ctx.paymentMode ?? null, ctx.gate.mode,
     ctx.documentTypeId ?? null, ctx.sellerId ?? null, ctx.fallbackItemCode ?? null,
   ]);
+  const reviewOnly = ctx.customerIdOnly === true && blockers.length > 0 && blockers.every((b) => b.code === "D22");
   return {
-    kind, blockers, reasons: distinctTexts(blockers), ...rowNote(blockers), unmappedCount: blockers.some((b) => b.code === "D15") ? ctx.unmappedItems.length : 0,
+    kind, blockers, ...(reviewOnly ? { reviewOnly: true as const } : {}), reasons: distinctTexts(blockers), ...rowNote(blockers), unmappedCount: blockers.some((b) => b.code === "D15") ? ctx.unmappedItems.length : 0,
     ...(first?.target ? { focus: first.fiscal ? { target: first.target, fiscal: true as const } : { target: first.target } } : {}),
     summary, signature, detail, values,
   };

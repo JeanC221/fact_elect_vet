@@ -292,11 +292,11 @@ export default function HomePage() {
       out.set(row.id, rowEmitReadiness(row, {
         gate: options.gate, fallbackItemCode, unmappedItems: unmappedLists.get(row.id) ?? [], isSubmitting: row.id === justEmitted, documentTypeId: options.documentTypeId, sellerId: options.sellerId,
         defaultCity: mapping?.defaultCity, defaultFiscalResponsibility: mapping?.defaultFiscalResponsibility, paymentMode: mapping?.invoicePaymentMode,
-        viewOnly: readOnly, emissionBlocked: emissionHolds.has(row.id), rejected: rejectedHolds.has(row.id),
+        viewOnly: readOnly, emissionBlocked: emissionHolds.has(row.id), rejected: rejectedHolds.has(row.id), customerIdOnly: options.customerIdOnly === true,
       }));
     }
     return out;
-  }, [directOn, queueView.rows, unmappedLists, justEmitted, mapping, fallbackItemCode, options.gate, options.documentTypeId, options.sellerId, readOnly, emissionHolds, rejectedHolds]);
+  }, [directOn, queueView.rows, unmappedLists, justEmitted, mapping, fallbackItemCode, options.customerIdOnly, options.gate, options.documentTypeId, options.sellerId, readOnly, emissionHolds, rejectedHolds]);
   // §4.1: one confirmation per tab. The ref is the synchronous truth (a double click must see `emitting` at once).
   const [confirm, setConfirm] = useState<DirectConfirmState>(IDLE);
   const confirmRef = useRef<DirectConfirmState>(IDLE);
