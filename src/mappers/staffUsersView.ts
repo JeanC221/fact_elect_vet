@@ -59,7 +59,6 @@ export function actionErrorTitle(action: StaffUserAction | "rename" | "setPasswo
   if (action === "setPassword") return `No se pudo cambiar la contraseña de ${name}`;
   switch (action) {
     case "deactivate": return `No se puede desactivar a ${name}`;
-    case "reset": return `No se pudo restablecer la contraseña de ${name}`;
     case "reactivate": return `No se pudo reactivar a ${name}`;
     case "revoke": return `No se pudieron cerrar las sesiones de ${name}`;
     case "unlock": return `No se pudo quitar el bloqueo de ${name}`;
@@ -106,7 +105,7 @@ export function rowActions(user: StaffUserRow, selfId: string, now: Date = new D
   if (!user.active) return [{ id: "reactivate", label: "Reactivar" }, ...del];
   return [
     ...(isLocked(user, now) ? [{ id: "unlock" as const, label: "Quitar bloqueo" }] : []),
-    ...(self ? [] : [{ id: "setPassword" as const, label: "Escribir contraseña…" }, { id: "reset" as const, label: "Restablecer contraseña" }]),
+    ...(self ? [] : [{ id: "setPassword" as const, label: "Escribir contraseña…" }]),
     self
       ? { id: "deactivate" as const, label: "Desactivar", disabledReason: "No puede desactivar su propia cuenta" }
       : { id: "deactivate" as const, label: "Desactivar" },

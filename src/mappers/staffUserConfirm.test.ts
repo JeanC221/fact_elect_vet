@@ -9,13 +9,6 @@ const ana: StaffUserRow = {
 };
 
 describe("UX2 · U-01 — confirmaciones de la tabla de usuarios", () => {
-  it("«Restablecer contraseña» pide confirmar: la actual deja de servir y se cierran sus sesiones", () => {
-    const c = confirmFor("reset", ana, ME);
-    expect(c.title).toBe("¿Restablecer la contraseña de Camila?");
-    expect(c.consequence).toContain("La actual deja de servir y se cierran sus sesiones");
-    expect(c.confirmLabel).toBe("Restablecer contraseña");
-    expect(c.busyLabel).toBe("Restableciendo…");
-  });
   it("«Cerrar sesiones» de otra persona avisa que interrumpe una emisión en curso", () => {
     const c = confirmFor("revoke", ana, ME);
     expect(c.title).toBe("¿Cerrar las sesiones de Camila?");
@@ -38,9 +31,9 @@ describe("UX2 · U-01 — confirmaciones de la tabla de usuarios", () => {
   });
 });
 
-describe("UX2 · U-02 — los dos botones de contraseña se distinguen", () => {
-  it("«Escribir contraseña…» junto a «Restablecer contraseña»; en la propia fila, «Cerrar mis sesiones»", () => {
-    expect(rowActions(ana, ME).map((a) => a.label)).toEqual(["Escribir contraseña…", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Editar nombre", "Eliminar"]);
+describe("UX2 · U-02 — un solo botón de contraseña: la escribe la administración", () => {
+  it("«Escribir contraseña…» es el único botón de contraseña (sin «Restablecer»); en la propia fila, «Cerrar mis sesiones»", () => {
+    expect(rowActions(ana, ME).map((a) => a.label)).toEqual(["Escribir contraseña…", "Desactivar", "Cerrar sesiones", "Editar nombre", "Eliminar"]);
     expect(rowActions({ ...ana, id: ME }, ME).map((a) => a.label)).toEqual(["Desactivar", "Cerrar mis sesiones", "Editar nombre"]);
   });
   it("«Eliminar» avisa que es definitivo, qué lo impide y qué pasa con la auditoría; propone desactivar", () => {

@@ -62,14 +62,10 @@ describe("targets by id (web) use WHERE id", () => {
 });
 
 describe("must_change_password", () => {
-  const written = async (opts?: { mustChange?: boolean }) => {
+  it("a reset always writes a definitive password: the web and the script never force a change", async () => {
     const f = fakeDb((sql) => (/RETURNING id/.test(sql) ? [{ id: EMP, active: true }] : []));
-    await resetStaffPassword(f.db, actor, { id: EMP }, deps, opts);
-    return f.queries.find((q) => /^UPDATE/.test(q.sql))!.sql;
-  };
-  it("a temporary password forces the change (default); a password the admin chose does not", async () => {
-    expect(await written()).toMatch(/must_change_password = true/);
-    expect(await written({ mustChange: false })).toMatch(/must_change_password = false, session_epoch = session_epoch \+ 1/);
+    await resetStaffPassword(f.db, actor, { id: EMP }, deps);
+    expect(f.queries.find((q) => /^UPDATE/.test(q.sql))!.sql).toMatch(/must_change_password = false, session_epoch = session_epoch \+ 1/);
   });
 });
 
@@ -83,6 +79,12 @@ describe("audit row with the session's admin", () => {
     expect(INSERT_STAFF_AUDIT_BY_ADMIN_SQL).toMatch(/'ok', 'admin'/);
     expect(f.sqls()).not.toContain(INSERT_STAFF_AUDIT_SQL);
     expect(JSON.stringify(result)).not.toContain("scrypt.");
+  });
+
+  it("create inserts a definitive password (must_change_password = false)", async () => {
+    const f = fakeDb((sql) => (/^INSERT INTO staff_users/.test(sql) ? [{ id: EMP }] : []));
+    await createStaffUser(f.db, actor, { email: "ana@x.co", displayName: "Ana", role: "employee" }, deps);
+    expect(f.queries.find((q) => /^INSERT INTO staff_users/.test(q.sql))!.sql).toMatch(/must_change_password\)\s*VALUES \(\$1, \$2, \$3, \$4, false\)/);
   });
 
   it("create: refuses input that is not normalized or has invisible characters, before hashing or connecting", async () => {

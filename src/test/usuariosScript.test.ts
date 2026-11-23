@@ -8,12 +8,10 @@ import {
   LIST_STAFF_USERS_SQL,
   LOCK_ACTIVE_ADMINS_SQL,
   LOCK_STAFF_USER_SQL,
-  PASSWORD_ALPHABET,
   REACTIVATE_STAFF_USER_SQL,
   RESET_STAFF_PASSWORD_SQL,
   REVOKE_STAFF_SESSIONS_SQL,
   formatUserList,
-  generateTemporaryPassword,
   parseCommand,
   parseDisplayName,
   parseEmail,
@@ -28,9 +26,9 @@ import {
 
 /**
  * T8 (8.4): `scripts/usuarios.ts`. The pure parts, plus `runCommand` against a
- * scripted fake database: the temporary password is printed exactly once and
- * nowhere else, the hash never leaves towards the terminal, and each change
- * goes in one transaction with its audit row.
+ * scripted fake database: the password is typed (twice, hidden) and never printed,
+ * the hash never leaves towards the terminal, and each change goes in one
+ * transaction with its audit row.
  */
 
 const USER_ID = "7d0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
@@ -40,11 +38,12 @@ const HASH = "scrypt.131072.8.1.c2FsdHNhbHRzYWx0c2FsdA.ZGVyaXZlZGRlcml2ZWRkZXJpd
 
 type Responder = (sql: string, params: unknown[] | undefined) => { rows: Record<string, unknown>[]; rowCount?: number } | Error;
 
-function harness(responder: Responder, isTTY = true) {
+function harness(responder: Responder, isTTY = true, typed: string[] = []) {
   const queries: { sql: string; params: unknown[] | undefined }[] = [];
   const out: string[] = [];
   const err: string[] = [];
   const released: (boolean | undefined)[] = [];
+  const prompts: string[] = [];
   let connects = 0;
   const client: DbClient = {
     async query(sql, params) {
@@ -66,16 +65,14 @@ function harness(responder: Responder, isTTY = true) {
         return client;
       },
     },
-    io: { out: (t) => out.push(t), err: (t) => err.push(t), isTTY },
+    io: { out: (t) => out.push(t), err: (t) => err.push(t), isTTY, askPassword: async (p) => (prompts.push(p), typed.length > 0 ? typed.shift()! : PASSWORD) },
     hash,
-    newPassword: () => PASSWORD,
   };
-  return { deps, queries, out, err, released, hash, connects: () => connects };
+  return { deps, queries, out, err, released, hash, prompts, connects: () => connects };
 }
 
 const statements = (qs: { sql: string }[]) => qs.map((q) => q.sql.split("\n")[0]);
 const allText = (h: { out: string[]; err: string[] }) => [...h.out, ...h.err].join("\n");
-const countOf = (text: string, needle: string) => text.split(needle).length - 1;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -151,35 +148,6 @@ describe("parseCommand", () => {
   });
 });
 
-describe("generateTemporaryPassword", () => {
-  it("is 20 symbols of the unambiguous alphabet in groups of 4", () => {
-    for (let i = 0; i < 200; i++) {
-      const pw = generateTemporaryPassword();
-      expect(pw).toMatch(/^[^-]{4}(-[^-]{4}){4}$/);
-      expect(pw.length).toBe(24);
-      for (const ch of pw.replace(/-/g, "")) expect(PASSWORD_ALPHABET).toContain(ch);
-    }
-    expect(PASSWORD_ALPHABET).toHaveLength(56);
-    expect(PASSWORD_ALPHABET).not.toMatch(/[0O1lI]/);
-    expect(new Set(PASSWORD_ALPHABET).size).toBe(56);
-  });
-
-  it("drops bytes ≥ 224 (no modulo bias) and keeps reading until it has 20", () => {
-    const chunks = [new Uint8Array(32).fill(255), Uint8Array.from({ length: 32 }, (_, i) => (i % 2 ? 230 : i))];
-    const random = vi.fn((size: number) => chunks.shift() ?? new Uint8Array(size).fill(55));
-    const pw = generateTemporaryPassword(random);
-    const symbols = pw.replace(/-/g, "");
-    // 2nd chunk: even positions 0,2,…,30 → 16 symbols; then 4 from the 3rd chunk (55 → last symbol).
-    const expected = [...Array.from({ length: 16 }, (_, k) => PASSWORD_ALPHABET[(2 * k) % 56]), ..."9999"].join("");
-    expect(symbols).toBe(expected);
-    expect(random).toHaveBeenCalledTimes(3);
-  });
-
-  it("is not constant", () => {
-    expect(new Set(Array.from({ length: 50 }, () => generateTemporaryPassword())).size).toBe(50);
-  });
-});
-
 describe("sslFor", () => {
   it("verifies TLS with the CA whenever it is given", () => {
     expect(sslFor("postgresql://u:p@db.x.supabase.co:6543/postgres", "CA")).toEqual({ rejectUnauthorized: true, ca: "CA" });
@@ -229,7 +197,7 @@ describe("audit rows", () => {
 });
 
 describe("runCommand", () => {
-  it("crear: one transaction (user + audit), the password printed once on stdout, the hash never", async () => {
+  it("crear: asks the password twice, one transaction (user + audit), the password and the hash never printed", async () => {
     const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn"), vi.spyOn(console, "info")];
     const h = harness((sql) => (sql === INSERT_STAFF_USER_SQL ? { rows: [{ id: USER_ID }] } : { rows: [] }));
     const cmd: Command = { kind: "crear", email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee" };
@@ -240,12 +208,13 @@ describe("runCommand", () => {
       INSERT_STAFF_USER_SQL.split("\n")[0], INSERT_STAFF_AUDIT_SQL.split("\n")[0], "COMMIT",
     ]);
     expect(h.queries[3].params).toEqual(["ana@clinica.co", "Ana Pérez", "employee", HASH]);
+    expect(INSERT_STAFF_USER_SQL).toMatch(/\$4, false\)/);
+    expect(h.prompts).toEqual(["Contraseña: ", "Repita la contraseña: "]);
     expect(h.queries[4].params).toEqual(["staff.user_created", USER_ID, JSON.stringify({ role: "employee" })]);
     expect(h.hash).toHaveBeenCalledWith(PASSWORD);
 
-    // The temporary password: exactly one print, on stdout; never sent to the database.
-    expect(countOf(h.out.join("\n"), PASSWORD)).toBe(1);
-    expect(countOf(h.err.join("\n"), PASSWORD)).toBe(0);
+    // The typed password: never printed, never sent to the database (only its hash).
+    expect(allText(h)).not.toContain(PASSWORD);
     expect(JSON.stringify(h.queries)).not.toContain(PASSWORD);
     // The hash: only towards the database.
     expect(allText(h)).not.toContain(HASH);
@@ -256,28 +225,27 @@ describe("runCommand", () => {
     expect(h.released).toEqual([undefined]);
   });
 
-  it("crear and resetear refuse a non-TTY stdout before generating, hashing or connecting", async () => {
+  it("crear and resetear refuse without a terminal before asking, hashing or connecting", async () => {
     for (const cmd of [
       { kind: "crear", email: "a@x.co", displayName: "A", role: "admin" },
       { kind: "resetear", email: "a@x.co" },
     ] as Command[]) {
       const h = harness(() => ({ rows: [] }), false);
-      const newPassword = vi.spyOn(h.deps, "newPassword");
       expect(await runCommand(cmd, h.deps)).toBe(1);
       expect(h.connects()).toBe(0);
       expect(h.hash).not.toHaveBeenCalled();
-      expect(newPassword).not.toHaveBeenCalled();
+      expect(h.prompts).toEqual([]);
       expect(h.out).toEqual([]);
-      expect(h.err.join("\n")).toMatch(/no es una terminal/);
+      expect(h.err.join("\n")).toMatch(/No hay una terminal/);
     }
   });
 
-  it("the other commands run without a TTY (nothing secret is printed)", async () => {
+  it("the other commands run without a TTY (they ask for nothing)", async () => {
     const h = harness((sql) => (sql === REVOKE_STAFF_SESSIONS_SQL ? { rows: [{ id: USER_ID }] } : { rows: [] }), false);
     expect(await runCommand({ kind: "cerrar-sesiones", email: "a@x.co" }, h.deps)).toBe(0);
   });
 
-  it("crear: a duplicate email rolls back and says so, without printing the password", async () => {
+  it("crear: a duplicate email rolls back and says so", async () => {
     const dup = Object.assign(new Error('duplicate key value violates unique constraint "staff_users_email_key"'), { code: "23505" });
     const h = harness((sql) => (sql === INSERT_STAFF_USER_SQL ? dup : { rows: [] }));
     expect(await runCommand({ kind: "crear", email: "a@x.co", displayName: "A", role: "admin" }, h.deps)).toBe(1);
@@ -288,30 +256,59 @@ describe("runCommand", () => {
     expect(h.released).toEqual([true]);
   });
 
-  it("crear: any other database error propagates after ROLLBACK, with no password printed", async () => {
+  it("crear: any other database error propagates after ROLLBACK", async () => {
     const h = harness((sql) => (sql === INSERT_STAFF_AUDIT_SQL ? new Error("boom") : { rows: [{ id: USER_ID }] }));
     await expect(runCommand({ kind: "crear", email: "a@x.co", displayName: "A", role: "admin" }, h.deps)).rejects.toThrow("boom");
     expect(statements(h.queries).at(-1)).toBe("ROLLBACK");
     expect(h.out).toEqual([]);
   });
 
-  it("resetear: new hash + must_change_password, audit, password once; warns if the user is inactive", async () => {
+  it("resetear: new hash (definitive), audit, nothing printed; warns if the user is inactive", async () => {
     const h = harness((sql) => (sql === RESET_STAFF_PASSWORD_SQL ? { rows: [{ id: USER_ID, active: false }] } : { rows: [] }));
     expect(await runCommand({ kind: "resetear", email: "ana@clinica.co" }, h.deps)).toBe(0);
-    expect(RESET_STAFF_PASSWORD_SQL).toMatch(/must_change_password = true, session_epoch = session_epoch \+ 1/);
+    expect(RESET_STAFF_PASSWORD_SQL).toMatch(/must_change_password = false, session_epoch = session_epoch \+ 1/);
     const reset = h.queries.find((q) => q.sql === RESET_STAFF_PASSWORD_SQL)!;
     expect(reset.params).toEqual(["ana@clinica.co", HASH]);
     expect(h.queries.find((q) => q.sql === INSERT_STAFF_AUDIT_SQL)!.params).toEqual(["staff.password_reset", USER_ID, null]);
-    expect(countOf(allText(h), PASSWORD)).toBe(1);
+    expect(allText(h)).not.toContain(PASSWORD);
     expect(allText(h)).not.toContain(HASH);
     expect(h.err.join("\n")).toMatch(/DESACTIVADO/);
   });
 
-  it("resetear: unknown email ⇒ 1, no audit, no password printed", async () => {
+  it("resetear: unknown email ⇒ 1, no audit", async () => {
     const h = harness(() => ({ rows: [] }));
     expect(await runCommand({ kind: "resetear", email: "nadie@x.co" }, h.deps)).toBe(1);
     expect(h.queries.some((q) => q.sql === INSERT_STAFF_AUDIT_SQL)).toBe(false);
     expect(h.out).toEqual([]);
+  });
+
+  describe("la contraseña que se escribe", () => {
+    const create: Command = { kind: "crear", email: "a@x.co", displayName: "A", role: "admin" };
+    it.each([
+      ["no coincide con la repetición", [PASSWORD, "otra distinta 123"], /no coinciden/],
+      ["es más corta que 10 caracteres", ["corta1234"], /al menos 10/],
+      ["tiene más de 128 caracteres", ["a".repeat(129)], /más de 128/],
+    ])("crear y resetear con una contraseña que %s ⇒ 1, sin conectar ni tocar la BD", async (_l, typed, message) => {
+      for (const cmd of [create, { kind: "resetear", email: "a@x.co" } as Command]) {
+        const h = harness(() => ({ rows: [] }), true, [...typed]);
+        expect(await runCommand(cmd, h.deps)).toBe(1);
+        expect(h.connects()).toBe(0);
+        expect(h.hash).not.toHaveBeenCalled();
+        expect(h.err.join("\n")).toMatch(message);
+        expect(allText(h)).not.toContain(PASSWORD);
+      }
+    });
+    it("recorta los espacios de los extremos, como «Cambiar contraseña»", async () => {
+      const h = harness((sql) => (sql === INSERT_STAFF_USER_SQL ? { rows: [{ id: USER_ID }] } : { rows: [] }), true, [`  ${PASSWORD}  `, PASSWORD]);
+      expect(await runCommand(create, h.deps)).toBe(0);
+      expect(h.hash).toHaveBeenCalledWith(PASSWORD);
+    });
+    it("si la persona cancela (Ctrl+C) no se toca la BD", async () => {
+      const h = harness(() => ({ rows: [] }));
+      h.deps.io.askPassword = async () => { throw new Error("Cancelado. No se cambió nada."); };
+      await expect(runCommand(create, h.deps)).rejects.toThrow(/Cancelado/);
+      expect(h.connects()).toBe(0);
+    });
   });
 
   describe("desactivar", () => {
@@ -390,7 +387,7 @@ describe("runCommand", () => {
     expect(await runCommand({ kind: "listar" }, h.deps)).toBe(0);
     const text = h.out.join("\n");
     expect(text).toMatch(/jean@x\.co\s+Jean\s+admin\s+activo\s+propia/);
-    expect(text).toMatch(/ana@x\.co\s+Ana\?P\s+recepcion\s+DESACTIVADO\s+temporal\s+nunca/);
+    expect(text).toMatch(/ana@x\.co\s+Ana\?P\s+recepcion\s+DESACTIVADO\s+por cambiar\s+nunca/);
     expect(text).not.toContain("\t");
   });
 });

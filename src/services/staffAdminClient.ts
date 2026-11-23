@@ -6,8 +6,8 @@ import type { StaffUserAction } from "@/schemas/staffUserAdmin";
 /**
  * U3 — the browser's only door to `/api/settings/users` (U2). Components never call the API:
  * they get a typed result with a Spanish message. The server's own `error.message` is shown
- * as is (it is already Spanish and carries the guards' wording); the temporary password only
- * travels back inside the result of `create`/`reset` and is never logged.
+ * as is (it is already Spanish and carries the guards' wording). The passwords the admin types
+ * travel out only (`create`, `setPassword`): the server never sends one back, and it is never logged.
  */
 
 const BASE = "/api/settings/users";
@@ -32,11 +32,6 @@ function failureOf(status: number, data: unknown): ClientFailure {
 
 const NETWORK = fail({ kind: "error", status: null, message: "Error de conexión con el servidor. Revise la red y reintente." });
 
-function readPassword(data: unknown): string | null {
-  const p = (data as { temporaryPassword?: unknown } | null)?.temporaryPassword;
-  return typeof p === "string" && p !== "" ? p : null;
-}
-
 export async function listStaffUsersRequest(): Promise<ClientResult<StaffUserRow[]>> {
   try {
     const res = await apiRequest(BASE, { cache: "no-store" });
@@ -48,26 +43,23 @@ export async function listStaffUsersRequest(): Promise<ClientResult<StaffUserRow
   }
 }
 
-export async function createStaffUserRequest(body: { email: string; displayName: string; role: StaffRole }): Promise<ClientResult<{ id: string; temporaryPassword: string }>> {
+/** The body carries the password the admin typed: definitive, sent once, never echoed back. */
+export async function createStaffUserRequest(body: { email: string; displayName: string; role: StaffRole; password: string }): Promise<ClientResult<{ id: string }>> {
   try {
     const res = await apiRequest(BASE, { method: "POST", body });
     if (!res.ok) return fail(failureOf(res.status, res.data));
-    const password = readPassword(res.data);
     const id = (res.data as { user?: { id?: unknown } } | null)?.user?.id;
-    return password === null || typeof id !== "string" ? unexpected("crear la cuenta") : { ok: true, data: { id, temporaryPassword: password } };
+    return typeof id !== "string" ? unexpected("crear la cuenta") : { ok: true, data: { id } };
   } catch {
     return NETWORK;
   }
 }
 
-/** `reset` ⇒ `temporaryPassword` set; the other actions ⇒ `null`. */
-export async function staffUserActionRequest(id: string, action: StaffUserAction): Promise<ClientResult<{ temporaryPassword: string | null }>> {
+/** The actions with no payload and no answer to show (`deactivate`, `reactivate`, `revoke`, `unlock`, `delete`). */
+export async function staffUserActionRequest(id: string, action: StaffUserAction): Promise<ClientResult<null>> {
   try {
     const res = await apiRequest(`${BASE}/${id}`, { method: "PATCH", body: { action } });
-    if (!res.ok) return fail(failureOf(res.status, res.data));
-    const password = readPassword(res.data);
-    if (action === "reset" && password === null) return unexpected("restablecer la contraseña");
-    return { ok: true, data: { temporaryPassword: action === "reset" ? password : null } };
+    return res.ok ? { ok: true, data: null } : fail(failureOf(res.status, res.data));
   } catch {
     return NETWORK;
   }

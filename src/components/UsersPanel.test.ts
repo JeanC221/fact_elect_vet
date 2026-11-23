@@ -7,7 +7,6 @@ import { UsersTable } from "@/components/UsersTable";
 import { UserRenameDialog } from "@/components/UserRenameDialog";
 import { UserCreateDrawer } from "@/components/UserCreateDrawer";
 import { UserPasswordDialog } from "@/components/UserPasswordDialog";
-import { TemporaryPasswordDialog } from "@/components/TemporaryPasswordDialog";
 import type { StaffUserRow } from "@/mappers/staffUsersView";
 
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -37,15 +36,14 @@ describe("UsersTable", () => {
     renderToStaticMarkup(createElement(UsersTable, { users, selfId: ME, busyId, now: new Date(now), onAction: noop }));
   it("fila activa: nombre, correo, rol de la clínica, «Activa» y los tres botones", () => {
     const m = html([row()]);
-    for (const t of ["Ana Pérez", "ana@clinica.co", "Recepción", "Activa", "Escribir contraseña…", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Nunca"]) expect(m).toContain(t);
+    for (const t of ["Ana Pérez", "ana@clinica.co", "Recepción", "Activa", "Escribir contraseña…", "Desactivar", "Cerrar sesiones", "Nunca"]) expect(m).toContain(t);
   });
-  it("la propia cuenta: «(usted)» y «Desactivar» apagado con su motivo, sin «Restablecer»", () => {
+  it("la propia cuenta: «(usted)» y «Desactivar» apagado con su motivo, sin «Escribir contraseña»", () => {
     const m = html([row({ id: ME, displayName: "Jean Herrán", role: "admin" })]);
     expect(m).toContain("(usted)");
     expect(m).toContain("Administración");
     expect(m).toContain('aria-disabled="true"');
     expect(m).toContain("No puede desactivar su propia cuenta");
-    expect(m).not.toContain("Restablecer contraseña");
     expect(m).not.toContain("Escribir contraseña");
   });
   it("cuenta desactivada: «Desactivada», «Reactivar» y «Eliminar»", () => {
@@ -81,9 +79,10 @@ describe("UsersTable", () => {
 
 describe("UserCreateDrawer", () => {
   const m = renderToStaticMarkup(createElement(UserCreateDrawer, { open: true, onClose: noop, onSubmit: async () => null }));
-  it("tres campos, sin contraseña, y el aviso de la clave temporal", () => {
-    for (const t of ["Nombre visible", "Correo", "Rol", "Recepción", "Administración", "contraseña temporal", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
-    expect(m).not.toMatch(/type="password"/);
+  it("nombre, correo, rol y la contraseña (escrita y repetida); ya no hay clave temporal", () => {
+    for (const t of ["Nombre visible", "Correo", "Rol", "Recepción", "Administración", "Contraseña", "Repita la contraseña", "Mínimo 10 caracteres", "Ver", "Esta es su contraseña", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
+    expect(m.match(/type="password"/g)).toHaveLength(2);
+    expect(m).not.toMatch(/temporal/i);
   });
   it("cerrado no pinta nada", () => {
     expect(renderToStaticMarkup(createElement(UserCreateDrawer, { open: false, onClose: noop, onSubmit: async () => null }))).toBe("");
@@ -100,26 +99,14 @@ describe("UserRenameDialog", () => {
   });
 });
 
-describe("TemporaryPasswordDialog", () => {
-  const m = renderToStaticMarkup(createElement(TemporaryPasswordDialog, { name: "Ana Pérez", password: "Hq7K-mP2x-Wn4R-Zt8B", onClose: noop }));
-  it("muestra la clave seleccionable, «Copiar», «Ya la copié» y el aviso de una sola vez", () => {
-    expect(m).toContain("Contraseña temporal de Ana Pérez");
-    expect(m).toContain("Hq7K-mP2x-Wn4R-Zt8B");
-    expect(m).toContain("select-all");
-    expect(m).toContain("Copiar");
-    expect(m).toContain("Ya la copié");
-    expect(m).toContain("no se vuelve a mostrar");
-  });
-});
-
 describe("capas y límites", () => {
-  const files = ["UsersPanel", "UsersTable", "UserCreateDrawer", "UserRenameDialog", "TemporaryPasswordDialog"];
+  const files = ["UsersPanel", "UsersTable", "UserCreateDrawer", "UserRenameDialog"];
   it.each(files)("%s no llama a la API directo (va por staffAdminClient)", (name) => {
     const src = readFileSync(`src/components/${name}.tsx`, "utf8");
     expect(src).not.toMatch(/\bfetch\(/);
     expect(src).not.toContain("@/services/apiClient");
   });
-  it("la contraseña temporal no se escribe en consola ni en almacenamiento del navegador", () => {
+  it("las contraseñas no se escriben en consola ni en almacenamiento del navegador", () => {
     for (const f of [...files.map((n) => `src/components/${n}.tsx`), "src/hooks/useStaffUsers.ts"]) {
       const src = readFileSync(f, "utf8");
       expect(src, f).not.toMatch(/console\.|localStorage|sessionStorage/);

@@ -2,23 +2,27 @@ import { describe, expect, it } from "vitest";
 import { createStaffUserBodySchema, staffUserActionBodySchema, staffUserIdSchema } from "@/schemas/staffUserAdmin";
 
 describe("U2 — createStaffUserBodySchema", () => {
+  const PASS = "una clave larga";
   it("acepta el rol de mapeo", () => {
-    expect(createStaffUserBodySchema.parse({ email: "m@clinica.co", displayName: "Mapeo Uno", role: "mapper" })).toMatchObject({ role: "mapper" });
+    expect(createStaffUserBodySchema.parse({ email: "m@clinica.co", displayName: "Mapeo Uno", role: "mapper", password: PASS })).toMatchObject({ role: "mapper" });
   });
 
-  it("normalizes email and name like the script", () => {
-    expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "employee" })).toEqual({
-      email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee",
+  it("normalizes email and name like the script, and trims the password like «Cambiar contraseña»", () => {
+    expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "employee", password: `  ${PASS}  ` })).toEqual({
+      email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee", password: PASS,
     });
   });
 
   it.each([
-    ["bad email", { email: "sin-arroba", displayName: "Ana", role: "employee" }],
-    ["invisible char in name", { email: "a@b.co", displayName: "Ana‮", role: "employee" }],
-    ["empty name", { email: "a@b.co", displayName: "   ", role: "employee" }],
-    ["unknown role", { email: "a@b.co", displayName: "Ana", role: "owner" }],
-    ["extra key (a password)", { email: "a@b.co", displayName: "Ana", role: "employee", password: "x" }],
-    ["missing role", { email: "a@b.co", displayName: "Ana" }],
+    ["bad email", { email: "sin-arroba", displayName: "Ana", role: "employee", password: "una clave larga" }],
+    ["invisible char in name", { email: "a@b.co", displayName: "Ana‮", role: "employee", password: "una clave larga" }],
+    ["empty name", { email: "a@b.co", displayName: "   ", role: "employee", password: "una clave larga" }],
+    ["unknown role", { email: "a@b.co", displayName: "Ana", role: "owner", password: "una clave larga" }],
+    ["missing password", { email: "a@b.co", displayName: "Ana", role: "employee" }],
+    ["short password", { email: "a@b.co", displayName: "Ana", role: "employee", password: "corta1234" }],
+    ["password longer than 128", { email: "a@b.co", displayName: "Ana", role: "employee", password: "a".repeat(129) }],
+    ["extra key", { email: "a@b.co", displayName: "Ana", role: "employee", password: "una clave larga", active: false }],
+    ["missing role", { email: "a@b.co", displayName: "Ana", password: "una clave larga" }],
   ])("refuses %s", (_label, body) => {
     expect(createStaffUserBodySchema.safeParse(body).success).toBe(false);
   });
@@ -30,12 +34,13 @@ describe("U2 — staffUserIdSchema / staffUserActionBodySchema", () => {
     expect(staffUserIdSchema.safeParse("1 OR 1=1").success).toBe(false);
   });
 
-  it("accepts the four actions only, with no extra key", () => {
-    for (const action of ["reset", "deactivate", "reactivate", "revoke"]) {
+  it("accepts the three actions only, with no extra key; «reset» (random temporary password) no longer exists", () => {
+    for (const action of ["deactivate", "reactivate", "revoke"]) {
       expect(staffUserActionBodySchema.safeParse({ action }).success).toBe(true);
     }
     expect(staffUserActionBodySchema.safeParse({ action: "purge" }).success).toBe(false);
-    expect(staffUserActionBodySchema.safeParse({ action: "reset", role: "admin" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "reset" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "revoke", role: "admin" }).success).toBe(false);
   });
 });
 
@@ -55,7 +60,7 @@ describe("UP2 — unlock / rename", () => {
     ["invisible char", { action: "rename", displayName: "Ana‮" }],
     ["not a string", { action: "rename", displayName: 5 }],
     ["extra key", { action: "rename", displayName: "Ana", role: "admin" }],
-    ["displayName on reset", { action: "reset", displayName: "Ana" }],
+    ["displayName on revoke", { action: "revoke", displayName: "Ana" }],
   ])("refuses rename: %s", (_l, body) => {
     expect(staffUserActionBodySchema.safeParse(body).success).toBe(false);
   });
@@ -82,6 +87,6 @@ describe("setPassword (the admin chooses the password)", () => {
   it("refuses a missing password and extra keys", () => {
     expect(staffUserActionBodySchema.safeParse({ action: "setPassword" }).success).toBe(false);
     expect(staffUserActionBodySchema.safeParse({ action: "setPassword", password: "una clave larga", role: "admin" }).success).toBe(false);
-    expect(staffUserActionBodySchema.safeParse({ action: "reset", password: "una clave larga" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "revoke", password: "una clave larga" }).success).toBe(false);
   });
 });

@@ -4,7 +4,6 @@ import { requireAdmin } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
 import { getPool } from "@/services/db";
 import { hashPassword } from "@/services/passwordHash";
-import { generateTemporaryPassword } from "@/services/temporaryPassword";
 import { createStaffUser, listStaffUsers } from "@/services/staffAdmin";
 import { readEmailLockouts } from "@/services/staffAdminProfile";
 import { createStaffUserBodySchema } from "@/schemas/staffUserAdmin";
@@ -17,8 +16,9 @@ export const dynamic = "force-dynamic";
  * The `staff.*` audit row is written by the service in the same transaction,
  * with the session's admin as `actor_user_id` (H-4): no `withAudit` here, it
  * would write a second event after the response and outside that transaction.
- * The temporary password leaves once, in the POST body, with `no-store`; it is
- * never logged nor audited. Every answer is `no-store` (the listing names people).
+ * The password is the one the admin typed in the POST body: it is definitive
+ * (never a forced change), never echoed back, logged nor audited. Every answer is
+ * `no-store` (the listing names people).
  */
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -59,19 +59,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const parsed = createStaffUserBodySchema.safeParse(body);
   if (!parsed.success) {
-    return errorResponse(400, "invalid_payload", "Datos inválidos: revise el correo, el nombre (1 a 80 caracteres) y el rol.");
+    return errorResponse(400, "invalid_payload", "Datos inválidos: revise el correo, el nombre (1 a 80 caracteres), el rol y la contraseña (mínimo 10 caracteres).");
   }
 
   const actor = { kind: "admin", userId: sessionUserId(guard.payload) } as const;
   try {
-    const result = await createStaffUser(getPool(), actor, parsed.data, {
-      hash: hashPassword,
-      newPassword: () => generateTemporaryPassword(),
-    });
+    const { password, ...input } = parsed.data;
+    const result = await createStaffUser(getPool(), actor, input, { hash: hashPassword, newPassword: () => password });
     if (!result.ok) {
       return errorResponse(409, "duplicate_email", "Ya existe una cuenta con ese correo. Si está desactivada, reactívela.");
     }
-    return json({ user: { id: result.id, ...parsed.data }, temporaryPassword: result.password }, 201);
+    return json({ user: { id: result.id, ...input } }, 201);
   } catch (err) {
     console.error("[settings-users] creación fallida", { code: errCode(err) });
     return errorResponse(503, "storage_unavailable", "No se pudo crear la cuenta. Recargue la lista antes de reintentar.");

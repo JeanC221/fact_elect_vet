@@ -16,19 +16,15 @@ import { accountDeactivatedText, accountReactivatedText } from "@/mappers/uxOrto
 
 /**
  * U3 — state of the staff accounts screen: the list, the one action in flight, the guards' answer
- * and the temporary password (kept only in memory until the dialog closes; never logged nor stored).
+ * and the notice. The passwords the admin types live only in the dialogs (never logged nor stored).
  */
 
-export interface TempPassword {
-  name: string;
-  password: string;
-}
 export interface ActionError {
   title: string;
   text: string;
 }
 
-const SUCCESS: Record<Exclude<StaffUserAction, "reset">, (name: string) => string> = {
+const SUCCESS: Record<StaffUserAction, (name: string) => string> = {
   deactivate: accountDeactivatedText,
   reactivate: accountReactivatedText,
   revoke: (n) => `Se cerraron las sesiones abiertas de ${n}.`,
@@ -42,7 +38,6 @@ export function useStaffUsers() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [temp, setTemp] = useState<TempPassword | null>(null);
 
   const load = useCallback(async () => {
     setFailure(null);
@@ -61,15 +56,15 @@ export function useStaffUsers() {
 
   /** `null` = created (the drawer closes); otherwise the Spanish message the drawer shows. */
   const create = useCallback(
-    async (body: { email: string; displayName: string; role: StaffRole }): Promise<string | null> => {
+    async (body: { email: string; displayName: string; role: StaffRole; password: string }): Promise<string | null> => {
       const r = await createStaffUserRequest(body);
       if (!r.ok) {
         if (r.failure.kind === "error") return r.failure.message;
         setFailure(r.failure);
         return r.failure.kind === "session" ? "Su sesión venció. Vuelva a entrar." : "Esta sección es solo para administración.";
       }
-      setTemp({ name: body.displayName, password: r.data.temporaryPassword });
-      setNotice(null);
+      setActionError(null);
+      setNotice(`Se creó la cuenta de ${body.displayName}. Entregue el correo y la contraseña en persona.`);
       void load();
       return null;
     },
@@ -90,8 +85,7 @@ export function useStaffUsers() {
         if (r.failure.kind === "error" && (r.failure.status === null || r.failure.status >= 500)) void load();
         return;
       }
-      if (action === "reset" && r.data.temporaryPassword) setTemp({ name: user.displayName, password: r.data.temporaryPassword });
-      else if (action !== "reset") setNotice(SUCCESS[action](user.displayName));
+      setNotice(SUCCESS[action](user.displayName));
       void load();
     },
     [load],
@@ -132,10 +126,9 @@ export function useStaffUsers() {
   );
 
   return {
-    users, failure, busyId, actionError, notice, temp,
+    users, failure, busyId, actionError, notice,
     load, create, act, rename, setPassword,
     clearActionError: useCallback(() => setActionError(null), []),
     clearNotice: useCallback(() => setNotice(null), []),
-    clearTemp: useCallback(() => setTemp(null), []),
   };
 }

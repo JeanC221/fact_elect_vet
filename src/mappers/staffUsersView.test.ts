@@ -72,7 +72,6 @@ describe("textos", () => {
     expect(actionErrorTitle("deactivate", "Laura Prueba")).toBe("No se puede desactivar a Laura Prueba");
     expect(actionErrorTitle("delete", "Laura Prueba")).toBe("No se pudo eliminar la cuenta de Laura Prueba");
     expect(actionErrorTitle("setPassword", "Ana")).toBe("No se pudo cambiar la contraseña de Ana");
-    expect(actionErrorTitle("reset", "Ana")).toBe("No se pudo restablecer la contraseña de Ana");
     expect(actionErrorTitle("reactivate", "Ana")).toBe("No se pudo reactivar a Ana");
     expect(actionErrorTitle("revoke", "Ana")).toBe("No se pudieron cerrar las sesiones de Ana");
     expect(actionErrorTitle("unlock", "Ana")).toBe("No se pudo quitar el bloqueo de Ana");
@@ -104,11 +103,11 @@ describe("formatLastLogin (zona America/Bogota)", () => {
 });
 
 describe("rowActions", () => {
-  it("cuenta activa de otra persona: restablecer, desactivar y cerrar sesiones", () => {
-    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["setPassword", "reset", "deactivate", "revoke", "rename", "delete"]);
+  it("cuenta activa de otra persona: escribir contraseña, desactivar y cerrar sesiones", () => {
+    expect(rowActions(user(), ID_A).map((a) => a.id)).toEqual(["setPassword", "deactivate", "revoke", "rename", "delete"]);
     expect(rowActions(user(), ID_A).every((a) => a.disabledReason === undefined)).toBe(true);
   });
-  it("la propia cuenta: «Desactivar» apagado con el motivo y sin «Restablecer»", () => {
+  it("la propia cuenta: «Desactivar» apagado con el motivo y sin «Escribir contraseña»", () => {
     const acts = rowActions(user({ id: ID_A }), ID_A);
     expect(acts.map((a) => a.id)).toEqual(["deactivate", "revoke", "rename"]);
     expect(acts[0].disabledReason).toBe("No puede desactivar su propia cuenta");
@@ -140,7 +139,7 @@ describe("bloqueo y filtro (UP4)", () => {
     expect(formatLockedUntil(lock)).toBe("14:32");
   });
   it("«Quitar bloqueo» solo en filas bloqueadas y va primero", () => {
-    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "setPassword", "reset", "deactivate", "revoke", "rename", "delete"]);
+    expect(rowActions(user({ lockedUntil: lock }), ID_A, now).map((a) => a.id)).toEqual(["unlock", "setPassword", "deactivate", "revoke", "rename", "delete"]);
     expect(rowActions(user(), ID_A, now).map((a) => a.id)).not.toContain("unlock");
   });
   it("una cuenta desactivada no ofrece «Editar nombre» ni «Quitar bloqueo»", () => {

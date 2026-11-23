@@ -43,15 +43,15 @@ describe("listStaffUsersRequest", () => {
 });
 
 describe("createStaffUserRequest", () => {
-  const body = { email: "sandra@clinica.co", displayName: "Sandra López", role: "employee" as const };
-  it("POST con el cuerpo y devuelve la contraseña temporal", async () => {
-    apiRequest.mockResolvedValue(reply(201, { user: { id: ID, ...body }, temporaryPassword: "Hq7K-mP2x" }));
+  const body = { email: "sandra@clinica.co", displayName: "Sandra López", role: "employee" as const, password: "clave de Sandra 2026" };
+  it("POST con el cuerpo (la contraseña que escribió el admin) y devuelve solo el id", async () => {
+    apiRequest.mockResolvedValue(reply(201, { user: { id: ID, email: body.email, displayName: body.displayName, role: body.role } }));
     const r = await createStaffUserRequest(body);
     expect(apiRequest).toHaveBeenCalledWith("/api/settings/users", { method: "POST", body });
-    expect(r).toEqual({ ok: true, data: { id: ID, temporaryPassword: "Hq7K-mP2x" } });
+    expect(r).toEqual({ ok: true, data: { id: ID } });
   });
-  it("201 sin contraseña ⇒ error (nunca una cuenta «creada» que nadie puede usar)", async () => {
-    apiRequest.mockResolvedValue(reply(201, { user: { id: ID } }));
+  it("201 sin id ⇒ error (nunca una cuenta «creada» que la pantalla no puede mostrar)", async () => {
+    apiRequest.mockResolvedValue(reply(201, { user: {} }));
     expect(await createStaffUserRequest(body)).toMatchObject({ ok: false, failure: { kind: "error" } });
   });
   it("409 de correo repetido trae el mensaje del servidor", async () => {
@@ -65,13 +65,7 @@ describe("staffUserActionRequest", () => {
     apiRequest.mockResolvedValue(reply(200, { id: ID, active: false }));
     const r = await staffUserActionRequest(ID, "deactivate");
     expect(apiRequest).toHaveBeenCalledWith(`/api/settings/users/${ID}`, { method: "PATCH", body: { action: "deactivate" } });
-    expect(r).toEqual({ ok: true, data: { temporaryPassword: null } });
-  });
-  it("reset devuelve la contraseña; sin ella ⇒ error", async () => {
-    apiRequest.mockResolvedValueOnce(reply(200, { id: ID, active: true, temporaryPassword: "Zt8B-Wn4R" }));
-    expect(await staffUserActionRequest(ID, "reset")).toEqual({ ok: true, data: { temporaryPassword: "Zt8B-Wn4R" } });
-    apiRequest.mockResolvedValueOnce(reply(200, { id: ID, active: true }));
-    expect(await staffUserActionRequest(ID, "reset")).toMatchObject({ ok: false });
+    expect(r).toEqual({ ok: true, data: null });
   });
   it("409 de la guarda del último administrador llega en español y sin código", async () => {
     apiRequest.mockResolvedValue(reply(409, { error: { code: "last_admin", message: "No se puede desactivar al único administrador activo: la clínica quedaría sin quien gestione las cuentas. Cree o reactive otro administrador primero." } }));
@@ -90,7 +84,7 @@ describe("staffUserActionRequest", () => {
 describe("unlock y rename (UP4)", () => {
   it("unlock manda PATCH {action:'unlock'} y no trae contraseña", async () => {
     apiRequest.mockResolvedValue(reply(200, { id: ID, cleared: true }));
-    expect(await staffUserActionRequest(ID, "unlock")).toEqual({ ok: true, data: { temporaryPassword: null } });
+    expect(await staffUserActionRequest(ID, "unlock")).toEqual({ ok: true, data: null });
     expect(apiRequest).toHaveBeenCalledWith(`/api/settings/users/${ID}`, { method: "PATCH", body: { action: "unlock" } });
   });
   it("rename manda displayName y devuelve el nombre guardado", async () => {

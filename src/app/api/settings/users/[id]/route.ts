@@ -4,7 +4,6 @@ import { requireAdmin } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
 import { getPool } from "@/services/db";
 import { hashPassword } from "@/services/passwordHash";
-import { generateTemporaryPassword } from "@/services/temporaryPassword";
 import { invalidateStaffUser } from "@/services/staffUserStore";
 import { resetStaffPassword, revokeStaffSessions, setStaffActive, type SetStaffActiveResult } from "@/services/staffAdmin";
 import { deleteStaffUser, type DeleteStaffUserResult } from "@/services/staffAdminDelete";
@@ -15,13 +14,13 @@ import { staffUserActionBodySchema, staffUserIdSchema, type StaffUserActionBody 
 export const dynamic = "force-dynamic";
 
 /**
- * U2 — one staff account: `reset` (new temporary password, returned once),
- * `setPassword` (the admin types the new password; stored hashed, never echoed),
+ * U2 — one staff account: `setPassword` (the admin types the new password; definitive,
+ * stored hashed, never echoed; there is no random temporary password any more),
  * `deactivate`, `reactivate`, `revoke` (close every session), `delete` (a non-administration account with no history; the
  * database refuses it with 23503 otherwise), and (UP2)
  * `unlock` (clear the email's login lockout, never the IP's) and `rename`
- * (only `display_name`). `reset` also clears the lockout, best-effort: the new
- * password already exists and is shown once, a failure there never loses it
+ * (only `display_name`). `setPassword` also clears the lockout, best-effort: the new
+ * password is already saved, a failure there never loses it
  * (`lockoutCleared: false`, only the SQLSTATE is logged). Admin only
  * (`ADMIN_ONLY_RULES` + `requireAdmin`). The guards («last active admin»,
  * «yourself») are decided by the service (`deactivationVerdict`), never here:
@@ -82,18 +81,12 @@ async function run(body: StaffUserActionBody, actor: StaffActor, id: string): Pr
     return json({ id: r.id, changed: r.changed, displayName: body.displayName });
   }
   if (body.action === "setPassword") {
-    // The admin's own choice: same service and audit row, but definitive (no forced change). Never echoed back.
+    // The admin's own choice: definitive (no forced change), audited by the service. Never echoed back.
     const chosen = body.password;
-    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen }, { mustChange: false });
+    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => chosen });
     if (!r.ok) return NOT_FOUND();
     invalidateStaffUser(r.id);
     return json({ id: r.id, active: r.active, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });
-  }
-  if (action === "reset") {
-    const r = await resetStaffPassword(db, actor, { id }, { hash: hashPassword, newPassword: () => generateTemporaryPassword() });
-    if (!r.ok) return NOT_FOUND();
-    invalidateStaffUser(r.id);
-    return json({ id: r.id, active: r.active, temporaryPassword: r.password, lockoutCleared: await clearLockoutBestEffort(db, actor, r.id) });
   }
   if (action === "delete") {
     const verdict = await deleteStaffUser(db, actor, { id });

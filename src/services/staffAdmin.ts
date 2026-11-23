@@ -12,8 +12,8 @@ import {
  * U1 — staff administration (`docs/PLAN_USUARIOS_PANEL.md`), extracted from
  * `scripts/usuarios.ts`: one transaction per change, with its `staff.*` audit
  * row. Used by the script (actor `system`, users by email) and the web panel
- * (actor = the session's admin, users by id). Prints nothing: the temporary
- * password is returned once and the caller decides where it goes.
+ * (actor = the session's admin, users by id). Prints nothing: the password is
+ * returned once and the caller decides where it goes.
  */
 
 interface QueryResultLike { rows: Record<string, unknown>[]; rowCount: number | null }
@@ -50,7 +50,7 @@ export async function audit(c: DbClient, actor: StaffActor, event: StaffAuditEve
 
 export type CreateStaffUserResult = { ok: true; id: string; password: string } | { ok: false; reason: "duplicate_email" };
 
-/** `input` must already be normalized: re-checked here (the table's CHECK does not refuse invisible characters). */
+/** `input` must be normalized (re-checked: the CHECK misses invisible characters). The password is a typed one: definitive. */
 export async function createStaffUser(
   db: Db, actor: StaffActor, input: { email: string; displayName: string; role: StaffRole }, deps: PasswordDeps,
 ): Promise<CreateStaffUserResult> {
@@ -75,15 +75,14 @@ export async function createStaffUser(
 
 export type ResetStaffPasswordResult = { ok: true; id: string; active: boolean; password: string } | { ok: false; reason: "not_found" };
 
-/** `mustChange: false` ⇒ the person keeps the password the admin chose; the default (temporary, random) forces a change. */
 export async function resetStaffPassword(
-  db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps, opts: { mustChange?: boolean } = {},
+  db: Db, actor: StaffActor, target: StaffTarget, deps: PasswordDeps,
 ): Promise<ResetStaffPasswordResult> {
   const [by, value] = targetOf(target);
   const password = deps.newPassword();
   const hash = await deps.hash(password);
   const row = await transaction(db, async (c) => {
-    const res = await c.query(resetStaffPasswordSql(by, opts.mustChange ?? true), [value, hash]);
+    const res = await c.query(resetStaffPasswordSql(by), [value, hash]);
     if (res.rows.length === 0) return null;
     const user = { id: String(res.rows[0].id), active: res.rows[0].active === true };
     await audit(c, actor, "staff.password_reset", user.id);
