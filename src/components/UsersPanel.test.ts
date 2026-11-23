@@ -79,8 +79,8 @@ describe("UsersTable", () => {
 
 describe("UserCreateDrawer", () => {
   const m = renderToStaticMarkup(createElement(UserCreateDrawer, { open: true, onClose: noop, onSubmit: async () => null }));
-  it("nombre, usuario con @gmail.com fijo, rol (solo dos) y la contraseña escrita y repetida; sin clave temporal", () => {
-    for (const t of ["Nombre visible", "Usuario", "@gmail.com", "Rol", "Recepción con catálogo", "Administración", "Contraseña", "Repita la contraseña", "Mínimo 10 caracteres", "Ver", "Esta es su contraseña", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
+  it("nombre, usuario con @38plus.com fijo, rol (solo dos) y la contraseña escrita y repetida; sin clave temporal", () => {
+    for (const t of ["Nombre visible", "Usuario", "@38plus.com", "Rol", "Recepción con catálogo", "Administración", "Contraseña", "Repita la contraseña", "Mínimo 10 caracteres", "Ver", "Esta es su contraseña", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
     expect(m.match(/type="password"/g)).toHaveLength(2);
     expect(m).not.toMatch(/temporal/i);
   });

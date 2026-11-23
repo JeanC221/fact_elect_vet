@@ -32,7 +32,7 @@ const card = (on: boolean, busy: boolean) =>
 
 /**
  * U3 (U-02) — «Crear usuario»: name, user, role and the password the admin chooses for the person. The person types
- * the user only; the email is `user@gmail.com` (`staffUsername.ts`). That password is definitive: no temporary one and
+ * the user only; the email is `user@38plus.com` (`staffUsername.ts`). That password is definitive: no temporary one and
  * no forced change at the first login. The same rules as the server run here only to point at the field; the server decides.
  * The role starts on the narrower one: Administración is a deliberate choice.
  */

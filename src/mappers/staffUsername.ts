@@ -4,7 +4,7 @@ import { parseEmail } from "@/mappers/staffAdminRules";
  * «Crear usuario» asks for the user only; the app adds the domain (Jean, 2026-11-23). Pure: the drawer
  * builds the email with it, and the server still validates the email it receives (`parseEmail`).
  */
-export const STAFF_EMAIL_DOMAIN = "gmail.com";
+export const STAFF_EMAIL_DOMAIN = "38plus.com";
 
 /** 2–40 characters, a–z, 0–9, `.`, `_`, `-`; starts and ends with a letter or digit. No accents, spaces or `@`. */
 const USERNAME = /^[a-z0-9][a-z0-9._-]{0,38}[a-z0-9]$/;
