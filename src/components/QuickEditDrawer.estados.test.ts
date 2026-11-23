@@ -64,7 +64,9 @@ describe("CF7 · el cajón por estado del cliente", () => {
   it("nuevo: campos con su origen, chips, errores visibles al abrir (H10) y «Crear cliente y emitir»", () => {
     const out = render({ status: "not_found" }, detail({ email: "" }));
     expect(out).toContain("Cliente nuevo");
-    expect(out).toContain('data-testid="customer-chips"');
+    expect(out).toContain('data-testid="customer-fold"');
+    expect(out).not.toContain('data-testid="customer-chips"'); // the fold already carries the chips (no duplicate)
+    expect(out.match(/✗ Correo/g)).toHaveLength(1);
     expect(out).toContain('id="qe-email-err"');
     expect(out).toMatch(/<label for="qe-firstName"[^>]*>Nombres<small[^>]*>Provet<\/small>/);
     expect(button(out)).toBe("Crear cliente y emitir");

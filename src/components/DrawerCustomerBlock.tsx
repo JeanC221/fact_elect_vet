@@ -30,12 +30,14 @@ export interface DrawerCustomerBlockProps {
   onEditDocument: () => void;
   onDocumentChange: (patch: Partial<Pick<QuickEditFormValues, "identificationType" | "identificationNumber">>) => void;
   onRestoreProvet: () => void;
+  /** The fold above already shows the badge: don't repeat it (only «Reintentar» stays). */
+  folded?: boolean;
   /** The editable fields (`DrawerCustomerFields`). */
   children?: ReactNode;
 }
 
 /** Plan CF · CF5 (§2) — «Se factura a»: badge, read-only lines, Provet ↔ invoice differences, ✎ and Reintentar. Presentation only; nothing here blocks. */
-export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, onEditDocument, onDocumentChange, onRestoreProvet, children }: DrawerCustomerBlockProps) {
+export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, onEditDocument, onDocumentChange, onRestoreProvet, folded = false, children }: DrawerCustomerBlockProps) {
   const own = new Set(view.visibleFields);
   const final = view.state === "final_consumer";
   const docRow = view.rows.find((r) => r.label === "Documento");
@@ -46,14 +48,18 @@ export function DrawerCustomerBlock({ view, editingDocument, disabled, onRetry, 
   );
   return (
     <div className={`flex flex-col gap-2 rounded-md border p-2.5 ${BOX[view.badge.tone]}`} data-testid="customer-block" data-state={view.state}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center">
-          <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
-          {/* The «?» explains the NAME case only; it renders nothing while the term is «porRevisar». */}
-          {view.differences.some((d) => d.field === "name") && <AyudaGlobo term="nombre-distinto" />}
-        </span>
-        {view.canRetry && <button type="button" onClick={onRetry} disabled={disabled} className={LINK}>Reintentar</button>}
-      </div>
+      {(!folded || view.canRetry) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!folded && (
+            <span className="inline-flex items-center">
+              <Badge tone={TONE[view.badge.tone]}>{view.badge.label}</Badge>
+              {/* The «?» explains the NAME case only; it renders nothing while the term is «porRevisar». */}
+              {view.differences.some((d) => d.field === "name") && <AyudaGlobo term="nombre-distinto" />}
+            </span>
+          )}
+          {view.canRetry && <button type="button" onClick={onRetry} disabled={disabled} className={LINK}>Reintentar</button>}
+        </div>
+      )}
       {view.rows.length > 0 && (
         <dl className="grid grid-cols-[84px_1fr] gap-x-2 gap-y-1 text-[13px]">
           {view.rows.map((r) => (

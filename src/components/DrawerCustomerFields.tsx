@@ -24,10 +24,12 @@ export interface DrawerCustomerFieldsProps {
   disabled: boolean;
   onChange: (patch: Partial<QuickEditFormValues>) => void;
   onTouch: (key: string) => () => void;
+  /** The fold above already shows the ✓/✕ chips: don't repeat them. */
+  folded?: boolean;
 }
 
 /** Plan CF · CF5 — the customer's editable fields (only `view.visibleFields`), with ✓/✕ chips and the amber notices. Presentation only. */
-export function DrawerCustomerFields({ view, values, errors, warnings, origins, disabled, onChange, onTouch }: DrawerCustomerFieldsProps) {
+export function DrawerCustomerFields({ view, values, errors, warnings, origins, disabled, onChange, onTouch, folded = false }: DrawerCustomerFieldsProps) {
   const emailText = (): string => (values.email.trim() ? "Revise el correo: le falta algo después de la arroba" : "Escriba el correo");
   const box = (key: CustomerFieldKey, label: string, control: (cls: Record<string, unknown>) => ReactNode, hint?: ReactNode) => {
     const error = errors[key] ? (key === "email" ? emailText() : key === "phone" && values.phone.length < 7 ? "Mínimo 7 dígitos" : errors[key]) : undefined;
@@ -71,7 +73,7 @@ export function DrawerCustomerFields({ view, values, errors, warnings, origins, 
   if (view.visibleFields.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      {view.chips.length > 0 && (
+      {!folded && view.chips.length > 0 && (
         <div className="flex flex-wrap gap-1.5" data-testid="customer-chips">
           {view.chips.map((c) => (<Badge key={c.key} tone={c.ok ? "ok" : "err"}>{c.ok ? "✓" : "✕"} {c.label}</Badge>))}
         </div>
