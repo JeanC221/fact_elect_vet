@@ -166,10 +166,10 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(submitDisabled(out)).toBe(true);
   });
 
-  it("the unmapped product is listed in «Para emitir falta», not only in the alert", () => {
+  it("the unmapped product is told once (the alert), not repeated in «Para emitir falta»", () => {
     const out = render([{ name: "Consulta", code: "P1", reason: "no_mapping" }]);
-    const reasons = out.slice(out.indexOf('data-testid="missing-reasons"'));
-    expect(reasons).toContain("producto en Siigo de «Consulta»");
+    expect(out).not.toContain("producto en Siigo de «Consulta»");
+    expect(submitDisabled(out)).toBe(true);
   });
 
   it("E-04: reception is told to ask administration (no link to a screen it cannot open); admin keeps the text and the link", () => {
@@ -193,7 +193,7 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(out).toMatch(/aria-expanded="false"[^>]*>\s*<b>/);
     expect(out).not.toContain("<table");
     expect(submitDisabled(out)).toBe(true);
-    expect(out).toContain("producto en Siigo de 20 ítems");
+    expect(out).not.toContain("producto en Siigo de 20 ítems"); // not repeated in «Para emitir falta»
   });
 
   it("with every line mapped, no notice and the button stays enabled", () => {
