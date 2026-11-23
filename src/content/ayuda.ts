@@ -53,7 +53,7 @@ export const REGLA_DE_ORO =
 export const DIA_RECEPCION: string[] = [
   "Entre con su correo y contraseña.",
   "En **Por facturar**, deje el filtro en **Listas por facturar**.",
-  "Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).",
+  "Busque al cliente y pulse **Facturar** o **Revisar y facturar**, el que muestre la fila. Si la fila pide **Sí, emitir $…**, lea el cliente, el correo y el total y confirme. Si se abre el panel, revise y emita desde allí.",
   "Una vez al día, mire la pestaña **Notas crédito**.",
 ];
 
@@ -79,9 +79,9 @@ export const PANTALLAS: AyudaPantalla[] = [
     pasos: [
       "Busque por cliente, paciente o número de factura.",
       "Deje el filtro en **Listas por facturar**. La columna **Estado** debe decir **Lista**.",
-      "Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.",
+      "Pulse **Facturar** (o **Revisar y facturar**, si es el único botón). Si la fila cambia a **Sí, emitir $…**, lea el cliente, el correo y el total y confirme: la factura sale sin abrir el panel. Si se abre el panel, revise y emita desde allí.",
       "Si **Facturar** está gris, falta algo: la nota amarilla de abajo dice qué (por ejemplo, cuántos productos faltan por mapear). Púlsela y el panel se abre en ese campo.",
-      "**Revisar y facturar** abre el panel siempre, esté lista o no.",
+      "**Revisar y facturar** abre el panel, esté lista o no. Si está gris, esa fila no se puede facturar ahora.",
     ],
     fallas: [
       "Una fila no está en **Listas por facturar**: búsquela en **Otras** o en **Todas** y pulse el ojo para ver el motivo.",
@@ -386,9 +386,9 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Cambia la insignia a «Recibo hecho» y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
   { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise al área que corresponde.", estado: "aprobado", fiscal: true },
-  // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16.
-  { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "aprobado", fiscal: true },
-  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "aprobado", fiscal: true },
+  // Plan D · D7 — docs/PLAN_FACTURAR_DIRECTO.md §9. Aprobado por Jean el 2026-11-16. Plan UX · UX3 (C-01, Y-03): reescritos el 2026-11-23.
+  { id: "facturar-directo", termino: "Facturar", globo: "Si la fila cambia a **Sí, emitir $…**, emite al confirmar; Esc cancela. Si se abre el panel, revise y emita allí; si está gris, pulse la nota amarilla.", estado: "aprobado", fiscal: true },
+  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Abre el panel para revisar y emitir.", estado: "aprobado", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
   // Plan NC · NC4 — docs/PLAN_NOTAS_CREDITO_PRIMER_USO.md. Aprobado por Jean el 2026-11-18.
   // Plan PC · PC3 — aprobado por Jean el 2026-11-19.

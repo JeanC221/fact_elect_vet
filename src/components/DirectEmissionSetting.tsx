@@ -17,7 +17,9 @@ interface DirectEmissionSettingProps {
   initialPending?: boolean;
 }
 
-const HELP = "Muestra el botón Facturar en las filas listas. Apagarlo deja solo Revisar y facturar.";
+// Plan UX · UX3 (C-01): apagado, la fila dice «Facturar» y abre el panel (`QueueRowActions`, sin `direct`).
+const HELP = "Encendido y con la forma de pago a crédito, Facturar emite tras confirmar en la misma fila; en contado la fila muestra solo Revisar y facturar. Apagado, Facturar abre el panel para revisar y emitir.";
+const MEANWHILE = "Mientras tanto, Facturar abre el panel para revisar y emitir.";
 
 /**
  * Plan D · D5b (§2.2) — the admin switch for «Facturar» in the queue. The whole settings page is
@@ -49,12 +51,12 @@ export function DirectEmissionSetting({ enabled, server, onChange, initialPendin
       <p id="direct-emission-help" className="text-[13px] text-muted">{HELP}</p>
       {server === "off" && (
         <Alert tone="info" title="No disponible en este servidor">
-          Pídale a quien administra el sistema que lo habilite. Mientras tanto la cola usa solo Revisar y facturar.
+          Pídale a quien administra el sistema que lo habilite. {MEANWHILE}
         </Alert>
       )}
       {server === "unknown" && (
         <Alert tone="warn" title="No se pudo comprobar el servidor">
-          Recargue la página para volver a intentarlo. Mientras tanto la cola usa solo Revisar y facturar.
+          Recargue la página para volver a intentarlo. {MEANWHILE}
         </Alert>
       )}
       {pending && checked && (
@@ -69,7 +71,7 @@ export function DirectEmissionSetting({ enabled, server, onChange, initialPendin
             </>
           }
         >
-          La cola deja de mostrar Facturar en menos de un minuto. Aplica a todos los puestos cuando guarde.
+          En menos de un minuto, Facturar vuelve a abrir el panel en vez de emitir en la fila. Aplica a todos los puestos cuando guarde.
         </Alert>
       )}
     </section>

@@ -233,8 +233,20 @@ describe("ayuda · textos por revisar", () => {
       expect(terminoPorId(id)?.estado, id).toBe("aprobado");
       expect(terminosVisibles(cola).map((t) => t.id)).toContain(id);
     }
-    expect(terminoPorId("facturar-directo")?.globo).toBe("Emite enseguida y pide confirmar en la misma fila. Esc cancela.");
-    expect(terminoPorId("revisar-y-facturar")?.globo).toBe("Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.");
+    // Plan UX · UX3 (C-01, Y-03): «Facturar» abre el panel con la emisión directa apagada; «Revisar y facturar» abre el panel siempre.
+    expect(terminoPorId("facturar-directo")?.globo).toBe("Si la fila cambia a **Sí, emitir $…**, emite al confirmar; Esc cancela. Si se abre el panel, revise y emita allí; si está gris, pulse la nota amarilla.");
+    expect(terminoPorId("revisar-y-facturar")?.globo).toBe("Abre el panel para revisar y emitir.");
+  });
+
+  it("UX3 · C-01: la ayuda no da por hecho que Facturar siempre pide «Sí, emitir $…»", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    expect(DIA_RECEPCION[2]).toBe("Busque al cliente y pulse **Facturar** o **Revisar y facturar**, el que muestre la fila. Si la fila pide **Sí, emitir $…**, lea el cliente, el correo y el total y confirme. Si se abre el panel, revise y emita desde allí.");
+    expect(cola.pasos[2]).toBe("Pulse **Facturar** (o **Revisar y facturar**, si es el único botón). Si la fila cambia a **Sí, emitir $…**, lea el cliente, el correo y el total y confirme: la factura sale sin abrir el panel. Si se abre el panel, revise y emita desde allí.");
+    for (const s of [DIA_RECEPCION[2], ...cola.pasos, terminoPorId("facturar-directo")!.globo]) {
+      expect(s).not.toMatch(/pulse \*\*Facturar\*\* y luego/);
+      expect(s).not.toContain("Emite enseguida");
+    }
+    expect(cola.pasos[4]).toBe("**Revisar y facturar** abre el panel, esté lista o no. Si está gris, esa fila no se puede facturar ahora.");
   });
 
   it("un término «porRevisar» no sale en las listas de la pantalla", () => {

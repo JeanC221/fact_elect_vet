@@ -267,6 +267,20 @@ Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `co
 
 ---
 
+# UX3 · «Facturar» según la emisión directa (Plan UX, C-01 y Y-03) — 2026-11-23, pendiente del «sí» de Jean
+
+Reemplaza los textos del bloque «Facturar directo» de arriba en `src/content/ayuda.ts`. Motivo: con la emisión directa apagada
+(lo normal en este servidor) la fila dice **Facturar** y abre el panel; nunca aparece **Sí, emitir $…**. El botón no cambia (P-UX1, default).
+
+- **Su día en 4 pasos → paso 3:** Busque al cliente y pulse **Facturar** o **Revisar y facturar**, el que muestre la fila. Si la fila pide **Sí, emitir $…**, lea el cliente, el correo y el total y confirme. Si se abre el panel, revise y emita desde allí.
+- **Cola → Cómo se usa → paso 3:** Pulse **Facturar** (o **Revisar y facturar**, si es el único botón). Si la fila cambia a **Sí, emitir $…**, lea el cliente, el correo y el total y confirme: la factura sale sin abrir el panel. Si se abre el panel, revise y emita desde allí.
+- **Cola → Cómo se usa → paso 5:** **Revisar y facturar** abre el panel, esté lista o no. Si está gris, esa fila no se puede facturar ahora.
+- Globo **Facturar** ⚑: Si la fila cambia a **Sí, emitir $…**, emite al confirmar; Esc cancela. Si se abre el panel, revise y emita allí; si está gris, pulse la nota amarilla.
+- Globo **Revisar y facturar** ⚑: Abre el panel para revisar y emitir.
+- Ajustes → «Facturar directo desde la cola» (texto fijo, no es ayuda): «Encendido y con la forma de pago a crédito, Facturar emite tras confirmar en la misma fila; en contado la fila muestra solo Revisar y facturar. Apagado, Facturar abre el panel para revisar y emitir.» Avisos «No disponible…» / «No se pudo comprobar…»: «Mientras tanto, Facturar abre el panel para revisar y emitir.» Confirmación al apagar: «En menos de un minuto, Facturar vuelve a abrir el panel en vez de emitir en la fila.»
+
+---
+
 # GLOSARIO · globos de los «?» (máx. 2 frases)
 
 | Término | Globo |
