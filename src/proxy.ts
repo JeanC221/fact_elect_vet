@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { verifySessionOptimistic } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { ACCESS_DENIED, PASSWORD_CHANGE_PATH, PASSWORD_CHANGE_REQUIRED, denialBody } from "@/mappers/routeAuthz";
-import { mapperMayReach } from "@/mappers/mapperRoutes";
+import { mapperExtraAccess } from "@/mappers/mapperRoutes";
 import { bearerToken } from "@/services/cronAuth";
 
 /**
@@ -168,14 +168,8 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
     if (isApiRoute) return NextResponse.json(denialBody(PASSWORD_CHANGE_REQUIRED), { status: PASSWORD_CHANGE_REQUIRED.status });
     return NextResponse.redirect(new URL(PASSWORD_CHANGE_PATH, req.url));
   }
-  // Rol «mapper»: una lista cerrada (`mapperMayReach`), no la regla de administración: lo que no está en la
-  // lista se niega, sea página (al catálogo) o API (403). Antes de `needsAdmin`, que no lo conoce.
-  if (valid.role === "mapper") {
-    if (mapperMayReach(req.nextUrl.pathname, req.method)) return NextResponse.next();
-    if (isApiRoute) return NextResponse.json(denialBody(ACCESS_DENIED.mapperOnly), { status: ACCESS_DENIED.mapperOnly.status });
-    return NextResponse.redirect(new URL("/settings/mapping", req.url));
-  }
-  const needsAdmin = requiresAdmin(req.nextUrl.pathname, req.method);
+  // Rol «mapper» = recepción + catálogo: las dos rutas de `mapperExtraAccess` no le piden administración.
+  const needsAdmin = requiresAdmin(req.nextUrl.pathname, req.method) && !(valid.role === "mapper" && mapperExtraAccess(req.nextUrl.pathname, req.method));
   if (needsAdmin && !valid.admin) {
     if (isApiRoute) return NextResponse.json(denialBody(ACCESS_DENIED.forbidden), { status: ACCESS_DENIED.forbidden.status });
     return NextResponse.redirect(new URL("/", req.url));

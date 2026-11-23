@@ -421,34 +421,39 @@ describe("proxy — T8 (8.8): forced password change", () => {
   });
 });
 
-describe("proxy — rol «mapper»: solo mapea ítems, el resto falla cerrado", () => {
-  it.each([
-    ["GET", "/api/catalog-mapping"], ["PUT", "/api/catalog-mapping"], ["GET", "/api/provet-catalog"], ["GET", "/api/catalogs"], ["GET", "/api/emission-mode"],
-  ])("%s %s pasa", async (method, path) => {
-    expect((await request(path, method, MAPPER)).status).toBe(200);
+describe("proxy — rol «mapper»: recepción + mapear ítems, nada más de administración", () => {
+  it("entra a lo de recepción: cola, emitir, historial, notas, catálogos, ajustes y perfil", async () => {
+    for (const [method, path] of [
+      ["GET", "/"], ["GET", "/settings"], ["GET", "/settings/profile"], ["GET", "/ayuda"],
+      ["POST", "/api/invoices"], ["GET", "/api/consultations"], ["GET", "/api/queue-state"], ["GET", "/api/invoice-history"],
+      ["POST", "/api/credit-notes"], ["GET", "/api/catalogs"], ["GET", "/api/provet-catalog"], ["GET", "/api/catalog-mapping"], ["GET", "/api/emission-mode"],
+    ] as const) {
+      expect((await request(path, method, MAPPER)).status, `${method} ${path}`).toBe(200);
+    }
+  });
+
+  it("además entra a la página de Catálogo y guarda el mapeo (el servidor lo reduce a ítems)", async () => {
+    expect((await request("/settings/mapping", "GET", MAPPER)).status).toBe(200);
+    expect((await request("/api/catalog-mapping", "PUT", MAPPER)).status).toBe(200);
   });
 
   it.each([
-    ["POST", "/api/invoices"], ["GET", "/api/consultations"], ["GET", "/api/queue-state"], ["POST", "/api/queue-dismissals"],
-    ["POST", "/api/credit-notes"], ["GET", "/api/invoice-history"], ["GET", "/api/health"], ["PUT", "/api/emission-mode"],
-    ["POST", "/api/catalogs/sync"], ["GET", "/api/settings/users"], ["DELETE", "/api/catalog-mapping"], ["POST", "/api/catalog-mapping"],
-  ])("API %s %s ⇒ 403 con su propio mensaje", async (method, path) => {
+    ["PUT", "/api/emission-mode"], ["POST", "/api/catalogs/sync"], ["POST", "/api/queue-dismissals"], ["DELETE", "/api/queue-dismissals"],
+    ["GET", "/api/invoice-claims"], ["GET", "/api/settings/users"], ["GET", "/api/audit-events"], ["POST", "/api/credentials/health"],
+    ["PUT", "/api/settings/billing-start"], ["POST", "/api/catalog-mapping"], ["DELETE", "/api/catalog-mapping"],
+  ])("API %s %s ⇒ 403, igual que recepción", async (method, path) => {
     const res = await request(path, method, MAPPER);
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: { code: "forbidden", message: "Su cuenta solo permite mapear productos." } });
+    expect((await res.json()).error.code).toBe("forbidden");
   });
 
-  it.each(["/", "/settings", "/settings/credentials", "/settings/users", "/settings/tools"])("la página %s lo manda al catálogo", async (path) => {
+  it.each(["/settings/credentials", "/settings/users", "/settings/tools"])("la página %s lo manda a la cola, como a recepción", async (path) => {
     const res = await request(path, "GET", MAPPER);
     expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/settings/mapping");
+    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/");
   });
 
-  it.each(["/settings/mapping", "/settings/password", "/settings/profile", "/ayuda"])("la página %s pasa", async (path) => {
-    expect((await request(path, "GET", MAPPER)).status).toBe(200);
-  });
-
-  it("el empleado sigue igual: sin /settings/mapping, y lee el mapeo", async () => {
+  it("recepción sigue sin Catálogo: la página lo redirige y no guarda el mapeo", async () => {
     expect((await request("/settings/mapping", "GET", EMPLOYEE)).status).toBe(307);
     expect((await request("/api/catalog-mapping", "GET", EMPLOYEE)).status).toBe(200);
     expect((await request("/api/catalog-mapping", "PUT", EMPLOYEE)).status).toBe(403);

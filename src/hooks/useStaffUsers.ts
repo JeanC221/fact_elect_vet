@@ -33,6 +33,7 @@ const SUCCESS: Record<Exclude<StaffUserAction, "reset">, (name: string) => strin
   reactivate: accountReactivatedText,
   revoke: (n) => `Se cerraron las sesiones abiertas de ${n}.`,
   unlock: (n) => `Se quitó el bloqueo de ${n}: puede volver a intentar entrar.`,
+  delete: (n) => `Se eliminó la cuenta de ${n}.`,
 };
 
 export function useStaffUsers() {

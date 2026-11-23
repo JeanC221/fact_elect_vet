@@ -48,11 +48,18 @@ describe("UsersTable", () => {
     expect(m).not.toContain("Restablecer contraseña");
     expect(m).not.toContain("Escribir contraseña");
   });
-  it("cuenta desactivada: «Desactivada» y solo «Reactivar»", () => {
+  it("cuenta desactivada: «Desactivada», «Reactivar» y «Eliminar»", () => {
     const m = html([row({ active: false })]);
     expect(m).toContain("Desactivada");
     expect(m).toContain("Reactivar");
+    expect(m).toContain("Eliminar");
     expect(m).not.toContain("Cerrar sesiones");
+  });
+  it("«Eliminar» en recepción y en recepción con catálogo; nunca en administración", () => {
+    expect(html([row()])).toContain("Eliminar");
+    expect(html([row({ role: "mapper" })])).toContain("Eliminar");
+    expect(html([row({ role: "admin" })])).not.toContain("Eliminar");
+    expect(html([row({ role: "admin", active: false })])).not.toContain("Eliminar");
   });
   it("fila bloqueada: «Bloqueada hasta 14:32» y «Quitar bloqueo»; en las demás no aparece", () => {
     const m = html([row({ lockedUntil: "2026-11-19T19:32:00.000Z" })]);

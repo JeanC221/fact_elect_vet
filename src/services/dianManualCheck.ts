@@ -31,7 +31,7 @@ export type ManualDianCheckResult =
 
 export interface ManualDianCheckInput {
   documentId: string;
-  actor: "admin" | "employee";
+  actor: "admin" | "employee" | "mapper";
   /** T8 (8.12): the session's `staff_users.id`; `null` = shared login. */
   actorUserId?: string | null;
 }

@@ -17,11 +17,11 @@ const NAV_LINKS: readonly { href: string; admin?: true; mapper?: true }[] = [
   { href: "/settings" },
   { href: "/settings/credentials", admin: true },
   { href: "/settings/mapping", admin: true, mapper: true },
-  { href: "/settings/profile", mapper: true },
-  { href: "/ayuda", mapper: true },
+  { href: "/settings/profile" },
+  { href: "/ayuda" },
 ];
 
-/** Hrefs de la barra para el rol: el mapper solo los suyos (los demás los niega el proxy); sin rol, como recepción. */
+/** Hrefs de la barra para el rol: el mapper, los de recepción y Catálogo; sin rol, como recepción. */
 export function navHrefsFor(role: RoleCookie | null): string[] {
-  return NAV_LINKS.filter((l) => (role === "mapper" ? l.mapper : role === "admin" || !l.admin)).map((l) => l.href);
+  return NAV_LINKS.filter((l) => role === "admin" || !l.admin || (role === "mapper" && l.mapper)).map((l) => l.href);
 }

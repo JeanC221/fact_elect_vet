@@ -5,7 +5,7 @@
  */
 export interface SessionLabel {
   name: string;
-  role: "Administración" | "Recepción" | "Mapeo" | null;
+  role: "Administración" | "Recepción" | "Recepción con catálogo" | null;
 }
 
 function cookieValue(cookies: string, name: string): string | null {
@@ -27,7 +27,7 @@ export function readSessionLabel(cookies: string): SessionLabel | null {
   }
   if (!name) return null;
   const cookieRole = cookieValue(cookies, "vet_role");
-  const role = cookieRole === "admin" ? "Administración" : cookieRole === "user" ? "Recepción" : cookieRole === "mapper" ? "Mapeo" : null;
+  const role = cookieRole === "admin" ? "Administración" : cookieRole === "user" ? "Recepción" : cookieRole === "mapper" ? "Recepción con catálogo" : null;
   // Cuentas de puesto («Recepción 1»…): el nombre ya dice el rol, no se repite.
   return { name, role: role && startsWithWord(name, role) ? null : role };
 }

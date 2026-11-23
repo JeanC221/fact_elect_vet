@@ -40,7 +40,17 @@ describe("UX2 · U-01 — confirmaciones de la tabla de usuarios", () => {
 
 describe("UX2 · U-02 — los dos botones de contraseña se distinguen", () => {
   it("«Escribir contraseña…» junto a «Restablecer contraseña»; en la propia fila, «Cerrar mis sesiones»", () => {
-    expect(rowActions(ana, ME).map((a) => a.label)).toEqual(["Escribir contraseña…", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Editar nombre"]);
+    expect(rowActions(ana, ME).map((a) => a.label)).toEqual(["Escribir contraseña…", "Restablecer contraseña", "Desactivar", "Cerrar sesiones", "Editar nombre", "Eliminar"]);
     expect(rowActions({ ...ana, id: ME }, ME).map((a) => a.label)).toEqual(["Desactivar", "Cerrar mis sesiones", "Editar nombre"]);
+  });
+  it("«Eliminar» avisa que es definitivo, qué lo impide y qué pasa con la auditoría; propone desactivar", () => {
+    const c = confirmFor("delete", ana, ME);
+    expect(c.title).toBe("¿Eliminar la cuenta de Camila?");
+    expect(c.consequence).toContain("definitivo");
+    expect(c.consequence).toContain("Si ya facturó");
+    expect(c.consequence).toContain("Desactívela");
+    expect(c.consequence).toContain("auditoría");
+    expect(c.confirmLabel).toBe("Eliminar cuenta");
+    expect(c.busyLabel).toBe("Eliminando…");
   });
 });

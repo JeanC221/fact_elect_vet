@@ -33,6 +33,10 @@ FOR UPDATE`;
 export const DEACTIVATE_STAFF_USER_SQL = `UPDATE staff_users SET active = false, session_epoch = session_epoch + 1
 WHERE id = $1`;
 
+/** Refused by the database (23503) while any invoice, claim, dismissal or receipt names the person: the history stays. */
+export const DELETE_STAFF_USER_SQL = `DELETE FROM staff_users
+WHERE id = $1`;
+
 export const REACTIVATE_STAFF_USER_SQL = `UPDATE staff_users SET active = true
 WHERE id = $1`;
 

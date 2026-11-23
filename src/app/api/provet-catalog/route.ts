@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCatalogItems, ProvetApiError } from "@/services/provetApi";
-import { requireAnyRole } from "@/services/routeGuard";
+import { requireSession } from "@/services/routeGuard";
 import { provetFailureMessage } from "@/services/routeErrors";
 import type { CatalogItemRef } from "@/mappers/catalogMapping";
 
@@ -34,7 +34,7 @@ export const dynamic = "force-dynamic";
  * nothing a careless client could adopt as "the catalog".
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireAnyRole(req);
+  const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   try {
     const token = await getProvetAccessToken();

@@ -34,7 +34,7 @@ describe("U2 — staffUserIdSchema / staffUserActionBodySchema", () => {
     for (const action of ["reset", "deactivate", "reactivate", "revoke"]) {
       expect(staffUserActionBodySchema.safeParse({ action }).success).toBe(true);
     }
-    expect(staffUserActionBodySchema.safeParse({ action: "delete" }).success).toBe(false);
+    expect(staffUserActionBodySchema.safeParse({ action: "purge" }).success).toBe(false);
     expect(staffUserActionBodySchema.safeParse({ action: "reset", role: "admin" }).success).toBe(false);
   });
 });
@@ -61,6 +61,13 @@ describe("UP2 — unlock / rename", () => {
   });
 });
 
+
+describe("delete (eliminar una cuenta)", () => {
+  it("es una acción sin carga: acepta {action: delete} y rechaza claves de más", () => {
+    expect(staffUserActionBodySchema.safeParse({ action: "delete" }).success).toBe(true);
+    expect(staffUserActionBodySchema.safeParse({ action: "delete", role: "admin" }).success).toBe(false);
+  });
+});
 
 describe("setPassword (the admin chooses the password)", () => {
   const ok = (password: string) => staffUserActionBodySchema.safeParse({ action: "setPassword", password });

@@ -18,12 +18,11 @@
 
 /**
  * What a route demands:
- *   - `session`: a valid session of reception or administration (never the `mapper` role).
+ *   - `session`: a valid session of reception, the `mapper` role (reception + item mapping) or administration.
  *   - `admin`: a valid session carrying `admin`.
- *   - `mapping`: administration or the `mapper` role; the routes that WRITE the item mapping.
- *   - `anyRole`: any of the three roles; the read-only routes the mapper shares with reception.
+ *   - `mapping`: administration or the `mapper` role; the route that WRITES the item mapping.
  */
-export type AccessRequirement = "session" | "admin" | "mapping" | "anyRole";
+export type AccessRequirement = "session" | "admin" | "mapping";
 
 /** The role a session carries (`staff_users.role`), as `jwt.ts` types it. */
 export type RouteRole = "admin" | "employee" | "mapper";
@@ -50,12 +49,6 @@ export const ACCESS_DENIED = {
     status: 403,
     code: "forbidden",
     message: "Se requiere rol de administrador.",
-  },
-  /** The `mapper` role on any route outside its list: its own text, same code the UI already maps. */
-  mapperOnly: {
-    status: 403,
-    code: "forbidden",
-    message: "Su cuenta solo permite mapear productos.",
   },
 } as const satisfies Record<string, AccessDenial>;
 
@@ -114,11 +107,10 @@ export function resolveRouteAccess(
   if (payload.mcp !== false) return { ok: false, ...PASSWORD_CHANGE_REQUIRED };
   if (payload.admin === true) return { ok: true };
   if (requirement === "admin") return { ok: false, ...ACCESS_DENIED.forbidden };
-  if (payload.role === "mapper") {
-    return requirement === "mapping" || requirement === "anyRole" ? { ok: true } : { ok: false, ...ACCESS_DENIED.mapperOnly };
-  }
-  // Reception reaches `session` and `anyRole` routes; an unknown role is never read as reception.
-  if ((requirement === "session" || requirement === "anyRole") && payload.role === "employee") return { ok: true };
+  // Reception and the mapper reach `session` routes; only the mapper (besides admin) reaches `mapping`. An unknown
+  // role is never read as either.
+  if (requirement === "session" && (payload.role === "employee" || payload.role === "mapper")) return { ok: true };
+  if (requirement === "mapping" && payload.role === "mapper") return { ok: true };
   return { ok: false, ...ACCESS_DENIED.forbidden };
 }
 

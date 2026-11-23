@@ -55,6 +55,7 @@ export const staffUserActionBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reactivate") }).strict(),
   z.object({ action: z.literal("revoke") }).strict(),
   z.object({ action: z.literal("unlock") }).strict(),
+  z.object({ action: z.literal("delete") }).strict(),
   z.object({ action: z.literal("rename"), displayName: displayNameField }).strict(),
   z.object({ action: z.literal("setPassword"), password: chosenPasswordSchema }).strict(),
 ]);

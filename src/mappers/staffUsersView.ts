@@ -28,7 +28,7 @@ export function parseUsersResponse(body: unknown): StaffUserRow[] | null {
   return parsed.success ? parsed.data.users : null;
 }
 
-export const roleLabel = (role: StaffRole): string => (role === "admin" ? "Administración" : role === "mapper" ? "Mapeo" : "Recepción");
+export const roleLabel = (role: StaffRole): string => (role === "admin" ? "Administración" : role === "mapper" ? "Recepción con catálogo" : "Recepción");
 
 /** `activeOnly` (the «Ocultar desactivadas» filter is on) ⇒ the counts say «activas». */
 export function rosterSummary(rows: readonly StaffUserRow[], activeOnly = false): string {
@@ -63,6 +63,7 @@ export function actionErrorTitle(action: StaffUserAction | "rename" | "setPasswo
     case "reactivate": return `No se pudo reactivar a ${name}`;
     case "revoke": return `No se pudieron cerrar las sesiones de ${name}`;
     case "unlock": return `No se pudo quitar el bloqueo de ${name}`;
+    case "delete": return `No se pudo eliminar la cuenta de ${name}`;
   }
 }
 
@@ -99,8 +100,10 @@ export interface RowAction {
 
 /** U-06/U-07: «Quitar bloqueo» only on a locked row (first); «Editar nombre» only on an active account. */
 export function rowActions(user: StaffUserRow, selfId: string, now: Date = new Date()): RowAction[] {
-  if (!user.active) return [{ id: "reactivate", label: "Reactivar" }];
   const self = user.id === selfId;
+  // Administration accounts are never deleted (deactivate them); nobody deletes their own.
+  const del: RowAction[] = self || user.role === "admin" ? [] : [{ id: "delete", label: "Eliminar" }];
+  if (!user.active) return [{ id: "reactivate", label: "Reactivar" }, ...del];
   return [
     ...(isLocked(user, now) ? [{ id: "unlock" as const, label: "Quitar bloqueo" }] : []),
     ...(self ? [] : [{ id: "setPassword" as const, label: "Escribir contraseña…" }, { id: "reset" as const, label: "Restablecer contraseña" }]),
@@ -109,5 +112,6 @@ export function rowActions(user: StaffUserRow, selfId: string, now: Date = new D
       : { id: "deactivate" as const, label: "Desactivar" },
     { id: "revoke", label: self ? "Cerrar mis sesiones" : "Cerrar sesiones" },
     { id: "rename", label: "Editar nombre" },
+    ...del,
   ];
 }

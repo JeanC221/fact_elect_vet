@@ -25,7 +25,7 @@ export interface SettingsSection {
   group: SettingsGroupLabel;
   /** Shown only to the administrator. */
   admin: boolean;
-  /** Also shown to the `mapper` role (the three sections it reaches). */
+  /** An admin section the `mapper` role (reception + item mapping) is shown too. */
   mapper?: true;
 }
 
@@ -35,14 +35,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "catalog", label: "Catálogo", href: "/settings/mapping", group: "Administración", admin: true, mapper: true },
   { id: "users", label: "Usuarios", href: "/settings/users", group: "Administración", admin: true },
   { id: "tools", label: "Herramientas", href: "/settings/tools", group: "Administración", admin: true },
-  { id: "profile", label: "Mi perfil", href: "/settings/profile", group: "Mi cuenta", admin: false, mapper: true },
-  { id: "password", label: "Cambiar contraseña", href: "/settings/password", group: "Mi cuenta", admin: false, mapper: true },
+  { id: "profile", label: "Mi perfil", href: "/settings/profile", group: "Mi cuenta", admin: false },
+  { id: "password", label: "Cambiar contraseña", href: "/settings/password", group: "Mi cuenta", admin: false },
 ];
 
 export const ADMIN_SECTION_IDS: readonly SettingsSectionId[] = SETTINGS_SECTIONS.filter((s) => s.admin).map((s) => s.id);
 
 export const RECEPTION_ADMIN_NOTE = "Credenciales, catálogo y usuarios: solo administración.";
-export const MAPPER_NOTE = "Su cuenta solo permite mapear productos.";
+export const MAPPER_NOTE = "Credenciales y usuarios: solo administración.";
 
 export interface SettingsMenuGroup {
   label: SettingsGroupLabel;
@@ -62,7 +62,7 @@ export function settingsMenuFor(session: { role: string | null | undefined; mcp:
   const isMapper = session.role === "mapper";
   const groups: SettingsMenuGroup[] = [];
   for (const s of SETTINGS_SECTIONS) {
-    if (isMapper ? !s.mapper : s.admin && !isAdmin) continue;
+    if (s.admin && !isAdmin && !(isMapper && s.mapper)) continue;
     const last = groups[groups.length - 1];
     if (last && last.label === s.group) last.items.push(s);
     else groups.push({ label: s.group, items: [s] });

@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { credentialsConfigSchema, emissionModeWriteSchema, type CredentialsConfig, type EnvironmentMode } from "@/mappers/credentials";
 import { EmissionModeWriteError, writeEmissionMode } from "@/services/emissionModeStore";
-import { requireAdmin, requireAnyRole } from "@/services/routeGuard";
+import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeEmissionModeChange } from "@/mappers/auditEvent";
 import { opaqueError } from "@/services/routeErrors";
@@ -56,7 +56,7 @@ function rowToConfig(row: CredentialsConfigRow): CredentialsConfig {
  * same pass and deliberately KEPT — see the note in that file.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireAnyRole(req);
+  const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   let result;
   try {

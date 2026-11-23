@@ -16,8 +16,8 @@ describe("readRoleCookie — el rol que muestra la pantalla (nunca autoriza nada
 });
 
 describe("navHrefsFor — los enlaces de la barra por rol", () => {
-  it("el mapper solo ve Catálogo, Mi perfil y Ayuda", () => {
-    expect(navHrefsFor("mapper")).toEqual(["/settings/mapping", "/settings/profile", "/ayuda"]);
+  it("el mapper ve lo de recepción y además Catálogo, pero no Credenciales", () => {
+    expect(navHrefsFor("mapper")).toEqual(["/", "/settings", "/settings/mapping", "/settings/profile", "/ayuda"]);
   });
 
   it("administración ve todos; recepción, los que no son de administración; sin rol, igual que recepción", () => {

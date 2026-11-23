@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapping";
-import { requireAnyRole, requireMapping } from "@/services/routeGuard";
+import { requireMapping, requireSession } from "@/services/routeGuard";
 import { mappingChangesOutsideItems, mapperScopeMessage } from "@/mappers/catalogMappingScope";
 import { withAudit } from "@/services/withAudit";
 import { describeCatalogMappingChange } from "@/mappers/auditEvent";
@@ -146,7 +146,7 @@ function rowToMapping(row: CatalogMappingRow): CatalogMapping {
  * the client trusted it.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireAnyRole(req);
+  const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   try {
     const pool = getPool();
