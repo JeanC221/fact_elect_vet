@@ -254,7 +254,8 @@ afterEach(async () => {
 /** Wait for the scheduled audit task(s) of the request just made. */
 async function auditedEvents() {
   await Promise.allSettled(audit.inflight.splice(0));
-  return audit.events.map((e) => e.event);
+  // `invoice.vat_check` (non-blocking VAT alert) has its own describe; the suites below count the others.
+  return audit.events.map((e) => e.event).filter((e) => (e as { event?: string }).event !== "invoice.vat_check");
 }
 
 vi.mock("@/services/siigoAuth", async () => {
@@ -2967,8 +2968,9 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
       detail: { number: "777", persisted: true, origin: "drawer" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
     expect(paidCents).toBeGreaterThan(0);
-    expect(audit.events[0].inTransaction).toBe(false);
-    expect(audit.events[0].logAtCall.slice(-1)).toEqual(["COMMIT"]);
+    const emit = audit.events.find((e) => (e.event as { event?: string }).event === "invoice.emit");
+    expect(emit?.inTransaction).toBe(false);
+    expect(emit?.logAtCall.slice(-1)).toEqual(["COMMIT"]);
     expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-A1" });
   });
 
@@ -3036,7 +3038,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
 
     expect(res.status).toBe(200);
     expect(audit.events).toEqual([]);
-    expect(audit.scheduled).toHaveLength(1);
+    expect(audit.scheduled).toHaveLength(2); // invoice.emit + invoice.vat_check
     audit.inflight.push(...audit.scheduled.splice(0).map((task) => task()));
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", document_id: "INV-A1" })]);
   });
@@ -3048,6 +3050,34 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     expect(await auditedEvents()).toEqual([]);
   });
 
+  describe("IVA de Siigo contra el de Provet (invoice.vat_check, no bloquea)", () => {
+    const base = { id: "INV-VAT", number: 5, cufe: "C", status: "Accepted" as const, observations: undefined };
+    const vatEvent = async () => {
+      await Promise.allSettled(audit.inflight.splice(0));
+      return audit.events.map((e) => e.event as Record<string, unknown>).find((e) => e.event === "invoice.vat_check");
+    };
+
+    it("coincide → 200 y evento ok con los dos montos en centavos", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ ...base, items: [{ taxes: [{ id: 1, percentage: 0, value: 0 }] }] } as never);
+      expect((await POST(makeRequest(validBody, "IDEMVAT1"))).status).toBe(200);
+      expect(await vatEvent()).toMatchObject({ outcome: "ok", code: "match", document_id: "INV-VAT", detail: { provetVatCents: 0, siigoVatCents: 0 } });
+    });
+
+    it("Siigo declaró IVA y Provet cobró 0 → sigue siendo 200 (la factura existe) y deja alerta uncertain", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ ...base, items: [{ taxes: [{ id: 1, percentage: 19, value: 12780.67 }] }] } as never);
+      const res = await POST(makeRequest(validBody, "IDEMVAT2"));
+      expect(res.status).toBe(200);
+      expect(claims.get(DOCUMENT_KEY)).toMatchObject({ status: "emitted", invoice_id: "INV-VAT" });
+      expect(await vatEvent()).toMatchObject({ outcome: "uncertain", code: "mismatch", detail: { provetVatCents: 0, siigoVatCents: 1278067 } });
+    });
+
+    it("la respuesta de Siigo sin impuestos → alerta siigo_taxes_missing, sin inventar montos", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(base);
+      expect((await POST(makeRequest(validBody, "IDEMVAT3"))).status).toBe(200);
+      expect(await vatEvent()).toMatchObject({ outcome: "uncertain", code: "siigo_taxes_missing", detail: null });
+    });
+  });
+
   it("the response is returned while the writer is still pending", async () => {
     audit.mode = "hangs";
     vi.mocked(submitInvoice).mockResolvedValue(stamped);
@@ -3056,7 +3086,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
 
     expect(res.status).toBe(200);
     expect((await res.json()).id).toBe("INV-A1");
-    await vi.waitFor(() => expect(audit.events).toHaveLength(1));
+    await vi.waitFor(() => expect(audit.events.length).toBeGreaterThan(0));
     audit.release();
     await auditedEvents();
   });
