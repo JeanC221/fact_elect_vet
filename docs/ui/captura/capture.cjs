@@ -1122,7 +1122,9 @@ async function groupMovil() {
     const { page, ctx } = await open("admin");
     await gotoQueue(page);
     await shot(page, "12-movil", "cola-tarjetas", { pantalla: "Cola de Consultas (celular)", estado: "Tarjetas de solo lectura", como: "Fixture normal; viewport < 640" });
-    await page.getByRole("radio", { name: /Todas/ }).click();
+    await page.getByRole("button", { name: "Filtros" }).click(); // UX11 · C-05: bajo 640 px las vistas van tras «Filtros»
+    await shot(page, "12-movil", "cola-filtros-abiertos", { pantalla: "Cola de Consultas (celular)", estado: "Botón «Filtros» abierto", como: "Clic en «Filtros»" });
+    await page.getByRole("button", { name: /Todas/ }).click();
     await sleep(400);
     await shot(page, "12-movil", "cola-filtro-todas", { pantalla: "Cola de Consultas (celular)", estado: "Filtro «Todas»", como: "Clic en «Todas»" });
     await page.getByRole("button", { name: /48213/ }).first().click();

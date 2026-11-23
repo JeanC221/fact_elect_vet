@@ -61,4 +61,15 @@ describe("/settings/tools", () => {
     expect(html).toContain("Herramientas de administración");
     expect(html).toContain("hidden");
   });
+
+  it("UX11 · T-03: un índice de seis anclas y cada panel con su id", async () => {
+    verifySession.mockResolvedValue({ admin: true });
+    const html = await render();
+    expect(html).toContain('aria-label="Secciones de Herramientas"');
+    for (const [id, label] of [["herr-dian", "Estado DIAN"], ["herr-bloqueadas", "Emisiones bloqueadas"], ["herr-reparar", "Reparar historial"], ["herr-revertidas", "Revertidas"], ["herr-pendientes", "Pendientes antiguos"], ["herr-auditoria", "Auditoría"]]) {
+      expect(html).toContain(`href="#${id}"`);
+      expect(html).toContain(`id="${id}"`);
+      expect(html).toContain(`>${label}<`);
+    }
+  });
 });

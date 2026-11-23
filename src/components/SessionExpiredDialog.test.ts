@@ -16,4 +16,9 @@ describe("SessionExpiredDialog (Q-08 / M-04)", () => {
     expect(html).toContain("Las facturas ya emitidas están a salvo");
     expect(html).toContain("Iniciar sesión");
   });
+
+  it("UX11 · L-02: «Iniciar sesión» lleva al login con el motivo y la pantalla donde estaba", async () => {
+    const { loginUrl } = await import("@/mappers/uxMovil");
+    expect(loginUrl("/settings/mapping")).toBe("/login?motivo=expirada&volver=%2Fsettings%2Fmapping");
+  });
 });

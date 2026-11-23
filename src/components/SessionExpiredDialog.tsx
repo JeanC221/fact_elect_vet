@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { Lock, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useDialogBehavior } from "@/components/ui/useDialogBehavior";
+import { loginUrl } from "@/mappers/uxMovil";
 import { SESSION_CLOSED_TEXT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
 
 /**
@@ -39,7 +40,7 @@ export function SessionExpiredDialog({ open }: { open: boolean }) {
           </p>
         </div>
         <div className="flex justify-end px-5 pb-4 pt-1">
-          <Button ref={buttonRef} variant="primary" size="lg" onClick={() => window.location.assign("/login")}>
+          <Button ref={buttonRef} variant="primary" size="lg" onClick={() => window.location.assign(loginUrl(window.location.pathname + window.location.search))}>
             <LogIn className="h-4 w-4" aria-hidden="true" />Iniciar sesión
           </Button>
         </div>

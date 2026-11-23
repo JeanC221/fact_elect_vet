@@ -2,6 +2,7 @@ import { CheckCircle2, Info, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { QueueFilter } from "@/mappers/queueFilters";
+import { SEARCH_EMPTY_HINT } from "@/mappers/uxMovil";
 
 /** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
 export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, connectionIssue, onClearSearch }: { connectionIssue?: boolean; filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
@@ -12,7 +13,7 @@ export function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowD
         title={`Sin resultados para «${search.trim()}»`}
         action={<Button variant="secondary" size="sm" onClick={onClearSearch}>Borrar búsqueda</Button>}
       >
-        Revise el nombre o el número de consulta, o borre la búsqueda.
+        {SEARCH_EMPTY_HINT}
       </EmptyState>
     );
   }

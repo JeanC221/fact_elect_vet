@@ -43,3 +43,11 @@ describe("QueueEmpty · «Por facturar» vacío (Plan NC · NC10, H-7)", () => {
     expect(html({ filter: "all" })).toContain("Provet no devolvió consultas");
   });
 });
+
+describe("QueueEmpty · búsqueda sin resultados (UX11 · C-09)", () => {
+  it("nombra el «n.º de factura de Provet» como el buscador, no el «número de consulta»", () => {
+    const out = html({ search: "Luna" });
+    expect(out).toContain("n.º de factura de Provet");
+    expect(out).not.toContain("número de consulta");
+  });
+});

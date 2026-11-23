@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Image from "next/image";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Info } from "lucide-react";
 import logo from "@/assets/logo-38plus.png";
 import { LoginForm, type LoginActionResult } from "@/components/LoginForm";
 import { Alert } from "@/components/ui/Alert";
@@ -9,6 +9,8 @@ import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValu
 import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
+import { SESSION_AGAIN_HINT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
+import { safeReturnPath } from "@/mappers/uxMovil";
 import { describeLogin } from "@/mappers/auditEvent";
 import { recordLoginFailure, writeAuditEvent } from "@/services/auditLog";
 import { schedule } from "@/services/withAudit";
@@ -21,8 +23,12 @@ import {
 
 export const metadata = { title: "Iniciar sesión" };
 
-export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ motivo?: string | string[] }> } = {}) {
-  const loggedOut = (await searchParams)?.motivo === "salida";
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ motivo?: string | string[]; volver?: string | string[] }> } = {}) {
+  const params = await searchParams;
+  const loggedOut = params?.motivo === "salida";
+  const expired = params?.motivo === "expirada";
+  // L-02: tras vencer la sesión se vuelve a la pantalla donde estaba (solo rutas internas; `safeReturnPath`).
+  const back = expired ? safeReturnPath(params?.volver) : null;
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   // A session that cannot be checked right now (staff_users down) is not sent
   // to "/": the form shows instead. Any other error is a bug and propagates.
@@ -33,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
       })
     : null;
   if (signedIn) {
-    redirect("/");
+    redirect(back ?? "/");
   }
 
   async function loginAction(values: LoginFormValues): Promise<LoginActionResult> {
@@ -87,7 +93,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));
     // T8 (8.7): `last_login_at`, after answering (never throws).
     schedule(() => recordLogin(userId));
-    redirect("/");
+    redirect(back ?? "/");
   }
 
   return (
@@ -100,6 +106,11 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
         </header>
         {loggedOut && (
           <Alert tone="ok" icon={<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Cerró sesión" />
+        )}
+        {expired && (
+          <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={SESSION_CLOSED_TITLE}>
+            {SESSION_AGAIN_HINT}
+          </Alert>
         )}
         <LoginForm action={loginAction} />
         <p className="border-t border-grid-line pt-3 text-center text-xs text-muted">¿No puede entrar? Hable con Administración.</p>

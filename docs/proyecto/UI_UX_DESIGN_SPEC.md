@@ -93,7 +93,7 @@ Use `lucide-react` icons strictly for functional meaning:
 
 ### 5.2 Keyboard Accessibility
 - `Esc`: Close open drawers/modals without saving.
-- `Ctrl + Enter` / `Cmd + Enter`: Submit active invoice form.
+- `Ctrl + Enter` / `Cmd + Enter`: **no se implementa** (UX11 · F-11, P-UX5, 2026-11-23). Emitir por teclado sin confirmar es riesgoso: se emite solo con el botón y su confirmación. `src/test/noCtrlEnter.test.ts` lo vigila.
 
 ---
 

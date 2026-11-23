@@ -1,9 +1,8 @@
 "use client";
-import { openInProvetNote } from "@/mappers/uxOrtografia";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { AlertTriangle, ArrowUpDown, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, ChevronRight, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { externalPairNotes } from "@/mappers/externalMatchView";
 import { QueueStatusContent, QueueTotalContent, queueRowKind } from "./QueueCells";
@@ -14,6 +13,8 @@ import { directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowA
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { QueueFilterBar } from "@/components/QueueFilterBar";
+import { QueueFilterNote, QueueFiltersToggle } from "@/components/QueuePhoneFilters";
+import { phoneFiltersCount, phoneHidden } from "@/mappers/uxMovil";
 import { QueueEmpty } from "@/components/QueueEmptyState";
 import { QueueFacetEmpty } from "@/components/QueueFacetEmpty";
 import { NO_KINDS, NO_STATES, applyFacets, facetCounts as computeFacetCounts, toggleIn, type KindFacet, type StateFacet } from "@/mappers/queueFacets";
@@ -115,7 +116,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
   const [facetStates, setFacetStates] = useState<ReadonlySet<StateFacet>>(NO_STATES);
   const [facetKinds, setFacetKinds] = useState<ReadonlySet<KindFacet>>(NO_KINDS);
-  const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT);
+  const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT), [filtersOpen, setFiltersOpen] = useState(false);
 
   // Provet sends «Pendiente» until the payment is registered (the real method is chosen when billing): a column of only that says nothing.
   const showPayment = useMemo(() => rows.some((r) => r.paymentMethod !== "" && r.paymentMethod !== "Pendiente"), [rows]);
@@ -188,7 +189,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         <AyudaBoton pantalla="cola" />
         {onRefresh && (
           <Button variant="secondary" className="max-lg:h-9" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar desde Provet
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> <span className="max-sm:sr-only">Actualizar desde Provet</span>
           </Button>
         )}
       </div>
@@ -196,7 +197,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       {readOnly && (
         <div role="status" className="flex shrink-0 items-start gap-1.5 border-b border-info-border bg-info-bg px-4 py-1.5 text-[13px] text-info-text">
           <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span><b className="font-semibold">Solo consulta.</b> Para facturar, use un computador o una tablet.</span>
+          <span><b className="font-semibold">Solo consulta.</b> <span className="max-sm:hidden">Para facturar, use un computador o una tablet.</span><span className="sm:hidden">Facture en un computador.</span></span>
         </div>
       )}
 
@@ -215,32 +216,10 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
       )}
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
-        <QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty && !noData} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} />
-        {queueFilter === "pending" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {openInProvetNote(counts.pending)}
-          </span>
-        )}
-        {queueFilter === "zero" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Finalizadas en Provet con total $ 0 (p. ej. controles de cortesía). No se facturan. Si alguna debía cobrarse, corríjala en Provet.
-          </span>
-        )}
-        {queueFilter === "siigo" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Ya existen en Siigo Nube. No se emiten desde aquí.
-          </span>
-        )}
-        {queueFilter === "outside" && (
-          <span className="flex items-center gap-1.5 text-[13px] text-muted">
-            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Se facturan en Siigo Nube. Desde la fecha de inicio de la app (Ajustes), se factura aquí.
-          </span>
-        )}
-        <label className="relative ml-auto max-sm:w-full max-sm:basis-full">
+        <QueueFiltersToggle open={filtersOpen} count={phoneFiltersCount(queueFilter, facetStates.size, facetKinds.size)} onToggle={() => setFiltersOpen((v) => !v)} />
+        <div className={`${phoneHidden(filtersOpen)} max-sm:w-full sm:contents`}><QueueFilterBar filter={queueFilter} counts={counts} withCounts={!loadingEmpty && !noData} onChange={(id) => { setQueueFilter(id); setPage(1); }} facets={facetControls} /></div>
+        <QueueFilterNote filter={queueFilter} pending={counts.pending} />
+        <label className={`relative ml-auto max-sm:w-full max-sm:basis-full ${phoneHidden(filtersOpen)}`}>
           <span className="sr-only">Ordenar por</span>
           <ArrowUpDown className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
           <select

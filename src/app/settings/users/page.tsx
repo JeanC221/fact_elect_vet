@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { UsersPanel } from "@/components/UsersPanel";
+import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { USERS_SUBTITLE } from "@/mappers/uxPulido";
 import { verifySession } from "@/services/auth";
 import { sessionUserId } from "@/services/sessionToken";
@@ -28,7 +29,13 @@ export default async function UsersPage() {
           <h1 className="text-lg font-semibold text-slate-text">Usuarios</h1>
           <p className="text-[13px] text-muted">{USERS_SUBTITLE}</p>
         </header>
-        <UsersPanel selfId={sessionUserId(payload)} />
+        <DesktopOnlyNotice compact title="Se administra desde un computador">
+          Usuarios y contraseñas se administran desde un computador o una tablet.
+        </DesktopOnlyNotice>
+        {/* U-04: la tabla no cabe en 375 px (Estado y Acciones quedaban fuera); bajo 640 px solo el aviso, como Credenciales y Catálogo. */}
+        <div className="hidden w-full flex-col items-center sm:flex">
+          <UsersPanel selfId={sessionUserId(payload)} />
+        </div>
       </div>
     </div>
   );
