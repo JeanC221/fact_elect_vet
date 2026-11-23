@@ -1,9 +1,9 @@
 "use client";
 
-import { CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import { CheckCircle2, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
-import { creditNoteAmount, creditNoteQueueNotice, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
+import { creditNoteAmount, refreshAgeLabel } from "@/mappers/creditNoteQueueSummary";
 import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
 import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
 import { CreditNoteQueueFilters } from "@/components/CreditNoteQueueFilters";
@@ -12,7 +12,6 @@ import { EMPTY_FILTERS, filterCreditNotes, type CreditNoteFilters } from "@/mapp
 import { useNow } from "@/hooks/useNow";
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -59,7 +58,6 @@ interface Props {
 }
 
 const COLUMNS = 8;
-const CHIP_TONE: Record<SummaryTone, BadgeTone> = { danger: "err", ok: "ok", warn: "warn", neutral: "neutral" };
 
 // Re-exported: the tests and the page import them from here.
 export { creditNoteAmount, creditNoteBadgeTone };
@@ -80,7 +78,6 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex shrink-0 items-center gap-3 border-b border-grid-line px-4 py-2.5">
         <h2 className="text-sm font-semibold text-slate-text">Notas crédito pendientes</h2>
-        {creditNoteQueueSummary(all).map((chip) => <Badge key={chip.key} tone={CHIP_TONE[chip.tone]}>{chip.label}</Badge>)}
         <span className="flex-1" />
         {loadedAt !== null && !loadError && <span className="text-xs text-muted">{refreshAgeLabel(loadedAt, now)}</span>}
         <AyudaBoton pantalla="notas" />
@@ -113,13 +110,6 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
         </EmptyState>
       )}
 
-      {items.length > 0 && (
-        <div className="shrink-0 px-3 pt-3">
-          <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Son devoluciones que alguien registró en Provet.">
-            {creditNoteQueueNotice(threshold, data?.meta.currentPaymentMode)}
-          </Alert>
-        </div>
-      )}
       {items.length > 0 && <CreditNoteQueueFilters items={items} filters={filters} shown={shown.length} onChange={setFilters} />}
       {noMatch && <EmptyState icon={<CheckCircle2 />} title="Ninguna devolución coincide con el filtro">Quite un filtro para ver las demás.</EmptyState>}
 

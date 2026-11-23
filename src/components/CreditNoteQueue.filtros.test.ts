@@ -43,7 +43,8 @@ describe("pestaña «Notas crédito»: columna «Pago» y filtros", () => {
     expect(m).not.toContain("No hay devoluciones por emitir");
     expect(m).toContain("Quitar filtros");
   });
-  it("los chips de resumen cuentan todas las filas, con o sin filtro", () => {
-    expect(html(f([], ["credito"]))).toContain("1 lista para emitir");
+  it("el encabezado no trae chips de conteo: el resumen está en los menús", () => {
+    expect(html(f([], ["credito"]))).not.toContain("listas para emitir");
+    expect(html()).not.toContain("lista para emitir");
   });
 });

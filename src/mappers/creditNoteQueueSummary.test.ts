@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { businessDayDeadline, businessDaysElapsed } from "@/mappers/creditNoteBusinessDays";
 import {
   creditNoteDueLabel,
-  creditNoteQueueNotice,
-  creditNoteQueueSummary,
   creditNoteStateNote,
   originDateLabel,
   refreshAgeLabel,
@@ -40,68 +38,6 @@ describe("#7 · fecha límite = el día hábil en que la alerta se pone vencida"
   });
   it("rechaza un umbral no positivo", () => {
     expect(() => businessDayDeadline(new Date(), 0)).toThrow(RangeError);
-  });
-});
-
-describe("NP4 · chips según la forma de pago de cada factura (H7)", () => {
-  it("una lista o una total a crédito no cuenta como «lista para emitir» ni «por revisar»: chip propio", () => {
-    const chips = creditNoteQueueSummary([
-      item({ provetCreditNoteId: "1", state: "ready", invoicePaymentMode: "credito" }),
-      item({ provetCreditNoteId: "2", state: "full_reversal", invoicePaymentMode: "credito" }),
-      item({ provetCreditNoteId: "3", state: "ready", invoicePaymentMode: "contado" }),
-    ]);
-    expect(chips.map((c) => [c.key, c.label, c.tone])).toEqual([
-      ["ready", "1 lista para emitir", "ok"],
-      ["credit", "2 a crédito: hacer en Siigo Nube", "neutral"],
-    ]);
-  });
-  it("forma de pago sin confirmar: no es «lista», va a «por revisar»", () => {
-    const chips = creditNoteQueueSummary([item({ state: "ready", invoicePaymentMode: "unknown" })]);
-    expect(chips.map((c) => c.label)).toEqual(["0 listas para emitir", "1 por revisar"]);
-  });
-  it("una a crédito marcada «Ya la hice en Siigo» no cuenta", () => {
-    expect(creditNoteQueueSummary([item({ state: "ready", invoicePaymentMode: "credito", outsideMarked: true })])).toEqual([]);
-  });
-});
-
-describe("NP4 · aviso sobre la tabla según el modo actual (decisión 5)", () => {
-  it("contado: el aviso de hoy, sin cambios", () => {
-    expect(creditNoteQueueNotice(3, "contado")).toBe("Hay que emitir la nota crédito antes de 3 días hábiles.");
-    expect(creditNoteQueueNotice(3, undefined)).toBe("Hay que emitir la nota crédito antes de 3 días hábiles.");
-  });
-  it("crédito: suma el modo actual y qué hacer", () => {
-    expect(creditNoteQueueNotice(3, "credito")).toBe(
-      "Hay que emitir la nota crédito antes de 3 días hábiles. Modo actual: crédito. Las notas de facturas a crédito se hacen en Siigo Nube con el área que corresponde; márquelas con «Ya la hice en Siigo».",
-    );
-  });
-});
-
-describe("#4 · conteos del encabezado", () => {
-  it("separa vencidas, listas, falta la factura, Siigo y por revisar; solo muestra lo que hay (listas siempre)", () => {
-    const chips = creditNoteQueueSummary([
-      item({ provetCreditNoteId: "1", state: "outside_app", alert: "overdue" }),
-      item({ provetCreditNoteId: "2", state: "needs_invoice" }),
-    ]);
-    expect(chips.map((c) => [c.key, c.label, c.tone])).toEqual([
-      ["overdue", "1 vencida", "danger"],
-      ["ready", "0 listas para emitir", "neutral"],
-      ["needs_invoice", "1 espera la factura", "warn"],
-      ["outside_app", "1 para hacer en Siigo Nube", "neutral"],
-    ]);
-  });
-  it("plurales y «por revisar» agrupa los demás estados", () => {
-    const states = ["ready", "ready", "invalid", "unknown", "full_reversal"] as const;
-    const chips = creditNoteQueueSummary(states.map((state, i) => item({ provetCreditNoteId: String(i), state })));
-    expect(chips.map((c) => c.label)).toEqual(["2 listas para emitir", "3 por revisar"]);
-    expect(creditNoteQueueSummary([item({ state: "ready" })])[0].label).toBe("1 lista para emitir");
-  });
-  it("las marcadas como hechas en Siigo no cuentan en ningún chip", () => {
-    const chips = creditNoteQueueSummary([item({ state: "outside_app", alert: "overdue", outsideMarked: true }), item({ provetCreditNoteId: "2", state: "ready" })]);
-    expect(chips.map((c) => c.label)).toEqual(["1 lista para emitir"]);
-    expect(creditNoteQueueSummary([item({ state: "outside_app", outsideMarked: true })])).toEqual([]);
-  });
-  it("sin filas no hay chips", () => {
-    expect(creditNoteQueueSummary([])).toEqual([]);
   });
 });
 

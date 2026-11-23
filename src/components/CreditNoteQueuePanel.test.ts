@@ -19,17 +19,11 @@ function html(props: Record<string, unknown>): string {
   return renderToStaticMarkup(createElement(CreditNoteQueuePanel, { data: null, isLoading: false, loadError: null, ...NOOP, ...props }));
 }
 
-describe("NP4 · aviso de modo y chips (H5, H7)", () => {
-  it("selector en crédito: el aviso dice el modo actual y la fila a crédito tiene su chip", () => {
-    const m = html({ data: data([item("1", { invoicePaymentMode: "credito" })], "credito") });
-    expect(m).toContain("Modo actual: crédito.");
-    expect(m).toContain("1 a crédito: hacer en Siigo Nube");
-    expect(m).toContain("0 listas para emitir");
-  });
-  it("selector en contado: el aviso de siempre, sin modo", () => {
-    const m = html({ data: data([item("1")]) });
-    expect(m).toContain("Hay que emitir la nota crédito antes de 3 días hábiles.");
-    expect(m).not.toContain("Modo actual");
+describe("Encabezado sin aviso azul ni chips (el resumen vive en los filtros)", () => {
+  it.each(["contado", "credito"] as const)("selector en %s: ni el aviso «Son devoluciones…» ni los chips de conteo", (mode) => {
+    const m = html({ data: data([item("1", { invoicePaymentMode: "credito", alert: "overdue" }), item("2")], mode) });
+    for (const t of ["Son devoluciones que alguien registró", "Hay que emitir la nota crédito antes", "Modo actual", "listas para emitir", "lista para emitir", "a crédito: hacer en Siigo Nube", "vencida"]) expect(m).not.toContain(t);
+    expect(m).toContain("Notas crédito pendientes");
   });
 });
 
@@ -42,7 +36,6 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Carlos Gómez Ficticio · Luna");
     expect(m).toContain("#47731");
     expect(m).toContain("FE-1-2160");
-    expect(m).toContain("1 lista para emitir");
     expect(m).toContain("Emitir nota crédito");
   });
 
@@ -61,10 +54,8 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).not.toContain("#48802");
   });
 
-  it("vencida: cuenta en el encabezado y la insignia del plazo es roja con ícono", () => {
+  it("vencida: la insignia del plazo es roja con ícono", () => {
     const m = html({ data: data([item("1", { alert: "overdue", businessDaysPending: 7 }), item("2")]) });
-    expect(m).toContain("1 vencida");
-    expect(m).toContain("2 listas para emitir");
     expect(m).toContain("text-status-rejected-text");
     expect(m).toContain("shadow-[inset_3px_0_0_theme(colors.danger.DEFAULT)]"); // #1: la fila vencida se marca
   });
@@ -91,8 +82,6 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("Hacer en Siigo Nube");
     expect(m).toContain("Se facturó antes de usar la app.");
     expect(m).not.toContain(msg); // la frase larga ya no va en la fila
-    expect(m).toContain("1 vencida");
-    expect(m).toContain("1 para hacer en Siigo Nube");
     expect(m).not.toContain("Falta la factura");
     expect(m).not.toContain("Ir a la cola");
     expect(m).not.toContain("Ir a la factura");
@@ -116,8 +105,6 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     const table = m.slice(m.indexOf("<tbody"), m.indexOf("</tbody>"));
     expect(table).toContain("Devolución #1");
     expect(table).not.toContain("Devolución #7741");
-    expect(m).toContain("1 lista para emitir");
-    expect(m).not.toContain("1 vencida");
     expect(m).toContain("Marcadas como hechas en Siigo (1)");
     expect(m).toContain("Devolución #7741");
     expect(m).toContain("Deshacer");
@@ -128,12 +115,6 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
     expect(m).toContain("No hay devoluciones por emitir");
     expect(m).toContain("Marcadas como hechas en Siigo (1)");
     expect(m).not.toContain("<table");
-  });
-
-  it("#4 · el encabezado separa lo que hay que hacer (ya no «N por emitir»)", () => {
-    const m = html({ data: data([item("1", { state: "needs_invoice", alert: "overdue" }), item("2", { state: "outside_app" })]) });
-    for (const t of ["1 vencida", "0 listas para emitir", "1 espera la factura", "1 para hacer en Siigo Nube"]) expect(m).toContain(t);
-    expect(m).not.toContain("por emitir");
   });
 
   it("#7 · la fecha límite bajo el plazo", () => {
@@ -186,9 +167,5 @@ describe("CreditNoteQueuePanel (H-11, H-12)", () => {
   it("creditNoteAmount", () => {
     expect(creditNoteAmount(null)).toBeNull();
     expect(creditNoteAmount(1_850_000)).toBe("− $ 18.500");
-  });
-
-  it("aviso: usa el umbral real de días hábiles", () => {
-    expect(html({ data: data([item("6")]) })).toContain("antes de 3 días hábiles");
   });
 });

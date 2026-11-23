@@ -4,7 +4,7 @@ import { creditNoteRowPolicy } from "@/mappers/creditNoteRowPolicy";
 /**
  * «Notas crédito» tab — the filters of the table and its «Pago» column. Pure, screen only: it filters what is already
  * loaded and decides nothing about what is pending (`creditNoteQueue.ts`) or what a row offers (`creditNoteRowPolicy.ts`).
- * The state criteria are the header chips' (`creditNoteQueueSummary.ts`): a row on credit or in an «outside the app» state
+ * The state criteria are those the header chips had before they were removed: a row on credit or in an «outside the app» state
  * is «hacer en Siigo Nube», one not confirmed is «por revisar».
  */
 export type StateFacet = "overdue" | "ready" | "needs_invoice" | "outside_app" | "review";

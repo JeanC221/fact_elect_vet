@@ -2552,7 +2552,19 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **`wc -l`:** `CreditNoteQueuePanel.tsx` 149 → 146; `CreditNoteQueueRow.tsx` 87 → 90.
 - **Límite conocido:** los números de las opciones cuentan todas las filas, no las ya filtradas: combinar dos filtros puede dar cero.
 
+#### CP11 ✅ pestaña «Notas crédito»: sin aviso azul ni chips (2026-11-23)
+- **Qué (pedido de Jean):** se quitan el aviso azul sobre la tabla («Son devoluciones que alguien registró en Provet… Modo actual: crédito…», NP4 decisión 5) y los chips de conteo del encabezado («N vencidas», «N listas para emitir», «N a crédito: hacer en Siigo Nube», «N esperan la factura», «N por revisar»). El resumen vive solo en los menús **«Estado»** y **«Pago»**, con el conteo de cada opción (CP10). Se eliminan del código `creditNoteQueueSummary()` y `creditNoteQueueNotice()` (sin uso) y sus tests; `creditNoteQueueFilter.ts` conserva los mismos criterios de estado. El plazo de cada devolución sigue en su fila (insignia roja «Vencida…» y «Vence …») y la insignia roja de la pestaña (`cn-tab-badge`) sigue contando las vencidas.
+- **Tests:** `CreditNoteQueuePanel.test.ts` (bloque «Encabezado sin aviso azul ni chips», RED confirmado: 3 fallaban; se ajustan los asserts que buscaban chips y el del aviso con el umbral), `CreditNoteQueue.filtros.test.ts`, y se quitan los de `creditNoteQueueSummary.test.ts` que probaban chips y aviso.
+- **Documentación:** `docs/ayuda/TEXTOS.md` (aviso y chip NP4 marcados como retirados), `GUIA_CREDITO.md` y `GUIA_NOTAS_CREDITO.html` (pregunta «¿contado o a crédito?» ahora cita la columna y el filtro «Pago»). Los dibujos de ejemplo de la guía HTML conservan chips: son ilustraciones, no se tocaron.
+- **Navegador (Chromium, app arrancada):** encabezado solo con el título, «Actualizado…», «¿Cómo funciona?» y «Actualizar»; barra «Estado ▾ / Pago ▾»; 0 errores de página.
+- **Gates:** `tsc` ✔, `vitest` 343 archivos / 7366 ✔, `next build` ✔.
+- **`wc -l`:** `CreditNoteQueuePanel.tsx` 146 → 136.
+- **Costo conocido:** ya no se ve «a la vista» cuántas están vencidas o listas sin abrir el menú «Estado». Es lo pedido.
+
 ## Last Update
+
+### Plan CP: CP11 ✅ pestaña «Notas crédito» sin aviso azul ni chips (2026-11-23)
+- Se quitan el aviso azul y los chips de conteo del encabezado; el resumen queda en los menús «Estado» y «Pago» con el conteo de cada opción. Gates: `tsc` ✔, `vitest` 7366 ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP10 ✅ pestaña «Notas crédito»: columna «Pago» y filtros (2026-11-23)
 - La pestaña gana la columna «Pago» y los menús «Estado» y «Pago» (con conteos, «Mostrando N de M» y «Quitar filtros»); solo pantalla. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
