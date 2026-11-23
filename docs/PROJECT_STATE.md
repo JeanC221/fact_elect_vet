@@ -2544,7 +2544,18 @@ Plan `docs/PLAN_CAJON_PULIDO.md` (pulido del cajón), **aprobado por Jean el 202
 - **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
 - **`wc -l`:** `DrawerDataAlerts.tsx` 99 → 103, `DrawerAlerts.tsx` 123 → 125, `QuickEditDrawer.tsx` 143 → 143.
 
+#### CP10 ✅ pestaña «Notas crédito»: columna «Pago» y filtros (2026-11-23)
+- **Qué:** columna **«Pago»** (Contado · Crédito · Sin confirmar; «—» donde el modo no aplica: falta la factura, hecha fuera de la app; oculta bajo 1024 px porque la insignia de «Estado» ya lo dice) y barra con dos menús multiselección, **«Estado ▾»** (Vencidas · Lista para emitir · Hacer en Siigo Nube · Falta la factura · Por revisar) y **«Pago ▾»** (Contado · Crédito · Sin confirmar), con el número de cada opción, «Mostrando N de M» y «Quitar filtros». Dentro de un menú es «o», entre menús «y»; una fila sin modo nunca coincide con una opción de «Pago» (no se trata como contado). Los criterios de estado son los de los chips. Un filtro sin coincidencias dice «Ninguna devolución coincide con el filtro», nunca «No hay devoluciones por emitir». Solo pantalla: servidor, emisión, `creditNoteRowPolicy.ts` y los chips de resumen (cuentan todas las filas) no cambian. Mapper nuevo `creditNoteQueueFilter.ts` (62), `CreditNoteQueueFilters.tsx` (38), `CreditNoteQueueHead.tsx` (21; el encabezado salió del panel); reutiliza `QueueFilterMenu`.
+- **Refresco:** el filtro es estado local del panel y sobrevive a «Actualizar»; los datos siguen el refresco de la cola (al abrir, tras escribir, «Actualizar»; sin sondeo, H-15).
+- **Tests:** `creditNoteQueueFilter.test.ts` (8) y `CreditNoteQueue.filtros.test.ts` (5), RED confirmado. Navegador (Chromium, app arrancada, cola simulada): «Pago ▾ → Crédito» deja 2 de 5 con «Mostrando 2 de 5»; «Estado ▾ → Lista para emitir» encima ⇒ aviso de sin coincidencias; «Quitar filtros» vuelve a 5; 0 errores de página.
+- **Gates:** `tsc` ✔, `vitest` ✔, `next build` ✔.
+- **`wc -l`:** `CreditNoteQueuePanel.tsx` 149 → 146; `CreditNoteQueueRow.tsx` 87 → 90.
+- **Límite conocido:** los números de las opciones cuentan todas las filas, no las ya filtradas: combinar dos filtros puede dar cero.
+
 ## Last Update
+
+### Plan CP: CP10 ✅ pestaña «Notas crédito»: columna «Pago» y filtros (2026-11-23)
+- La pestaña gana la columna «Pago» y los menús «Estado» y «Pago» (con conteos, «Mostrando N de M» y «Quitar filtros»); solo pantalla. Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Detalle en `### Resolved — Plan CP`.
 
 ### Plan CP: CP9 ✅ aviso de nota crédito parcial según la forma de pago (2026-11-23)
 - El aviso del cajón ya no dice que la app emite la nota crédito parcial cuando la factura es a crédito: dice que se hace en Siigo Nube y se marca «Ya la hice en Siigo». Pestaña «Notas crédito» revisada en navegador (crédito: sin «Emitir», con «Ya la hice en Siigo»). Gates: `tsc` ✔, `vitest` ✔, `next build` ✔. Jean: revise la redacción. Detalle en `### Resolved — Plan CP`.

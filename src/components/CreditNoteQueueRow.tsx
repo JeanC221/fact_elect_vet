@@ -6,6 +6,7 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation } from "@/mappers/creditNoteQueueView";
 import { creditNoteAmount, creditNoteDueLabel } from "@/mappers/creditNoteQueueSummary";
 import { creditNoteRowPolicy, type CreditNoteRowPolicy } from "@/mappers/creditNoteRowPolicy";
+import { paymentColumn } from "@/mappers/creditNoteQueueFilter";
 import { CreditNoteOriginCell } from "@/components/CreditNoteOriginCell";
 import type { CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -61,6 +62,7 @@ export function CreditNoteQueueRow({ item, threshold, now, ctx, onEmit, onGoToIn
   const note = policy.note;
   const due = creditNoteDueLabel(item, threshold, now);
   const late = item.alert === "overdue";
+  const pay = paymentColumn(item);
   return (
     <tr className={`border-b border-grid-line ${late ? "bg-status-rejected-bg/40 hover:bg-status-rejected-bg/60" : "hover:bg-cool-grey"}`}>
       <td className={`${TD} whitespace-nowrap font-semibold text-slate-text ${late ? "shadow-[inset_3px_0_0_theme(colors.danger.DEFAULT)]" : ""}`}>Devolución #{item.provetCreditNoteId}
@@ -75,6 +77,7 @@ export function CreditNoteQueueRow({ item, threshold, now, ctx, onEmit, onGoToIn
         <Badge tone={late ? "err" : "neutral"} icon={<Clock className={ICON} aria-hidden="true" />}>{alertLabel(item, threshold)}</Badge>
         {due && <span className="mt-0.5 block text-xs text-muted">{due}</span>}
       </td>
+      <td className={`${TD} ${LG_ONLY} whitespace-nowrap`}>{pay ? <Badge tone={pay.tone}>{pay.label}</Badge> : <span className="text-muted">—</span>}</td>
       <td className={`${TD} min-w-[180px] max-w-[200px] lg:max-w-[22rem]`}>
         <Badge tone={tone} icon={stateIcon(tone)}>{policy.label}</Badge>
         {note && <span className="mt-0.5 block whitespace-normal text-xs text-muted">{note}</span>}

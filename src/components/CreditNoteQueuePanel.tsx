@@ -1,13 +1,16 @@
 "use client";
 
 import { CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
-import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import type { CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { creditNoteAmount, creditNoteQueueNotice, creditNoteQueueSummary, refreshAgeLabel, type SummaryTone } from "@/mappers/creditNoteQueueSummary";
 import { CreditNoteQueueRow, creditNoteBadgeTone } from "@/components/CreditNoteQueueRow";
 import { CreditNoteMarkedList } from "@/components/CreditNoteMarkedList";
+import { CreditNoteQueueFilters } from "@/components/CreditNoteQueueFilters";
+import { CreditNoteQueueHead } from "@/components/CreditNoteQueueHead";
+import { EMPTY_FILTERS, filterCreditNotes, type CreditNoteFilters } from "@/mappers/creditNoteQueueFilter";
 import { useNow } from "@/hooks/useNow";
+import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -51,21 +54,23 @@ interface Props {
   unmarkingId?: string | null;
   /** #9 — when the list was last read from the server (ms); drives «Actualizado hace X». */
   loadedAt?: number | null;
+  /** Tests (static markup): the filters the tab starts with. */
+  defaultFilters?: CreditNoteFilters;
 }
 
-const COLUMNS = 7;
-const TH = TH_CLASS;
-/** T16 (R-07): bajo 1024 px «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan como nota bajo «Devolución». */
-const LG_ONLY = "hidden lg:table-cell";
+const COLUMNS = 8;
 const CHIP_TONE: Record<SummaryTone, BadgeTone> = { danger: "err", ok: "ok", warn: "warn", neutral: "neutral" };
 
 // Re-exported: the tests and the page import them from here.
 export { creditNoteAmount, creditNoteBadgeTone };
 
-export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null }: Props) {
+export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue, onMarkOutside, onUnmarkOutside, unmarkingId = null, loadedAt = null, defaultFilters = EMPTY_FILTERS }: Props) {
   const all = data?.items ?? [];
   const items = all.filter((i) => !i.outsideMarked);
   const marked = all.filter((i) => i.outsideMarked);
+  const [filters, setFilters] = useState<CreditNoteFilters>(defaultFilters);
+  const shown = filterCreditNotes(items, filters);
+  const noMatch = items.length > 0 && shown.length === 0;
   const now = useNow();
   const threshold = data?.meta.alertBusinessDays ?? 3;
   const initialLoading = isLoading && data === null && !loadError;
@@ -115,26 +120,18 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
           </Alert>
         </div>
       )}
+      {items.length > 0 && <CreditNoteQueueFilters items={items} filters={filters} shown={shown.length} onChange={setFilters} />}
+      {noMatch && <EmptyState icon={<CheckCircle2 />} title="Ninguna devolución coincide con el filtro">Quite un filtro para ver las demás.</EmptyState>}
 
-      {(initialLoading || items.length > 0) && (
+      {(initialLoading || (items.length > 0 && !noMatch)) && (
         <div className="scrollbar-thin mt-2 min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-[13px]" aria-busy={initialLoading}>
-            <thead className={THEAD_CLASS}>
-              <tr className={THEAD_ROW_CLASS}>
-                <th className={TH}>Devolución en Provet</th>
-                <th className={`${TH} ${LG_ONLY}`}>Factura original</th>
-                <th className={`${TH} ${LG_ONLY}`}>Cliente · paciente</th>
-                <th className={`${TH} text-right`}>Valor</th>
-                <th className={TH}>Plazo</th>
-                <th className={TH}>Estado</th>
-                <th className={TH}><span className="sr-only">Acción</span></th>
-              </tr>
-            </thead>
+            <CreditNoteQueueHead />
             {initialLoading ? (
               <TableSkeleton rows={4} columns={COLUMNS} label="Consultando notas crédito…" />
             ) : (
               <tbody>
-                {items.map((item) => (
+                {shown.map((item) => (
                   <CreditNoteQueueRow key={item.provetCreditNoteId} item={item} threshold={threshold} now={new Date(now)} ctx={context?.(item) ?? {}} onEmit={onEmit} onGoToInvoice={onGoToInvoice} onGoToQueue={onGoToQueue} onMarkOutside={onMarkOutside} />
                 ))}
               </tbody>
