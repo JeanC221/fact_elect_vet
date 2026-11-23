@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowLeft, CircleHelp } from "lucide-react";
 import { formatDate, sumQuickEditItems } from "@/mappers/consultationQueue";
-import { documentRefText } from "@/mappers/documentNumberView";
+import { drawerTitleText } from "@/mappers/uxPulido";
 import { emissionBlockers, isBalanced } from "@/mappers/emissionEligibility";
 import { useQuickEditForm } from "@/hooks/useQuickEditForm";
 import { isCustomerField, useDrawerCustomer } from "@/hooks/useDrawerCustomer";
@@ -94,7 +94,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   return (<>
     <Drawer
       open width="xl" focusFirstError busy={isSubmitting} onClose={discard.requestClose} footer={showHelp ? helpFooter : footer}
-      title={<>Facturar {documentRefText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
+      title={<>{drawerTitleText(detail.id)}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
       headerActions={
         <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>
           <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />

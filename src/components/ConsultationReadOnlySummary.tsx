@@ -57,7 +57,7 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
     >
       {row && (
         <>
-          <p className="text-[13px] text-muted">{formatReasonDate(row.createdAt)}{` · ${queueRowKind(row)}`}{row.patientName && row.patientName !== "—" ? ` · ${row.patientName}` : ""}</p>
+          <p className="text-[13px] text-muted">{queueRowKind(row)}{row.patientName && row.patientName !== "—" ? ` · ${row.patientName}` : ""}</p>
           {/* V5.2b: a row outside «Listas» says why (and its dates) here; a row of «Listas» (phone) keeps «Estado». */}
           {reason ? <QueueReasonSection view={reason} /> : (
             <Section title="Estado">
@@ -97,9 +97,6 @@ export function ConsultationReadOnlySummary({ row, isAdmin, mobile = false, onCl
                     </tr>
                   ))}
                 </tbody>
-                <tfoot>
-                  <tr><td colSpan={2} className="pt-2 font-semibold text-slate-text">Total</td><td className="pt-2 text-right font-semibold text-slate-text">{formatCOP(row.total)}</td></tr>
-                </tfoot>
               </table>
             </Section>
           )}

@@ -54,6 +54,7 @@ export function UsersPanel({ selfId }: { selfId: string }) {
     <PanelCard
       wide
       title="Usuarios"
+      hideTitle
       meta={shown ? rosterSummary(shown, hiding) : undefined}
       actions={
         <>

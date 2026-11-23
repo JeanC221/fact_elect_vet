@@ -1,5 +1,6 @@
 import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
+import { QUEUE_MISSING_PARTY_HINT } from "@/mappers/uxPulido";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 /**
@@ -272,6 +273,6 @@ export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined
     severity: "warning",
     message:
       `Provet devolvió ${meta.provetConsultations} consultas, pero ninguna llegó a la lista de ventas por facturar. ` +
-      "Revise que tengan cliente y paciente asociados en Provet.",
+      QUEUE_MISSING_PARTY_HINT,
   };
 }

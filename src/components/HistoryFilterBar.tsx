@@ -45,7 +45,7 @@ export function HistoryFilterBar({
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Historial de facturas</h2>
+        <h2 className="text-base font-semibold text-slate-text">Historial</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">{subtitle}</span>
         <span className="flex-1" />
         <AyudaBoton pantalla="historial" />

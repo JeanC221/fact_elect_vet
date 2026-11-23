@@ -7,6 +7,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { StaffName } from "@/components/StaffBadge";
 import { formatCOP } from "@/mappers/consultationQueue";
 import { documentNumberLabel } from "@/mappers/documentNumberView";
+import { snapshotLockText } from "@/mappers/uxPulido";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
 import { documentKindLabel, formatHistoryDate } from "./InvoiceHistory";
 
@@ -56,7 +57,7 @@ export function InvoiceSnapshotDrawer({ row, onClose }: InvoiceSnapshotDrawerPro
           ) : (
             <>
               <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Solo lectura">
-                Estos datos ya están en la DIAN y no se pueden cambiar. Si hay un error, genere una nota crédito y vuelva a facturar.
+                {snapshotLockText(row.status)}
               </Alert>
               <Section title="Cliente">
                 <Dt>Nombre</Dt><Dd>{s.name}</Dd>

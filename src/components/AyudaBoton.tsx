@@ -42,7 +42,8 @@ export function AyudaPanel({ pantalla, open, onClose, soloConsulta = false }: Pa
 }
 
 /** «¿Cómo funciona?» (en celular «Ayuda»): abre el panel de ayuda de la pantalla. */
-export function AyudaBoton({ pantalla, className }: { pantalla: string; className?: string }) {
+/** AJ-02: `label` distingue dos botones en la misma pantalla (cada uno abre un texto distinto). */
+export function AyudaBoton({ pantalla, className, label = "¿Cómo funciona?" }: { pantalla: string; className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const soloConsulta = useIsReadOnlyViewport();
   if (!pantallaPorId(pantalla)) return null;
@@ -50,7 +51,7 @@ export function AyudaBoton({ pantalla, className }: { pantalla: string; classNam
     <>
       <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={(e) => { e.currentTarget.focus(); setOpen(true); }} className={className ? `${AYUDA_BOTON_CLASSES} ${className}` : AYUDA_BOTON_CLASSES}>
         <CircleHelp className="h-4 w-4" aria-hidden="true" />
-        <span className="max-sm:hidden">¿Cómo funciona?</span>
+        <span className="max-sm:hidden">{label}</span>
         <span className="sm:hidden">Ayuda</span>
       </button>
       <AyudaPanel pantalla={pantalla} open={open} onClose={() => setOpen(false)} soloConsulta={soloConsulta} />

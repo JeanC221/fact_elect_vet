@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INVALID_CREDENTIALS_TEXT } from "@/mappers/uxPulido";
 
 /**
  * Pure auth layer (no side effects, no crypto, no HTTP).
@@ -83,7 +84,7 @@ export const passwordChangeSchema = z
  */
 export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials:
-    "El correo o la contraseña son incorrectos. Verifique sus credenciales e intente nuevamente.",
+    INVALID_CREDENTIALS_TEXT,
   missing_credentials:
     "Faltan credenciales de acceso. Contacte a Administración.",
   store_unavailable:

@@ -148,8 +148,8 @@ export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubm
         <p id="nc-reason-help" className="mt-1 text-xs text-muted">Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.</p>
       </div>
       <div>
-        <label htmlFor="nc-obs" className={LABEL}>Observaciones (opcional)</label>
-        <textarea id="nc-obs" value={observations} onChange={(e) => setObservations(e.target.value.slice(0, 400))} rows={2} className={`${FIELD} py-1.5`} disabled={isSubmitting} />
+        <label htmlFor="nc-obs" className={LABEL}>Observaciones (opcional) <span className="font-normal text-muted">{observations.length}/400</span></label>
+        <textarea id="nc-obs" value={observations} maxLength={400} onChange={(e) => setObservations(e.target.value)} rows={2} className={`${FIELD} py-1.5`} disabled={isSubmitting} />
       </div>
     </ConfirmDialog>
   );

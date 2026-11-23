@@ -32,6 +32,7 @@ export function CreditNoteOutsideDialog({ item, clientPatient, siigoNumber, onSi
     <ConfirmDialog
       open={item !== null}
       tone="primary"
+      focusSelector="[data-initial-focus]"
       title="Marcar como hecha en Siigo"
       subtitle={item ? `${creditNoteLabel(item)}${amount ? ` · ${amount}` : ""}` : undefined}
       summary={clientPatient ? <span className="font-semibold">{clientPatient}</span> : undefined}
@@ -45,7 +46,7 @@ export function CreditNoteOutsideDialog({ item, clientPatient, siigoNumber, onSi
     >
       <div className="space-y-1">
         <label htmlFor={fieldId} className={`block text-[13px] text-slate-text ${copy?.numberHint ? "font-semibold" : "font-medium"}`}>Número de la nota crédito en Siigo <span className="font-normal text-muted">(opcional)</span></label>
-        <input id={fieldId} className={inputClasses()} value={siigoNumber} maxLength={40} autoComplete="off" disabled={busy} onChange={(e) => onSiigoNumberChange(e.target.value)} placeholder="Ej. NC-1-123" aria-describedby={copy?.numberHint ? `${fieldId}-hint` : undefined} />
+        <input id={fieldId} data-initial-focus className={inputClasses()} value={siigoNumber} maxLength={40} autoComplete="off" disabled={busy} onChange={(e) => onSiigoNumberChange(e.target.value)} placeholder="Ej. NC-1-123" aria-describedby={copy?.numberHint ? `${fieldId}-hint` : undefined} />
         {copy?.numberHint && <p id={`${fieldId}-hint`} className="text-[12px] text-slate-text">{copy.numberHint}</p>}
       </div>
     </ConfirmDialog>

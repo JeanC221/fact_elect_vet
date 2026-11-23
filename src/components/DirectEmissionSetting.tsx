@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DIRECT_EMISSION_CHECKBOX } from "@/mappers/uxPulido";
 
 /** Server switch `DIRECT_EMISSION_ENABLED` as the settings page learned it: `loading` and `unknown` are never «on». */
 export type DirectEmissionServerState = "loading" | "on" | "off" | "unknown";
@@ -46,7 +47,7 @@ export function DirectEmissionSetting({ enabled, server, onChange, initialPendin
             else onChange(true);
           }}
         />
-        Facturar directo desde la cola
+        {DIRECT_EMISSION_CHECKBOX}
       </label>
       <p id="direct-emission-help" className="text-[13px] text-muted">{HELP}</p>
       {server === "off" && (

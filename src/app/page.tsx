@@ -73,7 +73,7 @@ import { siigoDocLabel } from "@/mappers/siigoDocLabel";
 
 type Tab = "queue" | "history" | "creditNotes";
 
-const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Por facturar" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
+const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Por facturar" }, { id: "history", label: "Historial" }, { id: "creditNotes", label: "Notas crédito" }];
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
   const cls = "mt-0.5 h-4 w-4 shrink-0";

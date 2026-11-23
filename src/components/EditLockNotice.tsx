@@ -1,6 +1,7 @@
 import { Pencil } from "lucide-react";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
 import { formatQueueTime } from "@/mappers/queueStateWire";
+import { EDIT_LOCK_UNKNOWN_TEXT } from "@/mappers/uxPulido";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 
@@ -40,7 +41,7 @@ export function editLockMessage(status: EditLockSnapshot["status"], holder: Edit
   if (status === "unknown") {
     return {
       title: "No se pudo comprobar si otro puesto tiene abierta esta consulta",
-      text: "Puede seguir; si ve dudas, pregunte en recepción.",
+      text: EDIT_LOCK_UNKNOWN_TEXT,
     };
   }
   return null;

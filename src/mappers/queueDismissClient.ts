@@ -1,6 +1,7 @@
 import { documentKeySchema } from "@/mappers/documentKey";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { canBillState } from "@/mappers/queueStateWire";
+import { SESSION_AGAIN_HINT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
 
 /**
  * Plan V · V3.4 (`docs/PLAN_VENTAS_MOSTRADOR.md` P3) — the browser half of «Ya está en Siigo» / «Volver a la lista».
@@ -23,7 +24,7 @@ export function dismissFailureMessage(status: number | null, data: unknown, what
   if (typeof message === "string" && message.trim()) return message;
   const action = what === "quitar" ? "quitar la factura de la lista" : "volver a poner la factura en la lista";
   if (status === null) return `No se pudo ${action}: sin conexión con el servidor. No se cambió nada; reintente.`;
-  if (status === 401) return "Su sesión terminó. Ingrese de nuevo.";
+  if (status === 401) return `${SESSION_CLOSED_TITLE}. ${SESSION_AGAIN_HINT}`;
   if (status === 503) return `No se pudo ${action}: la base de datos no respondió. No se cambió nada; reintente.`;
   return `No se pudo ${action}. No se cambió nada; reintente.`;
 }

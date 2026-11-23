@@ -3,23 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronRight, Info, Lock, OctagonX, RefreshCw } from "lucide-react";
 import { credentialsConfigSchema } from "@/mappers/credentials";
-import {
-  billingStartSaveFailure,
-  billingStartSituation,
-  formatBillingStart,
-  inputToIso,
-  nowInputValue,
-  parseBillingStartResponse,
-  toInputValue,
-  type BillingStartView,
-  type SaveFailure,
-} from "@/mappers/billingStartView";
+import { billingStartSaveFailure, billingStartSituation, formatBillingStart, inputToIso, nowInputValue, parseBillingStartResponse, toInputValue, type BillingStartView, type SaveFailure } from "@/mappers/billingStartView";
 import { apiRequest } from "@/services/apiClient";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { BILLING_START_BACKDATE_HELP } from "@/mappers/uxPulido";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 import { PanelCard, SessionExpiredAlert } from "@/components/ui/AdminPanel";
 
@@ -176,7 +167,7 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
         )}
         {editing && (
           <>
-            <Field id="billing-start-input" label="Fecha y hora de inicio (hora de Colombia)" error={fieldError} help="Entre hace 1 día y 7 días adelante. Para atrasarla más, se corrige en la base de datos tras revisar Siigo Nube.">
+            <Field id="billing-start-input" label="Fecha y hora de inicio (hora de Colombia)" error={fieldError} help={BILLING_START_BACKDATE_HELP}>
               <div className="flex flex-wrap gap-2">
                 <input
                   id="billing-start-input"
@@ -249,5 +240,5 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
     );
   })();
 
-  return <PanelCard title="Inicio de la app" actions={<AyudaBoton pantalla="inicio" />}>{body}</PanelCard>;
+  return <PanelCard title="Inicio de la app" actions={<AyudaBoton pantalla="inicio" label="¿Qué es la fecha de inicio?" />}>{body}</PanelCard>;
 }

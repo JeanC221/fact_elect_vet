@@ -1,5 +1,6 @@
 "use client";
 
+import { submittingTitle } from "@/mappers/uxPulido";
 import { Loader2, Send } from "lucide-react";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { Alert } from "./ui/Alert";
@@ -56,7 +57,7 @@ export function DrawerFooter(p: DrawerFooterProps) {
   if (p.held) return <Button variant="primary" size="lg" block onClick={p.onClose}>Cerrar el panel</Button>;
   if (p.isSubmitting) return (
     <>
-      <Alert tone="info" icon={<Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />} title="Emitiendo la factura a la DIAN…">
+      <Alert tone="info" icon={<Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />} title={submittingTitle(p.gate.modeConfirmed && p.gate.mode === "production")}>
         {p.retryAttempt > 0 && <>Siigo está ocupado. Reintentando: intento {p.retryAttempt} de {p.maxRetries}. </>}
         Puede tardar hasta 2 minutos. No cierre el panel ni recargue.
       </Alert>

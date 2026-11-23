@@ -1,5 +1,6 @@
 "use client";
 
+import { KEYS_WORK_TEXT } from "@/mappers/uxPulido";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,9 +11,7 @@ import { EmissionModeCards } from "@/components/EmissionModeCards";
 import { ModeChangeSummary } from "@/components/ModeChangeSummary";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
-import {
-  credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode,
-} from "@/mappers/credentials";
+import { credentialsOptionalSchema, strictCredentialErrors, CREDENTIAL_LABELS, SECRET_FIELDS, type ConnectionTestOutcome, type Credentials, type EnvironmentMode } from "@/mappers/credentials";
 
 interface CredentialsFormProps {
   initialMode: EnvironmentMode;
@@ -28,7 +27,7 @@ const ICON = "h-4 w-4 shrink-0";
 /** Resultado de «Probar conexión» (A-08): aceptó, rechazó las llaves o no respondió. */
 export function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
   if (outcome === "ok") {
-    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves">Funciona. Esto no las guarda: póngalas en Vercel Producción y haga Redeploy.</Alert>;
+    return <Alert tone="ok" icon={<CheckCircle2 className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Conexión correcta: Siigo aceptó las llaves">{KEYS_WORK_TEXT}</Alert>;
   }
   if (outcome === "rejected") {
     return (
@@ -82,7 +81,7 @@ export function CredentialsForm({ initialMode, canSave = true, configuredMap, on
         Este formulario no las guarda. Solo se piden para «Probar conexión con Siigo». Para cambiar el modo no hace falta escribirlas.
       </Alert>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void handleTest(); } }}>
         {FIELD_ORDER.map((id) => {
           const isSecret = SECRET_FIELDS.has(id);
           const shown = showSecret[id];

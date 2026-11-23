@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { Lock, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useDialogBehavior } from "@/components/ui/useDialogBehavior";
+import { SESSION_CLOSED_TEXT, SESSION_CLOSED_TITLE } from "@/mappers/uxPulido";
 
 /**
  * T14 14.7 (Q-08, M-04) — se muestra cuando una llamada a /api/* responde 401. No se puede cerrar
@@ -29,10 +30,10 @@ export function SessionExpiredDialog({ open }: { open: boolean }) {
       >
         <div className="flex items-center gap-2 px-5 pt-4">
           <Lock className="h-5 w-5 shrink-0 text-slate-text" aria-hidden="true" />
-          <h2 id={titleId} className="text-lg font-semibold text-slate-text">Su sesión terminó</h2>
+          <h2 id={titleId} className="text-lg font-semibold text-slate-text">{SESSION_CLOSED_TITLE}</h2>
         </div>
         <div id={bodyId} className="flex flex-col gap-2 px-5 py-3 text-sm text-slate-text">
-          <p className="m-0">Por seguridad, la sesión dura 8 horas. Inicie sesión otra vez para seguir facturando.</p>
+          <p className="m-0">{SESSION_CLOSED_TEXT}</p>
           <p className="m-0 text-[13px] text-muted">
             Las facturas ya emitidas están a salvo. Si tenía una consulta abierta sin emitir, ábrala de nuevo después de entrar.
           </p>

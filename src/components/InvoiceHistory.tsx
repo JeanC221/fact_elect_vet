@@ -125,7 +125,7 @@ export function formatHistoryDate(value: Date): string {
  * lugar de mostrar el total de otra cosa.
  */
 export function historyTotalText(r: Pick<InvoiceHistoryRow, "total" | "documentKind">): string {
-  if (r.documentKind === "partial_credit_note") return "—";
+  if (r.documentKind === "partial_credit_note") return "Ver en Siigo";
   return `${r.documentKind === "credit_note" ? "− " : ""}${formatCOP(r.total)}`;
 }
 
@@ -458,7 +458,7 @@ export function InvoiceHistory({
                     </td>
                     <td className={`${TD} ${LG_ONLY} text-slate-text`}>{r.patientName}</td>
                     <td
-                      className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}
+                      className={`${TD} whitespace-nowrap text-right font-medium tabular-nums ${r.documentKind === "partial_credit_note" ? "text-muted" : "text-slate-text"}`}
                       title={r.documentKind === "partial_credit_note" ? "El valor de esta nota crédito parcial está en Siigo Nube." : undefined}
                     >
                       {historyTotalText(r)}
@@ -483,7 +483,7 @@ export function InvoiceHistory({
                           ? <ReceiptRowActions invoiceNumber={siigoDocLabel(r.invoiceNumber)} onConfirm={onConfirmReceipt ? () => onConfirmReceipt(r.invoiceId) : undefined}>{buttons}</ReceiptRowActions>
                           : <div className="flex items-center justify-end gap-1">{buttons}</div>;
                       })()}
-                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted lg:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
+                      {creditBlock && <p className="ml-auto mt-1 hidden max-w-[300px] whitespace-normal text-right text-xs text-muted sm:block" data-testid="annul-blocked-note" title={creditBlock.annul}>{creditBlock.annulShort}</p>}
                     </td>
                   </tr>,
                   reasonOpen && (

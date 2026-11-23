@@ -213,13 +213,13 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
 
   it("V2.5: el título lleva el número de la factura de Provet, no «consulta #»", () => {
     const out = render({ ...ready, id: "11260004512" });
-    expect(out).toContain("Facturar factura 11260004512");
+    expect(out).toContain("Emitir factura · Provet 11260004512");
     expect(out).not.toContain("consulta #11260004512");
   });
   // CF7 (decisions 7, 9): one price («Total factura»), no amount on the button, no «Total · Pagado · Cuadra» summary, no «Esc cierra».
   it("E-01: title says who is billed; one price, the button and the mode", () => {
     const out = render(ready);
-    expect(out).toContain("Facturar consulta #C1");
+    expect(out).toContain("Emitir factura · consulta #C1");
     expect(out).toContain("María José Pérez Gómez · Firulais");
     expect(out).toMatch(/Total factura<\/span><span[^>]*>\$ 85\.000</);
     expect(out).not.toContain("Pagado $ 85.000");
@@ -313,7 +313,8 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
 
   it("E-07: emitting shows progress in the footer (retry n of m), no blur layer, form kept visible", () => {
     const out = render({ isSubmitting: true, retryAttempt: 2, maxRetries: 5 });
-    expect(out).toContain("Emitiendo la factura a la DIAN…");
+    expect(out).toMatch(/Enviando la factura a Siigo( y la DIAN)?…/);
+    expect(out).not.toContain("Emitiendo la factura a la DIAN");
     expect(out).toContain("Siigo está ocupado. Reintentando: intento 2 de 5.");
     expect(out).toContain("No cierre el panel ni recargue.");
     expect(out).not.toContain("backdrop-blur");
