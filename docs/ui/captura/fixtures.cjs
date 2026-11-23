@@ -208,6 +208,7 @@ function entry(n, i, o = {}) {
     status: o.status ?? "Accepted",
     consultationId: String(48100 + i),
     paymentMethod: PAY[i % 4],
+    paymentMode: o.paymentMode ?? "contado", // sin modo, «Anular» sale bloqueado («forma de pago sin confirmar»)
     emittedAt: o.emittedAt ?? daysAgo(Math.floor(i / 3), 9 + (i % 8)),
     patientName: PEOPLE[i % PEOPLE.length][2],
     formSnapshot: snap(i, o.snap ?? {}),

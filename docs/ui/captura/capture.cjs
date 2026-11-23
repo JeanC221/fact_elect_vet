@@ -9,7 +9,7 @@ const ROW = "48213"; // happy-path consultation
 const rowBtn = (page, id) => page.locator("tr", { hasText: id }).getByRole("button", { name: "Facturar" });
 
 
-/** T16: bajo 1024 px XML, «Preguntar a la DIAN» y «Anular» están en el menú «⋯ Más acciones» de la fila. */
+/** T16: «Ver» y «PDF» quedan a la vista; «Descargar XML» y «Anular factura» están en el menú «⋯ Más acciones» de la fila. */
 async function rowAction(page, doc, name) {
   const row = page.locator("tr", { hasText: doc });
   const inline = row.getByRole("button", { name, exact: true });
@@ -452,15 +452,7 @@ async function groupHistorial() {
     await shot(page, "04-historial", "descarga-pdf-toast", { pantalla: "Historial de Facturas", estado: "Descarga de PDF (toast)", como: "GET /api/invoices/{id}/pdf con PDF ficticio" });
     await ctx.close();
   });
-  await run("historial dian throttled", async () => {
-    const { page, ctx } = await open("admin", { api: { "POST /api/invoices/*/dian-status": () => ({ json: { result: "throttled", entry: null } }) } });
-    await gotoHistory(page);
-    await waitText(page, "FV-1-2061");
-    await rowAction(page, "FV-1-2059", "Preguntar a la DIAN");
-    await sleep(1000);
-    await shot(page, "04-historial", "consulta-dian-limitada", { pantalla: "Historial de Facturas", estado: "Consulta DIAN repetida antes de 1 min", como: "dian-status responde result=throttled" });
-    await ctx.close();
-  });
+  // «Preguntar a la DIAN» ya no existe en la fila del historial (la consulta a la DIAN es automática): se retiró la captura «consulta-dian-limitada» (UX0).
   await run("historial vacío", async () => {
     const { page, ctx } = await open("admin", { api: { "GET /api/invoice-history": (r, url) => ({ json: F.historyPage(url, []) }) } });
     await gotoHistory(page);
