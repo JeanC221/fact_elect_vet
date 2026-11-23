@@ -60,4 +60,5 @@
 | UX1a | ✅ 2026-11-23 (puntos abiertos cerrados con el «sí» de Jean) |
 | UX1b | ✅ 2026-11-23 |
 | UX9 | ✅ 2026-11-23 (solo concordancia; el vocabulario queda para UX7) |
-| UX2 … UX8, UX10, UX11 | ⏳ pendientes |
+| UX2 | ✅ 2026-11-23 (`/code-review high` hecho; «Restablecer contraseña» sin renombrar, queda para UX7/UX8) |
+| UX3 … UX8, UX10, UX11 | ⏳ pendientes |

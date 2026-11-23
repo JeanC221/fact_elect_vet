@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { QuickEditDetail, QuickEditFormValues } from "@/mappers/consultationQueue";
 import { initialAddress, initialValues, withPaymentMode, type FiscalDefaults } from "@/mappers/emissionEligibility";
+import { differsFromProvet } from "@/mappers/quickEditDirty";
 import { detailSignature } from "@/mappers/drawerRowStatus";
 import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 
@@ -12,6 +13,8 @@ import type { InvoicePaymentMode } from "@/mappers/paymentMode";
  */
 export function useQuickEditForm(detail: QuickEditDetail | null, defaults: FiscalDefaults, paymentMode: InvoicePaymentMode | undefined, initialFocus?: { target: string }) {
   const [typed, setTyped] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
+  // UX2 (F-05): the form as this panel opened, with the same late default fill; a later poll of Provet never moves it.
+  const [opened, setOpened] = useState<QuickEditFormValues>(typed);
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   // E-02: a field's error shows once the person leaves it or taps a reason link (a new customer's on open: CF7, H10).
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -30,6 +33,7 @@ export function useQuickEditForm(detail: QuickEditDetail | null, defaults: Fisca
     const next = initialValues(detail, defaults);
     appliedFiscal.current = next.fiscalResponsibility;
     setTyped(next);
+    setOpened(next);
     setIsEditingAmount(false);
     setTouched(new Set());
     setAttempted(!!initialFocus);
@@ -46,18 +50,23 @@ export function useQuickEditForm(detail: QuickEditDetail | null, defaults: Fisca
     const fill = initialAddress(detail, defaults);
     const previousDefault = appliedFiscal.current;
     appliedFiscal.current = fill.fiscalResponsibility;
-    setTyped((prev) => ({
+    const apply = (prev: QuickEditFormValues): QuickEditFormValues => ({
       ...prev,
       cityKey: prev.cityKey || fill.cityKey,
       fiscalResponsibility: prev.fiscalResponsibility === previousDefault ? fill.fiscalResponsibility : prev.fiscalResponsibility,
-    }));
+    });
+    setTyped(apply);
+    setOpened(apply);
   }, [defaults.defaultCity, defaults.defaultFiscalResponsibility]);
 
+  const provet = initialValues(detail, defaults);
   return {
     // P4/A2 · T9: in credit mode the method is the fixed label of the history row (never decides: the server does, T6).
     values: withPaymentMode(typed, paymentMode),
     /** The form exactly as Provet filled it: what «Volver al de Provet» restores. */
-    provet: initialValues(detail, defaults),
+    provet,
+    /** UX2 (F-05): what was typed differs from the form as the panel opened ⇒ closing asks before discarding it. */
+    dirty: differsFromProvet(typed, opened),
     update: (patch: Partial<QuickEditFormValues>) => setTyped((prev) => ({ ...prev, ...patch })),
     replace: (fn: (prev: QuickEditFormValues) => QuickEditFormValues) => setTyped(fn),
     touched, touch: (key: string) => () => setTouched((prev) => (prev.has(key) ? prev : new Set(prev).add(key))),

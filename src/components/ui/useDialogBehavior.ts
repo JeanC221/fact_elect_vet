@@ -19,6 +19,9 @@ interface Options {
   initialFocus?: RefObject<HTMLElement | null>;
 }
 
+/** UX2: diálogos abiertos, el último arriba. Solo el de arriba atiende Esc y Tab (una confirmación sobre un cajón). */
+const openStack: object[] = [];
+
 /**
  * Comportamiento común de Drawer y ConfirmDialog: Esc cierra, el foco queda atrapado dentro y se
  * devuelve al elemento que lo tenía al abrir.
@@ -32,11 +35,14 @@ export function useDialogBehavior<T extends HTMLElement>({ open, busy = false, o
     if (!open) return;
     const root = ref.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const token = {};
+    openStack.push(token);
     const focusables = () => (root ? Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)) : []);
 
     (initialFocus?.current ?? focusables()[0] ?? root)?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (openStack[openStack.length - 1] !== token) return;
       if (e.key === "Escape") {
         if (!latest.current.busy) {
           e.stopPropagation();
@@ -63,7 +69,10 @@ export function useDialogBehavior<T extends HTMLElement>({ open, busy = false, o
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      if (previous?.isConnected) previous.focus();
+      // A dialog opened on top meanwhile keeps the focus (a reset's temporary password over its confirmation).
+      const wasTop = openStack[openStack.length - 1] === token;
+      openStack.splice(openStack.indexOf(token), 1);
+      if (wasTop && previous?.isConnected) previous.focus();
     };
     // `initialFocus` es un ref estable; solo reaccionamos a abrir/cerrar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
