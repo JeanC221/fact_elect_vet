@@ -8,20 +8,25 @@ describe("U2 — createStaffUserBodySchema", () => {
   });
 
   it("normalizes email and name like the script, and trims the password like «Cambiar contraseña»", () => {
-    expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "employee", password: `  ${PASS}  ` })).toEqual({
-      email: "ana@clinica.co", displayName: "Ana Pérez", role: "employee", password: PASS,
+    expect(createStaffUserBodySchema.parse({ email: "  Ana@Clinica.CO ", displayName: "  Ana Pérez ", role: "mapper", password: `  ${PASS}  ` })).toEqual({
+      email: "ana@clinica.co", displayName: "Ana Pérez", role: "mapper", password: PASS,
     });
   });
 
+  it("desde la web ya no se crea «Recepción» sola (employee): solo mapper o admin; las cuentas viejas siguen existiendo", () => {
+    expect(createStaffUserBodySchema.safeParse({ email: "a@b.co", displayName: "Ana", role: "employee", password: PASS }).success).toBe(false);
+    expect(createStaffUserBodySchema.safeParse({ email: "a@b.co", displayName: "Ana", role: "admin", password: PASS }).success).toBe(true);
+  });
+
   it.each([
-    ["bad email", { email: "sin-arroba", displayName: "Ana", role: "employee", password: "una clave larga" }],
-    ["invisible char in name", { email: "a@b.co", displayName: "Ana‮", role: "employee", password: "una clave larga" }],
-    ["empty name", { email: "a@b.co", displayName: "   ", role: "employee", password: "una clave larga" }],
+    ["bad email", { email: "sin-arroba", displayName: "Ana", role: "mapper", password: "una clave larga" }],
+    ["invisible char in name", { email: "a@b.co", displayName: "Ana‮", role: "mapper", password: "una clave larga" }],
+    ["empty name", { email: "a@b.co", displayName: "   ", role: "mapper", password: "una clave larga" }],
     ["unknown role", { email: "a@b.co", displayName: "Ana", role: "owner", password: "una clave larga" }],
-    ["missing password", { email: "a@b.co", displayName: "Ana", role: "employee" }],
-    ["short password", { email: "a@b.co", displayName: "Ana", role: "employee", password: "corta1234" }],
-    ["password longer than 128", { email: "a@b.co", displayName: "Ana", role: "employee", password: "a".repeat(129) }],
-    ["extra key", { email: "a@b.co", displayName: "Ana", role: "employee", password: "una clave larga", active: false }],
+    ["missing password", { email: "a@b.co", displayName: "Ana", role: "mapper" }],
+    ["short password", { email: "a@b.co", displayName: "Ana", role: "mapper", password: "corta1234" }],
+    ["password longer than 128", { email: "a@b.co", displayName: "Ana", role: "mapper", password: "a".repeat(129) }],
+    ["extra key", { email: "a@b.co", displayName: "Ana", role: "mapper", password: "una clave larga", active: false }],
     ["missing role", { email: "a@b.co", displayName: "Ana", password: "una clave larga" }],
   ])("refuses %s", (_label, body) => {
     expect(createStaffUserBodySchema.safeParse(body).success).toBe(false);

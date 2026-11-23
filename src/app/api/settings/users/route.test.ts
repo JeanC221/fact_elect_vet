@@ -37,7 +37,7 @@ beforeEach(async () => {
 
 const post = (cookie: string, body: unknown) =>
   requestWithCookie(URL, cookie, { method: "POST", headers: { "Content-Type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
-const VALID = { email: " Nueva@Clinica.co", displayName: "Nueva Persona", role: "employee", password: PASSWORD };
+const VALID = { email: " Nueva@Clinica.co", displayName: "Nueva Persona", role: "mapper", password: PASSWORD };
 
 describe("GET /api/settings/users", () => {
   it("no session ⇒ 401; employee ⇒ 403; the service is never reached", async () => {
@@ -95,12 +95,12 @@ describe("POST /api/settings/users", () => {
     expect(res.status).toBe(201);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" } });
+    expect(JSON.parse(text)).toEqual({ user: { id: NEW_ID, email: "nueva@clinica.co", displayName: "Nueva Persona", role: "mapper" } });
     expect(text).not.toContain(PASSWORD);
     expect(text).not.toContain("temporaryPassword");
     const [, actor, input, deps] = svc.create.mock.calls[0];
     expect(actor).toEqual({ kind: "admin", userId: FIXTURE_STAFF_IDS.admin });
-    expect(input).toEqual({ email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" });
+    expect(input).toEqual({ email: "nueva@clinica.co", displayName: "Nueva Persona", role: "mapper" });
     expect(typeof deps.hash).toBe("function");
     expect(deps.newPassword()).toBe(PASSWORD);
   });
@@ -109,7 +109,7 @@ describe("POST /api/settings/users", () => {
     ["invalid JSON", "{"],
     ["bad email", { ...VALID, email: "x" }],
     ["extra key", { ...VALID, active: false }],
-    ["missing password", { email: "nueva@clinica.co", displayName: "Nueva Persona", role: "employee" }],
+    ["missing password", { email: "nueva@clinica.co", displayName: "Nueva Persona", role: "mapper" }],
     ["short password", { ...VALID, password: "corta1234" }],
   ])("%s ⇒ 400 in Spanish, nothing created", async (_l, body) => {
     const res = await POST(post(adminCookie, body));

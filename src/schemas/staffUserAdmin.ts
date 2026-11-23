@@ -14,6 +14,12 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/mappers/auth";
 export const STAFF_ROLES = ["admin", "employee", "mapper"] as const;
 
 /**
+ * Roles the web can create (Jean, 2026-11-23): «Recepción» sola (`employee`) is no longer offered. Existing
+ * `employee` accounts keep working and `scripts/usuarios.ts` still creates them; only this endpoint refuses it.
+ */
+export const CREATABLE_ROLES = ["mapper", "admin"] as const;
+
+/**
  * A password the admin types for someone: same policy as `passwordChangeSchema` (trimmed, ≥ 10
  * characters, ≤ 128 UTF-16 units), so what is stored is what the login will compare.
  */
@@ -29,7 +35,7 @@ export const createStaffUserBodySchema = z
     displayName: z
       .string()
       .transform((raw, ctx) => parseDisplayName(raw) ?? (ctx.addIssue({ code: "custom", message: "displayName" }), z.NEVER)),
-    role: z.enum(STAFF_ROLES),
+    role: z.enum(CREATABLE_ROLES),
     /** The password the admin typed: it is definitive (no forced change). Never echoed back, logged nor audited. */
     password: chosenPasswordSchema,
   })

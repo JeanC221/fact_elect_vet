@@ -338,8 +338,8 @@ export const PANTALLAS: AyudaPantalla[] = [
     paraQue: "Crear cuentas, cambiar contraseñas y desactivar personal sin pedir ayuda al área que corresponde.",
     pasos: [
       "En **Ajustes**, abra **Usuarios**.",
-      "Para una persona nueva, pulse **Crear usuario**, escriba su nombre, correo y contraseña, y elija el rol.",
-      "Entréguele el correo y la contraseña en persona: esa contraseña es la definitiva, no se le pide cambiarla.",
+      "Para una persona nueva, pulse **Crear usuario**, escriba su nombre y su usuario (la app agrega @38plus.com), su contraseña, y elija el rol.",
+      "Entréguele el usuario completo (por ejemplo ana@38plus.com) y la contraseña en persona: esa contraseña es la definitiva, no se le pide cambiarla.",
       "Si olvidó su clave, pulse **Escribir contraseña…** en su fila y escriba una nueva.",
       "Si alguien se va, pulse **Desactivar**. Sus facturas y la auditoría se conservan.",
     ],

@@ -79,10 +79,21 @@ describe("UsersTable", () => {
 
 describe("UserCreateDrawer", () => {
   const m = renderToStaticMarkup(createElement(UserCreateDrawer, { open: true, onClose: noop, onSubmit: async () => null }));
-  it("nombre, correo, rol y la contraseña (escrita y repetida); ya no hay clave temporal", () => {
-    for (const t of ["Nombre visible", "Correo", "Rol", "Recepción", "Administración", "Contraseña", "Repita la contraseña", "Mínimo 10 caracteres", "Ver", "Esta es su contraseña", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
+  it("nombre, usuario con @38plus.com fijo, rol (solo dos) y la contraseña escrita y repetida; sin clave temporal", () => {
+    for (const t of ["Nombre visible", "Usuario", "@38plus.com", "Rol", "Recepción con catálogo", "Administración", "Contraseña", "Repita la contraseña", "Mínimo 10 caracteres", "Ver", "Esta es su contraseña", "Cancelar", "Crear usuario"]) expect(m).toContain(t);
     expect(m.match(/type="password"/g)).toHaveLength(2);
     expect(m).not.toMatch(/temporal/i);
+  });
+  it("ya no hay campo «Correo» ni se ofrece «Recepción» sola", () => {
+    expect(m).not.toContain(">Correo<");
+    expect(m).not.toContain('type="email"');
+    expect(m).not.toMatch(/>Recepción</);
+    expect(m.match(/type="radio"/g)).toHaveLength(2);
+  });
+  it("el rol que viene marcado es el más acotado (Recepción con catálogo); Administración es una elección", () => {
+    const radios = m.match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
+    const checkedValues = radios.filter((r) => r.includes('checked=""')).map((r) => /value="([^"]+)"/.exec(r)?.[1]);
+    expect(checkedValues).toEqual(["mapper"]);
   });
   it("cerrado no pinta nada", () => {
     expect(renderToStaticMarkup(createElement(UserCreateDrawer, { open: false, onClose: noop, onSubmit: async () => null }))).toBe("");
