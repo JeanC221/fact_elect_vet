@@ -263,6 +263,21 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     });
   });
 
+  it("una emisión correcta deja su fila invoice.vat_check en audit_events (escritor real, no simulado)", async () => {
+    const cid = nextConsultation();
+    const res = await bodyOf(await emit(cid, keyFor(cid, 0), true));
+    expect(res.status).toBe(200);
+    let rows: { outcome: string; code: string | null }[] = [];
+    for (let i = 0; i < 50 && rows.length === 0; i++) {
+      rows = (await pool!.query<{ outcome: string; code: string | null }>(
+        "SELECT outcome, code FROM audit_events WHERE event = 'invoice.vat_check' AND consultation_id = $1", [cid],
+      )).rows;
+      if (rows.length === 0) await new Promise((r) => setTimeout(r, 40));
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0].code).toMatch(/^(match|mismatch|siigo_taxes_missing)$/);
+  });
+
   it("a PC retries while the first POST is still in Siigo: 409 «otro dispositivo», and the first one ends 200 — 1 POST", async () => {
     const cid = nextConsultation();
     let release!: () => void;
