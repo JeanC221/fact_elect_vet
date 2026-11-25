@@ -35,6 +35,8 @@ const siigo = vi.hoisted(() => ({
   loseAnswer: false,
   /** The verification lookup after an ambiguous POST fails (→ `emission_unverified`). */
   lookupFails: false,
+  /** Set: the POST answer carries one tax line of this value (`items[].taxes[].value`), as the real Siigo does. */
+  taxValue: null as number | null,
 }));
 
 vi.mock("@/services/siigoAuth", async (importOriginal) => ({
@@ -68,7 +70,10 @@ vi.mock("@/services/siigoApi", async (importOriginal) => {
       const doc = { id: `INV-${++siigo.created}`, observations: payload.observations ?? "" };
       siigo.docs.push(doc);
       if (siigo.loseAnswer) throw new actual.SiigoApiError("request_timeout", "Siigo no respondió a tiempo.");
-      return { id: doc.id, number: siigo.docs.length, cufe: `CUFE-${doc.id}`, status: "Accepted", observations: undefined };
+      return {
+        id: doc.id, number: siigo.docs.length, cufe: `CUFE-${doc.id}`, status: "Accepted", observations: undefined,
+        ...(siigo.taxValue === null ? {} : { items: [{ taxes: [{ id: 1, percentage: 19, value: siigo.taxValue }] }] }),
+      };
     }),
   };
 });
@@ -214,6 +219,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     siigo.hold = null;
     siigo.loseAnswer = false;
     siigo.lookupFails = false;
+    siigo.taxValue = null;
     // Provet: the consultation's Finalized invoice (80.000) and the one row the payload bills.
     vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
       {
@@ -263,19 +269,23 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     });
   });
 
-  it("una emisión correcta deja su fila invoice.vat_check en audit_events (escritor real, no simulado)", async () => {
+  it.each([
+    ["sin impuestos en la respuesta de Siigo", null, "uncertain", "siigo_taxes_missing", null],
+    ["Siigo declara el mismo IVA que Provet (0)", 0, "ok", "match", { provetVatCents: 0, siigoVatCents: 0 }],
+    ["Siigo declara IVA y Provet cobró 0", 12780.67, "uncertain", "mismatch", { provetVatCents: 0, siigoVatCents: 1278067 }],
+  ])("una emisión correcta deja su fila invoice.vat_check (escritor real): %s", async (_name, taxValue, outcome, code, detail) => {
+    siigo.taxValue = taxValue;
     const cid = nextConsultation();
     const res = await bodyOf(await emit(cid, keyFor(cid, 0), true));
     expect(res.status).toBe(200);
-    let rows: { outcome: string; code: string | null }[] = [];
+    let rows: { outcome: string; code: string | null; detail: unknown }[] = [];
     for (let i = 0; i < 50 && rows.length === 0; i++) {
-      rows = (await pool!.query<{ outcome: string; code: string | null }>(
-        "SELECT outcome, code FROM audit_events WHERE event = 'invoice.vat_check' AND consultation_id = $1", [cid],
+      rows = (await pool!.query<{ outcome: string; code: string | null; detail: unknown }>(
+        "SELECT outcome, code, detail FROM audit_events WHERE event = 'invoice.vat_check' AND consultation_id = $1", [cid],
       )).rows;
       if (rows.length === 0) await new Promise((r) => setTimeout(r, 40));
     }
-    expect(rows).toHaveLength(1);
-    expect(rows[0].code).toMatch(/^(match|mismatch|siigo_taxes_missing)$/);
+    expect(rows).toEqual([{ outcome, code, detail }]);
   });
 
   it("a PC retries while the first POST is still in Siigo: 409 «otro dispositivo», and the first one ends 200 — 1 POST", async () => {
