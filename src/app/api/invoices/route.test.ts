@@ -3021,13 +3021,16 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     ]);
   });
 
-  it("a request that fails the route's schema → `blocked` invalid_payload, without an amount or its consultation text", async () => {
+  it("a request that fails the route's schema → `blocked` invalid_payload, without an amount; its valid key and the refused field paths are kept (2026-12-17)", async () => {
     const res = await POST(makeRequest({ ...validBody, expectedTotal: "x" }));
 
     expect(res.status).toBe(400);
-    expect(await auditedEvents()).toEqual([
-      expect.objectContaining({ outcome: "blocked", code: "invalid_payload", consultation_id: null, amount_cents: null }),
+    const events = await auditedEvents();
+    expect(events).toEqual([
+      expect.objectContaining({ outcome: "blocked", code: "invalid_payload", consultation_id: "11260009911", amount_cents: null }),
     ]);
+    expect((events[0] as { detail?: unknown }).detail).toMatchObject({ fields: ["expectedTotal"] });
+    expect(JSON.stringify(events[0])).not.toContain('"x"');
   });
 
   it("with the real after() ordering, nothing is written before the response is returned", async () => {

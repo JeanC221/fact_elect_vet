@@ -6,6 +6,7 @@ import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
+import { MAX_REFUSED_FIELDS, refusedInvoiceRequest } from "@/mappers/auditRefusedInvoice";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
 import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
 import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
@@ -71,7 +72,8 @@ export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
 export const AUDIT_DETAIL_SCHEMAS = {
   // E.2 — `origin`: which button sent it (§22.6); declared by the browser, for measuring only.
-  "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool, origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
+  // 2026-12-17 — `fields`: the paths a schema refusal named (`auditRefusedInvoice.ts`), never values.
+  "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool, origin: z.enum(INVOICE_ORIGINS), fields: z.array(shortText).min(1).max(MAX_REFUSED_FIELDS) }).partial().strict(),
   // F.8 — the hand-made Siigo FVs the user checked before emitting anyway (FV numbers only, never the customer).
   "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50), origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
   // Post-emission VAT cross-check (`vatCrossCheck.ts`): Σ VAT of Provet vs Σ VAT Siigo returned, in cents. Amounts only.
@@ -305,11 +307,12 @@ const asRecord = (v: unknown): Record<string, unknown> =>
  */
 export const describeInvoiceEmit: AuditDescriber = ({ request, status, response }) => {
   const parsed = invoiceRequestSchema.safeParse(request);
-  // Only from a request the route accepted: a refused one may carry any text.
+  // A refused request may carry any text: only its strictly-valid key and the refused paths (2026-12-17).
+  const refused = parsed.success ? null : refusedInvoiceRequest(request, parsed.error);
   const base = {
     event: "invoice.emit",
     http_status: status,
-    consultation_id: parsed.success ? parsed.data.documentKey : null, // V2.3 — the claim's key, not the Provet consultation
+    consultation_id: parsed.success ? parsed.data.documentKey : refused!.documentKey, // V2.3 — the claim's key, not the Provet consultation
     amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
   };
   // E.2 (§22.6) — on every answer to a valid request, `blocked` included; absent in the request = `drawer`.
@@ -334,7 +337,7 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
     ...base,
     outcome: refusedAtSchema(parsed.success, status, code) ? "blocked" : invoiceEmitOutcome(status, code),
     code,
-    detail: { origin },
+    detail: refused?.fields.length ? { origin, fields: refused.fields } : { origin },
   };
 };
 

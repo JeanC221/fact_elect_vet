@@ -131,10 +131,13 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     expect(failure(status, code)?.outcome).toBe(outcome);
   });
 
-  it("a request the route's schema refuses → blocked with no amount and no consultation (it may carry any text)", () => {
+  it("a request the route's schema refuses → blocked with no amount; only its strictly-valid key is kept (2026-12-17)", () => {
     const bad = { ...request, consultationId: "María García 1234567890", expectedTotal: "x" };
     expect(describeInvoiceEmit({ request: bad, status: 400, response: { error: { code: "invalid_payload" } } })).toMatchObject({
-      outcome: "blocked", code: "invalid_payload", amount_cents: null, consultation_id: null,
+      outcome: "blocked", code: "invalid_payload", amount_cents: null, consultation_id: "11260009911",
+    });
+    expect(describeInvoiceEmit({ request: { ...bad, documentKey: "María García" }, status: 400, response: { error: { code: "invalid_payload" } } })).toMatchObject({
+      consultation_id: null,
     });
     expect(describeInvoiceEmit({ request: undefined, status: 500, response: { error: { code: "default" } } })).toMatchObject({
       outcome: "blocked", consultation_id: null,
@@ -171,8 +174,9 @@ describe("describeInvoiceEmit (task 3.3)", () => {
 
   it("E.2 — a request the schema refuses (an unknown origin) carries no origin", () => {
     const d = describeInvoiceEmit({ request: { ...request, origin: "robot" }, status: 400, response: { error: { code: "invalid_payload" } } });
-    expect(d).toMatchObject({ outcome: "blocked", consultation_id: null });
-    expect(sanitizeAuditEvent({ ...d, actor_role: "employee" })?.detail).toBeNull();
+    expect(d).toMatchObject({ outcome: "blocked", consultation_id: "11260009911" });
+    // 2026-12-17 — the refused path is named; the value («robot») never is.
+    expect(sanitizeAuditEvent({ ...d, actor_role: "employee" })?.detail).toEqual({ fields: ["origin"] });
   });
 
   it("E.2 — invoice.external_match_confirmed keeps origin; any other value is dropped", () => {
