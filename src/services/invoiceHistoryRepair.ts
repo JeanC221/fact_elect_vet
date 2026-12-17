@@ -16,6 +16,8 @@ import {
   toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "@/mappers/invoiceHistory";
+import { recoveredStampRequested } from "@/mappers/recoveredStamp";
+import { emissionModeForRecovery } from "@/services/recoveredStampMode";
 
 /**
  * Task 4.7 — admin repair of a DIAN document that exists (its claim confirms
@@ -267,7 +269,10 @@ export async function prepareInvoiceRowFromSiigo(
   }
   // §6.4: `formSnapshot`/`patientName` cannot be rebuilt (decision of Jean, §6.5-1).
   const entry = toInvoiceHistoryEntry(parsed.data, consultationId, emittedAt, paymentMethod);
-  return { entry: paymentMode ? { ...entry, paymentMode } : entry };
+  // 2026-12-17 — so the DIAN pass re-reads a recovered Draft (`recoveredStamp.ts`); unknown stays NULL.
+  const stamped = parsed.data.stamp != null;
+  const stampRequested = recoveredStampRequested(stamped, stamped ? null : await emissionModeForRecovery(documentId));
+  return { entry: { ...entry, ...(paymentMode ? { paymentMode } : {}), ...(stampRequested === undefined ? {} : { stampRequested }) } };
 }
 
 async function readFromSiigo(target: Target, deps: RepairDeps): Promise<Prepared | { outcome: "mismatch"; detail: string }> {

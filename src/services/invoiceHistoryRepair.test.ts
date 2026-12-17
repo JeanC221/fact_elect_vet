@@ -42,6 +42,8 @@ const { fake, siigo } = vi.hoisted(() => {
     orphanRows: [] as unknown[],
     orphanParams: null as unknown[] | null,
     orphanSql: "",
+    /** 2026-12-17 — `credentials_config` (id 1): a mode, no row (`null`) or a read failure. */
+    credentials: null as null | Error | { mode: string },
   };
   const clone = (d: Db): Db => ({
     invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
@@ -87,6 +89,11 @@ const { fake, siigo } = vi.hoisted(() => {
       fake.orphanParams = params;
       fake.orphanSql = s;
       return many(fake.orphanRows);
+    }
+    if (s.startsWith("SELECT mode, configured, updated_at FROM credentials_config")) {
+      if (fake.credentials instanceof Error) throw fake.credentials;
+      if (fake.credentials === null) return none;
+      return many([{ mode: fake.credentials.mode, configured: { provet: true, siigo: true }, updated_at: new Date("2026-11-01T00:00:00.000Z") }]);
     }
     if (s.startsWith("SELECT payments, credit_payment_type_id FROM catalog_mapping")) {
       return many([{ payments: fake.db.payments, credit_payment_type_id: fake.db.creditPaymentTypeId }]);
@@ -235,6 +242,7 @@ beforeEach(() => {
   fake.orphanRows = [];
   fake.orphanParams = null;
   fake.orphanSql = "";
+  fake.credentials = null;
   siigo.fetchInvoiceSource.mockReset();
   siigo.fetchCreditNoteDetail.mockReset();
   siigo.getSiigo.mockClear();
@@ -290,8 +298,8 @@ describe("repairHistoryOrphan — invoice (claim emitted)", () => {
       payment_method: "Efectivo",
       patient_name: null,
       form_snapshot: null,
-      // Task 11.6 — the repair reads the document, not what was asked: unknown.
-      stamp_requested: null,
+      // Task 11.6 left it unknown (NULL); 2026-12-17 — a stamp in Siigo's read proves it was asked.
+      stamp_requested: true,
       document_kind: "invoice",
       target_invoice_id: null,
     });
@@ -664,5 +672,54 @@ describe("repairHistoryOrphan — attempt owner (task 8.11)", () => {
     fake.db.cnClaims.set("77", { ...claim });
     await repairHistoryOrphan("NC-9", deps);
     expect(fake.db.invoices.get("NC-9")!.emitted_by).toBeNull();
+  });
+});
+
+describe("repairHistoryOrphan — stamp_requested of a recovered invoice (2026-12-17)", () => {
+  // Observed in production: FV-3-21017/21018 (Draft) were recovered with NULL, and the DIAN pass only re-reads `stamp_requested`.
+  beforeEach(() => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED });
+  });
+  const unstamped = () => {
+    const { stamp: _stamp, ...rest } = invoiceBody();
+    return rest;
+  };
+
+  it("Siigo's read carries a stamp → true, whatever the stored mode", async () => {
+    fake.credentials = { mode: "sandbox" };
+    siigo.fetchInvoiceSource.mockResolvedValue({ ...invoiceBody(), stamp: { status: "Draft" } });
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Draft", stamp_requested: true });
+  });
+
+  it("no stamp, account in production → true (the route refuses any other stamp.send)", async () => {
+    fake.credentials = { mode: "production" };
+    siigo.fetchInvoiceSource.mockResolvedValue(unstamped());
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Draft", stamp_requested: true });
+  });
+
+  it("no stamp, account in sandbox → false", async () => {
+    fake.credentials = { mode: "sandbox" };
+    siigo.fetchInvoiceSource.mockResolvedValue(unstamped());
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ stamp_requested: false });
+  });
+
+  it("no stamp and no credentials_config row (sandbox by definition) → false", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(unstamped());
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ stamp_requested: false });
+  });
+
+  it("no stamp and the mode unreadable or corrupt → NULL, and the repair still writes the row", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(unstamped());
+    fake.credentials = new Error("relation credentials_config does not exist");
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ stamp_requested: null });
+    fake.db.invoices.clear();
+    fake.credentials = { mode: "staging" };
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ stamp_requested: null });
   });
 });
