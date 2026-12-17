@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NegativeLineError } from "@/mappers/siigoLineErrors";
 import {
   buildConsultationQueue,
   buildInvoicePayloadFromQuickEdit,
@@ -575,7 +576,10 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
     ).toThrow(CorruptInvoiceRowError);
   });
 
-  it("does NOT block the annulment path — a stamped invoice must stay voidable even if net zero", () => {
+  // 2026-12-17 — the only caller with `enforceTotalMatch: false` is the netConfirmed emission
+  // (`invoiceEmissionClient.ts`); a negative line never passes the route's `taxed_price` (positive),
+  // so the payload this test used to build was refused by the server. Now it stops here, by name.
+  it("netConfirmed with a reversed line → NegativeLineError before anything is sent (was: built and refused by the route)", () => {
     const values = {
       name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
@@ -591,7 +595,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
     };
     expect(() =>
       buildInvoicePayloadFromQuickEdit([], [], [], "CON-010", values, options, detail, { enforceTotalMatch: false }),
-    ).not.toThrow();
+    ).toThrow(NegativeLineError);
   });
 });
 

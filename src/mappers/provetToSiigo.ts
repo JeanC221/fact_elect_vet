@@ -7,6 +7,7 @@ export { PaymentTypeRequiresDueDateError } from "@/mappers/paymentMode";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { buildSiigoCustomer } from "@/mappers/customerNormalizer";
 import { OnlyNonBillableItemsError, withoutOmittableLines } from "@/mappers/nonBillableItems";
+import { NegativeLineError } from "@/mappers/siigoLineErrors";
 
 /** Round strictly to 2 decimals (DIAN cent precision). N24 — wrapper over the shared primitive in `schemas/provet.ts` (was its own local trick, now also behind `toCents`). */
 const round2 = (n: number): number => roundTo(n, 2);
@@ -302,6 +303,14 @@ export function findUnmappedItems(items: readonly { code: string; name: string; 
   return resolveLineProducts([{ code: options.fallbackItemCode, name: FALLBACK_ITEM_NAME }], options, true).unmapped;
 }
 
+/** Why a gift line has no usable `tax_base` (`zero_price`: list price <= 0, refused in production 2026-12-14). */
+type GiftTaxBaseIssue = "no_price" | "ambiguous_price" | "zero_price";
+const GIFT_TAX_BASE_DETAIL: Record<GiftTaxBaseIssue, string> = {
+  no_price: "su producto Siigo mapeado no tiene un precio de lista configurado",
+  ambiguous_price: "su producto Siigo mapeado tiene más de un precio de lista configurado, y no hay forma de saber cuál declarar",
+  zero_price: "su producto Siigo mapeado tiene el precio de lista en $0",
+};
+
 /**
  * H-18 — thrown when a gift line (Provet `sum_total: 0`, e.g. PureVax DH2PP
  * Vaccine — measured against the live tenant: 10 of 223 invoicerows) cannot
@@ -315,13 +324,10 @@ export function findUnmappedItems(items: readonly { code: string; name: string; 
  */
 export class MissingGiftTaxBaseError extends Error {
   readonly itemName: string;
-  readonly reason: "no_price" | "ambiguous_price";
-  constructor(itemName: string, reason: "no_price" | "ambiguous_price") {
+  readonly reason: GiftTaxBaseIssue;
+  constructor(itemName: string, reason: GiftTaxBaseIssue) {
     // An unmapped gift line never gets here: `UnmappedItemError` (10.10) stops it first.
-    const detail =
-      reason === "no_price"
-        ? "su producto Siigo mapeado no tiene un precio de lista configurado"
-        : "su producto Siigo mapeado tiene más de un precio de lista configurado, y no hay forma de saber cuál declarar";
+    const detail = GIFT_TAX_BASE_DETAIL[reason];
     super(
       `La línea "${itemName}" de esta consulta viene de Provet con importe $0 (obsequio) y ${detail}. ` +
         `Siigo exige declarar el valor real del regalo (tax_base) para poder facturarlo. Configure un único precio de lista para ese producto en Siigo, o mapee otro producto, antes de emitir.`,
@@ -344,13 +350,14 @@ export class MissingGiftTaxBaseError extends Error {
  */
 function resolveGiftTaxBase(
   product: SiigoProduct,
-): { ok: true; value: number } | { ok: false; reason: "no_price" | "ambiguous_price" } {
+): { ok: true; value: number } | { ok: false; reason: GiftTaxBaseIssue } {
   if (!product.prices || product.prices.length === 0) return { ok: false, reason: "no_price" };
   if (product.prices.length > 1) return { ok: false, reason: "ambiguous_price" };
   const priceList = product.prices[0].price_list;
   if (!priceList || priceList.length === 0) return { ok: false, reason: "no_price" };
   if (priceList.length > 1) return { ok: false, reason: "ambiguous_price" };
-  return { ok: true, value: priceList[0].value };
+  // `tax_base` is `.positive()` (§3.8): a $0 list price is not a value to declare.
+  return priceList[0].value > 0 ? { ok: true, value: priceList[0].value } : { ok: false, reason: "zero_price" };
 }
 
 /** Empty-catalog default — emission REQUIRES an explicit dynamic payment mapping. */
@@ -430,6 +437,7 @@ export function provetToSiigoInvoice<C extends SiigoInvoicePayload["customer"] =
       // `tax_base` comes ONLY from the mapped product's own Siigo list price;
       // no price configured or more than one configured price both block emission by name rather than fabricate a number on a
       // document that becomes legally binding once the DIAN stamps it.
+      if (unitPrice < 0) throw new NegativeLineError(item.name);
       if (unitPrice === 0) {
         const resolved = resolveGiftTaxBase(product);
         if (!resolved.ok) throw new MissingGiftTaxBaseError(item.name, resolved.reason);

@@ -1,7 +1,8 @@
 import { SiigoApiError } from "./siigoApi";
 import { SiigoConfigError } from "./siigoConfig";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
-import { EmptyConsultationError, MissingEmissionSettingError, UnmappedItemError } from "@/mappers/provetToSiigo";
+import { EmptyConsultationError, MissingEmissionSettingError, MissingGiftTaxBaseError, UnmappedItemError } from "@/mappers/provetToSiigo";
+import { NegativeLineError } from "@/mappers/siigoLineErrors";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 import { MissingCustomerAddressError } from "@/mappers/customerAddress";
@@ -491,10 +492,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
       retryable: false,
     };
   }
-  if (error instanceof UnmappedItemError) {
-    // 10.10 — the message names each line and the fix (Ajustes → Mapeo); nothing reached Siigo.
+  if (error instanceof UnmappedItemError || error instanceof MissingGiftTaxBaseError || error instanceof NegativeLineError) {
+    // 10.10 / H-18 / 2026-12-17 — the message names the line and the fix; nothing reached Siigo.
     return {
-      code: "unmapped_item",
+      code: error instanceof UnmappedItemError ? "unmapped_item" : error instanceof NegativeLineError ? "negative_line" : "gift_tax_base_missing",
       message: error.message,
       severity: "error",
       quickAction: "none",
